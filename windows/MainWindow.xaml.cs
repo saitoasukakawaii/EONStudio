@@ -276,10 +276,23 @@ public partial class MainWindow : Window
     {
         try
         {
-            var tools=Tools.Load();
+            var choice=MessageBox.Show(this,
+                "选择“是”使用随包工具，将清除已保存的外部路径。\n选择“否”设置外部工具。\n选择“取消”保留当前配置。",
+                "求解工具",MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.Cancel);
+            if (choice==MessageBoxResult.Cancel) return;
+            if (choice==MessageBoxResult.Yes)
+            {
+                RuntimeFiles.Verify(RuntimeFiles.Root,default);
+                if (File.Exists(Tools.Config)) File.Delete(Tools.Config);
+                Message("已切换至随包工具");
+                return;
+            }
+            Tools tools;
+            try { tools=Tools.Load(); }
+            catch (Exception) { tools=RuntimeFiles.Bundled; }
             string? Pick(string title,string filter,string current)
             {
-                OpenFileDialog picker=new() { Title=title, Filter=filter, FileName=current };
+                OpenFileDialog picker=new() { Title=title, Filter=filter, FileName=File.Exists(current) ? current : "" };
                 return picker.ShowDialog(this)==true ? picker.FileName : null;
             }
             var python=Pick("选择 Python 3 解释器","Python|*.exe",tools.Python);
@@ -334,7 +347,7 @@ public partial class MainWindow : Window
         finally { SetBusy(null); }
     }
 
-    internal async Task Smoke(string compiler)
+    internal async Task Smoke(Tools tools)
     {
         await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
         string dir=Path.Combine(Path.GetTempPath(),"Studio smoke "+Guid.NewGuid());
@@ -356,7 +369,7 @@ public partial class MainWindow : Window
         copy=Graph.Load(file);
         if (!JsonNode.DeepEquals(copy.Settings,settings.Edited))
             throw new InvalidDataException("Settings did not survive save and reload");
-        await Runner.Run(new("python.exe",compiler,""),copy.Export(true),dir,true,(_,_)=>{},default);
+        await Runner.Run(tools,copy.Export(true),dir,true,(_,_)=>{},default);
         var compiled=JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"manifest.json")))!["settings"]!;
         if (compiled["periodic"]!["phases"]!.GetValue<int>()!=16 ||
             compiled["coupling"]!["linear_solver"]!.GetValue<string>()!="sparse_gmres" ||

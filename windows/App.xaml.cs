@@ -14,14 +14,22 @@ public partial class App : Application
             window.Show();
             if (e.Args.Length == 2 && e.Args[0]=="--smoke")
             {
-                await window.Smoke(e.Args[1]);
+                await window.Smoke(new Tools("python.exe",e.Args[1],""));
+                Shutdown(0);
+            }
+            else if (e.Args.Length==2 && e.Args[0]=="--smoke-bundle")
+            {
+                var tools=Tools.Load();
+                if (tools!=RuntimeFiles.Bundled) throw new InvalidDataException("Unexpected external tool settings");
+                await window.Smoke(tools);
+                await window.SmokeBundle(tools,Path.GetFullPath(e.Args[1]));
                 Shutdown(0);
             }
             else window.OfferRecovery();
         }
         catch (Exception ex)
         {
-            if (e.Args.Contains("--smoke")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--smoke" or "--smoke-bundle")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

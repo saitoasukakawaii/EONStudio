@@ -1,0 +1,10 @@
+EON Studio 0.2 | Windows x64 | 研究预览版
+
+完整解压后双击 EONStudio.exe。请保留 engine 文件夹及所有运行库。
+新用户可以直接打开示例，点击“检查工程”或“运行”，在“结果曲线”中查看接口压力和体积残差。
+若曾设置外部程序，请打开“工具设置”，选择“是”切换到随包工具。选择“否”可继续使用外部工具。
+“任务目录”可查看 input.eon、manifest.json、run.log、error.log 以及 output 下的求解器输出。
+“运行历史”可重新打开已完成的任务。历史曲线会校验文件，并保留当前模型。
+默认的 pulse.eon 为 0.008 秒合成接口测试。结果仅用于研究与软件验证，未进行生理校准或临床验证。
+
+内部测试包。工具版本、依赖和来源见 engine/native/NOTICE.txt、dependency-packages.txt 和 engine/python-source.txt。

@@ -1,0 +1,34 @@
+using System.IO;
+using System.Text.Json.Nodes;
+
+namespace EONStudio;
+
+public partial class MainWindow
+{
+    // Run only synthetic inputs from the published editor, using its normal process adapter.
+    internal async Task SmokeBundle(Tools tools,string root)
+    {
+        foreach (bool periodic in new[]{false,true})
+        {
+            var model=Graph.Load(Project.Asset("pulse.eon"));
+            if (periodic)
+            {
+                model.Settings["periodic"]=new JsonObject { ["phases"]=16, ["max_cycles"]=2, ["consecutive"]=2 };
+                model.Settings["coupling"]=new JsonObject { ["linear_solver"]="sparse_gmres", ["gmres_restart"]=12 };
+            }
+            var folder=Path.Combine(root,periodic ? "native-periodic" : "native");
+            var input=model.Export(true);
+            var result=await Task.Run(()=>Runner.Run(tools,input,folder,false,(_,_)=>{},default))
+                ?? throw new InvalidDataException("No solver result");
+            if (result.Periodic!=periodic || (periodic
+                ? !result.Status.Contains("未收敛") || result.Traces.Any(t=>t.X.Length!=16 || t.X[^1]!=.8)
+                : result.Traces.Count!=4 || result.Traces.Any(t=>t.X.Length<20 || t.X[^1]!=.008)))
+                throw new InvalidDataException("Incomplete bundled result");
+            var replay=RunArchive.Open(folder,default);
+            DisplayResult(replay,folder,true);
+            var pressures=replay.Traces.Where(t=>t.Unit=="Pa").Take(2).ToArray();
+            if (pressures.Length!=2) throw new InvalidDataException("Missing interface pressures");
+            Waveforms.Export(Path.Combine(folder,"comparison.csv"),periodic,pressures,default);
+        }
+    }
+}
