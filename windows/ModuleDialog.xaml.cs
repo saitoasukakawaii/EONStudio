@@ -1,0 +1,239 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+
+namespace EONStudio;
+
+public partial class MainWindow
+{
+    void OpenModules(object sender,RoutedEventArgs e)
+    {
+        if (!File.Exists(Path.Combine(RuntimeFiles.Root,"native","lab.py")))
+        {
+            MessageBox.Show(this,"请完整解压含 engine 文件夹的 0.6 便携包。","模块中心");
+            return;
+        }
+        new ModuleDialog { Owner=this }.ShowDialog();
+    }
+}
+
+public partial class ModuleDialog : Window
+{
+    record ModeInfo(string Id,string Title,string Module,string Help);
+    record Curve(string Name,string XLabel,string YLabel,double[] X,double[] Y,double[]? Z,string Legend);
+    record Results(string Summary,Curve[] Plots,Dictionary<string,string> Modules);
+    const string Cuff="独立充气、保压与放气。压力指令来自合成方案，单次计算覆盖 8 秒。";
+    static readonly ModeInfo[] Items=[
+        new("heart","心脏与 55 段动脉","EONWaveAnalysis","单心房、单心室与双动态瓣膜联算 20 拍。显示最后一拍，入口波强度按时间导数计算。波事件及有效反射见 waves 目录。"),
+        new("periodic","55 段动脉周期响应","EONWaveAnalysis","指定入口流量，计算线性管网频域响应，并与匹配末端比较。入口波强度按时间导数计算。"),
+        new("paths","多路径波反射","EONWaveAnalysis","在五段树中追踪多次反射，测点位于首段中点。每个点代表同一时刻所有到达波的增益之和。"),
+        new("fit","Windkessel 参数辨识","EONOpt","两元模型，出口压为零。CSV 表头为 time_s,pressure_mmhg,flow_ml_s。区间流量取左端值，首点压力作为初值。可先运行示例查看输入格式。"),
+        new("zero-arm","0D    上臂袖带","EONCardio0D",Cuff+" 可查看肱动脉跨壁压。"),
+        new("zero-wrist","0D    腕部袖带","EONCardio0D",Cuff+" 桡、尺动脉共用气囊。"),
+        new("one-arm","1D    上臂袖带","EONCardio1D",Cuff+" 受压血管为肱动脉，可查看血量守恒残差。"),
+        new("one-wrist","1D    腕部袖带","EONCardio1D",Cuff+" 桡、尺动脉共用气囊，可查看血量守恒残差。")];
+    ModeInfo Current => (ModeInfo)Mode.SelectedItem;
+    string? input,folder;
+    CancellationTokenSource? active;
+
+    public ModuleDialog()
+    {
+        InitializeComponent();
+        Mode.ItemsSource=Items;
+        Mode.SelectedIndex=0;
+    }
+
+    void Choose(object sender,RoutedEventArgs e)
+    {
+        if (Mode.SelectedIndex<0) return;
+        Heading.Text=Current.Title+"     ·     "+Current.Module;
+        Hint.Text=Current.Help;
+        bool network=Current.Id is "heart" or "periodic";
+        FactorBox.Visibility=Current.Id is "fit" or "paths" ? Visibility.Collapsed : Visibility.Visible;
+        FitBox.Visibility=Current.Id=="fit" ? Visibility.Visible : Visibility.Collapsed;
+        LabelText.Text=network ? "末端总阻力倍率  (1–1.5)" : "指令峰值  (50–180 mmHg)";
+        Factor.Text=network ? "1" : "150";
+        InvalidatePlot(sender,e);
+    }
+
+    void InvalidatePlot(object sender,RoutedEventArgs e)
+    {
+        View.ItemsSource=null;
+        Key1.Text=Key2.Text="";
+        Chart.Visibility=Visibility.Hidden;
+        Picture.IsEnabled=Folder.IsEnabled=false;
+        Empty.Text="运行后可在此切换结果曲线";
+        Summary.Text="就绪    ·    采用便携包内的独立工具";
+        Footer.Text="结果与日志按任务分开保存。原始数据请在运行后打开任务目录查看。";
+    }
+
+    void UseDemo(object sender,RoutedEventArgs e)
+    {
+        input=null;
+        InputLabel.Text="合成示例";
+        InvalidatePlot(sender,e);
+    }
+
+    void Import(object sender,RoutedEventArgs e)
+    {
+        var picker=new Microsoft.Win32.OpenFileDialog { Filter="观测数据|*.csv" };
+        if (picker.ShowDialog(this)!=true) return;
+        input=picker.FileName;
+        InputLabel.Text=Path.GetFileName(input);
+        InvalidatePlot(sender,e);
+    }
+
+    static async Task<Results> Compute(string id,double factor,string? csv,string dir,CancellationToken token)
+    {
+        Directory.CreateDirectory(dir);
+        string error=Path.Combine(dir,"error.log");
+        try
+        {
+            RuntimeFiles.Verify(RuntimeFiles.Root,token);
+            if (csv!=null)
+            {
+                if (new FileInfo(csv).Length>2000000) throw new InvalidDataException("CSV 超过 2 MB");
+                File.Copy(csv,Path.Combine(dir,"observations.csv"));
+            }
+            var start=new ProcessStartInfo(RuntimeFiles.Bundled.Python) {
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=dir,
+                RedirectStandardOutput=true,RedirectStandardError=true
+            };
+            foreach (var arg in new[]{"-I","-B","-X","utf8",Path.Combine(RuntimeFiles.Root,"native","lab.py"),
+                id,factor.ToString("R",CultureInfo.InvariantCulture)}) start.ArgumentList.Add(arg);
+            token.ThrowIfCancellationRequested();
+            using var proc=Process.Start(start) ?? throw new IOException("无法启动模块");
+            using var stop=token.Register(()=>{
+                try { if (!proc.HasExited) proc.Kill(true); }
+                catch (InvalidOperationException) {}
+                catch (System.ComponentModel.Win32Exception) {}
+            });
+            using var output=File.Create(Path.Combine(dir,"run.log"));
+            using (var log=File.Create(error))
+                await Task.WhenAll(proc.StandardOutput.BaseStream.CopyToAsync(output),
+                    proc.StandardError.BaseStream.CopyToAsync(log),proc.WaitForExitAsync());
+            token.ThrowIfCancellationRequested();
+            if (proc.ExitCode!=0)
+                throw new InvalidDataException(File.ReadLines(error).LastOrDefault() ?? $"进程退出码 {proc.ExitCode}");
+            var result=JsonSerializer.Deserialize<Results>(File.ReadAllBytes(Path.Combine(dir,"charts.json")));
+            if (result==null || result.Plots.Length==0 || result.Plots.Any(c=>
+                c.X.Length<2 || c.X.Length!=c.Y.Length || (c.Z!=null && c.X.Length!=c.Z.Length)))
+                throw new InvalidDataException("未生成有效曲线");
+            return result;
+        }
+        catch (Exception ex)
+        {
+            File.AppendAllText(error,ex.Message+Environment.NewLine);
+            throw;
+        }
+    }
+
+    async Task Execute(string dir)
+    {
+        double factor=1;
+        if (FactorBox.Visibility==Visibility.Visible &&
+            (!double.TryParse(Factor.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out factor) ||
+            !double.IsFinite(factor) || (Current.Id is "heart" or "periodic" ? factor<1 || factor>1.5 : factor<50 || factor>180)))
+            throw new InvalidDataException("请按标注范围输入数值，小数点使用英文句点。");
+        var mode=Current;
+        string? csv=mode.Id=="fit" ? input : null;
+        folder=dir;
+        InvalidatePlot(this,new RoutedEventArgs());
+        Options.IsEnabled=Launch.IsEnabled=false;
+        StopButton.IsEnabled=true;
+        active=new CancellationTokenSource();
+        var token=active.Token;
+        Summary.Text="正在计算    ·    "+mode.Title;
+        Empty.Text="正在等待求解器输出";
+        try
+        {
+            var result=await Task.Run(()=>Compute(mode.Id,factor,csv,dir,token),token);
+            token.ThrowIfCancellationRequested();
+            Summary.Text=result.Summary;
+            Footer.Text=mode.Module+"   "+result.Modules[mode.Module][..10]+"     ·     数据与日志已保存到独立任务目录";
+            Empty.Text="";
+            Picture.IsEnabled=true;
+            View.ItemsSource=result.Plots;
+            View.SelectedIndex=0;
+        }
+        finally
+        {
+            active.Dispose();
+            active=null;
+            Options.IsEnabled=Launch.IsEnabled=true;
+            StopButton.IsEnabled=false;
+            Folder.IsEnabled=Directory.Exists(dir);
+        }
+    }
+
+    async void LaunchClick(object sender,RoutedEventArgs e)
+    {
+        try { await Execute(Path.Combine(Tools.Home,"modules",DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..10])); }
+        catch (OperationCanceledException) { Summary.Text="已停止"; Empty.Text="未加载中断任务"; }
+        catch (Exception ex) { Summary.Text="未完成    ·    "+ex.Message; Empty.Text="请检查输入和错误日志"; }
+    }
+
+    void CancelClick(object sender,RoutedEventArgs e) => active?.Cancel();
+
+    void OnClosingModule(object? sender,System.ComponentModel.CancelEventArgs e)
+    {
+        if (active==null) return;
+        e.Cancel=true;
+        active.Cancel();
+        Summary.Text="正在停止，进程退出后可关闭窗口";
+    }
+
+    void OpenFolder(object sender,RoutedEventArgs e)
+    {
+        try { if (folder!=null) Process.Start(new ProcessStartInfo(folder){UseShellExecute=true}); }
+        catch (Exception ex) { MessageBox.Show(this,ex.Message); }
+    }
+
+    void Draw(object sender,RoutedEventArgs e)
+    {
+        if (View.SelectedItem is not Curve curve) return;
+        Chart.Visibility=Visibility.Visible;
+        var plot=Chart.Plot;
+        plot.Clear();
+        plot.XLabel(curve.XLabel);
+        plot.YLabel(curve.YLabel);
+        var legend=curve.Legend.Split("  /  ");
+        Key1.Text="━━  "+legend[0];
+        Key2.Text=curve.Z==null ? "" : "━━  "+legend[1];
+        void Add(double[] y,string color)
+        {
+            var line=plot.Add.Scatter(curve.X,y);
+            line.Color=ScottPlot.Color.FromHex(color);
+            line.LineWidth=Current.Id=="paths" ? 0 : 2;
+            line.MarkerSize=Current.Id=="paths" ? 5 : 0;
+        }
+        Add(curve.Y,"#00786E");
+        if (curve.Z!=null) Add(curve.Z,"#C34F26");
+        plot.Axes.AutoScale();
+        Chart.Refresh();
+    }
+
+    void Export(object sender,RoutedEventArgs e) => ProfileDialog.SaveView(this,Current.Id);
+
+    internal async Task Smoke(string root,string evidence)
+    {
+        foreach (var info in Items)
+        {
+            Mode.SelectedItem=info;
+            var dir=Path.Combine(root,info.Id);
+            await Execute(dir);
+            if (View.Items.Count==0 || !Picture.IsEnabled) throw new InvalidDataException(info.Id);
+            for(int i=0;i<View.Items.Count;i++)
+            {
+                View.SelectedIndex=i;
+                if (!Chart.Plot.GetPlottables().Any()) throw new InvalidDataException("No chart for "+info.Id);
+            }
+            View.SelectedIndex=0;
+            await Dispatcher.InvokeAsync(()=>UpdateLayout(),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            ProfileDialog.Capture((FrameworkElement)Content,Path.Combine(evidence,info.Id+".png"));
+            File.Copy(Path.Combine(dir,"run.log"),Path.Combine(evidence,info.Id+".log"));
+        }
+    }
+}

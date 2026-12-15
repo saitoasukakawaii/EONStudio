@@ -43,5 +43,9 @@ public partial class MainWindow
         inspector.Show();
         inspector.SmokeFork(branchFolder);
         inspector.Close();
+        var modules=new ModuleDialog { Owner=this };
+        modules.Show();
+        await modules.Smoke(Path.Combine(Environment.CurrentDirectory,"module-jobs"),root);
+        modules.Close();
     }
 }

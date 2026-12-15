@@ -10,6 +10,7 @@ import tempfile
 import zipfile
 
 from stage_windows import sha
+from audit_modules import audit
 
 
 def test(archive, evidence):
@@ -24,11 +25,12 @@ def test(archive, evidence):
         system = Path(os.environ["SystemRoot"])
         env["PATH"] = os.pathsep.join([str(system / "System32"), str(system)])
         proc = subprocess.run([str(root / "EONStudio.exe"), "--smoke-bundle", str(evidence)],
-                              cwd=tmp, env=env, timeout=180)
+                              cwd=tmp, env=env, timeout=480)
         error = Path(tmp) / "smoke-error.txt"
         if error.exists():
             print(error.read_text(encoding="utf-8"), file=sys.stderr)
         proc.check_returncode()
+        audit(root,Path(tmp)/"module-jobs",evidence,env)
         for job in ("native", "native-periodic", "fork"):
             log = (evidence / job / "run.log").read_text(encoding="utf-8-sig")
             for marker in ("随包工具文件校验通过", str(root / "engine/native/multiscale_graph.py"),
