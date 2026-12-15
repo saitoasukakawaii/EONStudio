@@ -17,7 +17,8 @@ plots = []
 def run(name, *args):
     print(name, *args, flush=True)
     exe = BIN / (name + ('.exe' if os.name == 'nt' else ''))
-    proc = subprocess.run([str(exe), *args], stdout=subprocess.PIPE, check=True)
+    proc = subprocess.run([str(exe), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=75, check=True)
     text = proc.stdout.decode('utf-8', 'replace')
     print(text, flush=True)
     return text
@@ -108,7 +109,27 @@ def cuff(kind, peak):
     source=(CASES/name).read_text(encoding='utf-8')
     if source.count('peak_mmhg: 150')!=1:
         raise ValueError('unexpected cuff input')
-    Path(name).write_text(source.replace('peak_mmhg: 150', f'peak_mmhg: {peak:g}'),encoding='utf-8')
+    source=source.replace('peak_mmhg: 150', f'peak_mmhg: {peak:g}')
+    config=Path('cuff-settings.json')
+    if config.is_file():
+        settings=json.loads(config.read_bytes())
+        for field,default in [('start_s',1),('inflate_s',2),('hold_s',1),('deflate_s',3),
+                              ('air_ml',180 if site=='arm' else 70)]:
+            old=f'{field}: {default}'
+            if source.count(old)!=1:
+                raise ValueError('unexpected field '+field)
+            source=source.replace(old,f'{field}: {float(settings[field])!r}')
+        # Replace by segment name so changing one transmission never affects another.
+        lines=source.splitlines()
+        for segment in (['brachial'] if site=='arm' else ['radial','ulnar']):
+            index,=[i for i,line in enumerate(lines) if ': '+segment+',' in line and 'transmission:' in line]
+            start,tail=lines[index].split('transmission: ')
+            old='0.85' if segment=='ulnar' else '1'
+            if not tail.startswith((old+',',old+'}')):
+                raise ValueError('unexpected transmission')
+            lines[index]=start+'transmission: '+repr(float(settings[segment]))+tail[len(old):]
+        source='\n'.join(lines)+'\n'
+    Path(name).write_text(source,encoding='utf-8')
     run(exe,*args)
     table=read(output)
     plot('袖带压力',table,'time_s','cuff_mmhg','Time [s]','Pressure [mmHg]',1,1,'command_mmhg','实际压力  /  指令压力')

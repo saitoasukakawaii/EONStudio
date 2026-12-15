@@ -1,11 +1,11 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>3D 血管几何</title><link rel="stylesheet" href="studio.css"><script type="module" src="surface.js"></script>
-<style>section{display:grid;grid-template-columns:265px 1fr;gap:22px}form{display:grid;gap:10px}label{display:grid;gap:4px}input,select{width:100%;padding:6px}canvas{width:100%;background:#112c44;border-radius:10px;touch-action:none;cursor:grab}button{background:#086d63;color:white}button:disabled{opacity:.4}</style></head>
-<body><header><strong>EON <b>Studio</b></strong><a href="studio.html" target="_blank">研究首页</a></header>
+<style>main>section{display:grid;grid-template-columns:265px 1fr;gap:22px}form{display:grid;gap:10px}label{display:grid;gap:4px}input,select{width:100%;padding:6px}canvas{width:100%;background:#112c44;border-radius:10px;touch-action:none;cursor:grab}button{background:#086d63;color:white}button:disabled{opacity:.4}</style><link rel="stylesheet" href="workbench_onboarding.css"><script type="module" src="guide.js"></script></head>
+<body><header><strong>EON <b>Studio</b></strong><button id="onboarding-open">新手引导</button><a href="studio.html" target="_blank">研究首页</a></header>
 <main><h1>3D 血管几何</h1><p>沿直轴旋转参考半径，生成两端开放的管腔表面。支持导入工作台导出的 .eon v2 动脉段。此页不计算三维流场。</p>
-<section><form><label>导入 1D 或耦合模型<input type="file" accept=".json,.eon"></label><label>动脉段<select id="vessel"><option>自定义动脉</option></select></label>
+<section><form id="geometry"><label>导入 1D 或耦合模型<input type="file" accept=".json,.eon"></label><label>动脉段<select id="vessel"><option>自定义动脉</option></select></label>
 <label>长度 (mm)<input type="number" value="100"></label><label>入口直径 (mm)<input type="number" value="8"></label><label>出口直径 (mm)<input type="number" value="6"></label>
 <label>局部形态<select id="shape"><option value="normal">原始血管</option><option value="stenosis" selected>狭窄</option><option value="aneurysm">动脉瘤</option></select></label>
 <label>中心位置 (%)<input type="number" value="50"></label><label>病变长度占比 (%)<input type="number" value="40"></label><label>直径变化幅度 (%)<input type="number" value="50"></label>
-<button type="button">导出表面 STL (mm)</button></form>
-<div><canvas width="1250" height="720"></canvas><p id="note" role="status"></p><footer>拖动旋转，滚轮缩放，双击重置视角。导出文件按原尺寸保存，单位为 mm。</footer></div></section></main></body></html>
+<button id="stl" type="button">导出表面 STL (mm)</button></form>
+<div><canvas id="view" width="1250" height="720"></canvas><p id="note" role="status"></p><footer>拖动旋转，滚轮缩放，双击重置视角。导出文件按原尺寸保存，单位为 mm。</footer></div></section></main></body></html>

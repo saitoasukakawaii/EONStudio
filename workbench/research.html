@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>专题研究 · EON Studio</title>
+<link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="research_tools.css">
+<link rel="stylesheet" href="research.css"><link rel="stylesheet" href="workbench_onboarding.css">
+<script type="module" src="research.js"></script><script type="module" src="guide.js"></script></head>
+<body><header><div><strong>EON <b>Studio</b></strong><span>专题研究</span></div>
+<nav><button id="onboarding-open">新手引导</button><a target="_blank" href="studio.html">研究首页</a></nav></header>
+<main>
+<nav id="labs"><a href="?mode=zero">袖带加压</a><a href="?mode=micro">微循环</a><a href="?mode=fit">RC 联合反演</a><a href="?mode=wave">病变三点波分析</a><a href="?mode=periodic">病变与直管对照</a></nav>
+<h1 id="title"></h1>
+<div class="desk">
+<form id="study"><fieldset id="inputs"></fieldset><button id="submit">运行分析</button></form>
+<div id="output"><p role="status" id="status">核对输入后运行，结果仅保存在当前标签页。</p><div id="results"></div></div>
+</div>
+<footer>仅用于建模研究。合成输入用于说明流程，修改后的参数和结果需另行核验。</footer>
+</main></body></html>

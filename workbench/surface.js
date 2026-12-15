@@ -23,7 +23,7 @@ function draw(){
     }
 }
 function update(){
-    faces=[];$("button").disabled=true;
+    faces=[];$("#stl").disabled=true;
     try{
         const [L,dp,dd,c,w,d]=fields.map(e=>e.valueAsNumber);
         const points=profile({L,Rp:dp/2,Rd:dd/2},shape.value,c,w,d);
@@ -36,7 +36,7 @@ function update(){
             faces.push([a,b,c],[a,c,d]);
         }
         $("#note").textContent=faces.length+" 个三角面　·　最小直径 "+(2*Math.min(...points.map(p=>p[1]))).toFixed(3)+" mm";
-        $("button").disabled=false;
+        $("#stl").disabled=false;
     }catch(e){$("#note").textContent=e.message;}
     draw();
 }
@@ -46,7 +46,7 @@ canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
 canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){yaw+=e.movementX*.01;pitch+=e.movementY*.01;draw();}};
 canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.2,Math.min(8,zoom*Math.exp(-e.deltaY*.001)));draw();};
 canvas.ondblclick=()=>{yaw=-.36;pitch=.22;zoom=1;draw();};
-$("button").onclick=()=>{
+$("#stl").onclick=()=>{
     const data=new DataView(new ArrayBuffer(84+50*faces.length));data.setUint32(80,faces.length,true);
     faces.forEach((f,i)=>[normal(f),...f].flat().forEach((x,j)=>data.setFloat32(84+50*i+4*j,x,true)));
     const link=document.createElement("a");link.download="artery-mm.stl";link.href=URL.createObjectURL(new Blob([data]));link.click();
@@ -71,6 +71,6 @@ $('input[type="file"]').onchange=async e=>{
             shape.value="normal";update();
         };
         select.onchange();
-    }catch(err){$("#note").textContent=err.message;faces=[];$("button").disabled=true;draw();}
+    }catch(err){$("#note").textContent=err.message;faces=[];$("#stl").disabled=true;draw();}
 };
 update();
