@@ -30,10 +30,11 @@ public partial class ModuleDialog : Window
         new("periodic","55 段动脉周期响应","EONWaveAnalysis","指定入口流量，计算线性管网频域响应，并与匹配末端比较。入口波强度按时间导数计算。"),
         new("paths","多路径波反射","EONWaveAnalysis","在五段树中追踪多次反射，测点位于首段中点。每个点代表同一时刻所有到达波的增益之和。"),
         new("fit","Windkessel 参数辨识","EONOpt","两元模型，出口压为零。CSV 表头为 time_s,pressure_mmhg,flow_ml_s。区间流量取左端值，首点压力作为初值。可先运行示例查看输入格式。"),
+        new("micro","1D    动静脉微循环","EONCardio1D","动静脉配对树与理想容积泵闭合。节点 2 流出量为入床流量，节点 3 流出量取负得到静脉回流。血量曲线只含显式 1D 血管。"),
         new("zero-arm","0D    上臂袖带","EONCardio0D",Cuff+" 可查看肱动脉跨壁压。"),
         new("zero-wrist","0D    腕部袖带","EONCardio0D",Cuff+" 桡、尺动脉共用气囊。"),
-        new("one-arm","1D    上臂袖带","EONCardio1D",Cuff+" 受压血管为肱动脉，可查看血量守恒残差。"),
-        new("one-wrist","1D    腕部袖带","EONCardio1D",Cuff+" 桡、尺动脉共用气囊，可查看血量守恒残差。")];
+        new("one-arm","1D    上臂袖带","EONCardio1D",Cuff+" 肱动脉受压段两端自动采用节点黎曼求解。"),
+        new("one-wrist","1D    腕部袖带","EONCardio1D",Cuff+" 桡、尺动脉共用气囊，受压段两端自动采用节点黎曼求解。")];
     ModeInfo Current => (ModeInfo)Mode.SelectedItem;
     string? input,folder;
     CancellationTokenSource? active;
@@ -51,7 +52,7 @@ public partial class ModuleDialog : Window
         Heading.Text=Current.Title+"     ·     "+Current.Module;
         Hint.Text=Current.Help;
         bool network=Current.Id is "heart" or "periodic";
-        FactorBox.Visibility=Current.Id is "fit" or "paths" ? Visibility.Collapsed : Visibility.Visible;
+        FactorBox.Visibility=Current.Id is "fit" or "paths" or "micro" ? Visibility.Collapsed : Visibility.Visible;
         FitBox.Visibility=Current.Id=="fit" ? Visibility.Visible : Visibility.Collapsed;
         LabelText.Text=network ? "末端总阻力倍率  (1–1.5)" : "指令峰值  (50–180 mmHg)";
         Factor.Text=network ? "1" : "150";

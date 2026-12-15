@@ -111,10 +111,10 @@ python -B tests/audit_exports.py evidence
 
 ## 五模块便携包（0.6）
 
-主画布仍通过 eon-multiscale 运行耦合工程。顶栏“模块中心”使用随包原生程序，独立运行八组任务，输出在本机 modules 子目录。见 [快速入门](packaging/START.txt) 和 [锁定版本](packaging/modules.json)。构建会核对五个 Git 工作树，按 PE 导入表补齐运行库，并将工具与输入加入文件校验清单。
+主画布仍通过 eon-multiscale 运行耦合工程。顶栏“模块中心”使用随包原生程序，独立运行九组任务，输出在本机 modules 子目录。见 [快速入门](packaging/START.txt) 和 [锁定版本](packaging/modules.json)。构建会核对五个 Git 工作树，按 PE 导入表补齐运行库，并将工具与输入加入文件校验清单。
 
 - EONWaveAnalysis 提供动态心脏与 55 段动脉联算、频域周期响应和五段树反射追踪。可切换压力容积环、流量、瓣膜开度、前后向压力与方向波强。末拍差值供判断周期稳定程度，20 拍不保证所有参数下都已收敛。
-- EONCardio0D 与 EONCardio1D 各自运行两种袖带。与主画布的耦合算例分开保存。
+- EONCardio0D 与 EONCardio1D 各自运行两种袖带。1D 袖带节点采用 JRS，另可查看配对动静脉微循环。与主画布的耦合算例分开保存。
 - EONOpt 以 pattern_search 最小化首点之后的压力均方误差。初值为 R=C=1，按分段常流的解析递推计算压力。拒绝非递增时刻、无效数据、预算耗尽和局部对数灵敏度近共线。CLI 另附 eonopt_cli、eonopt_windkessel 和 eon-pwdb。未启用外部 HPC 后端。
 
 Windows 验证先解压并清理开发环境路径，再用 WPF 依次启动所有任务。核对 55 段基线、逐点压力容积环、袖带原始 CSV、拟合真值和采样范围。研究测试包未签名，外部分发须另行审查许可。

@@ -43,11 +43,23 @@ def audit(root, jobs, evidence, env):
     assert abs(params['R']-1.2)<1e-6 and abs(params['C']-1.8)<1e-6 and params['rmse']<1e-5
     assert len(charts('fit')[0]['X'])==401
     shutil.copyfile(jobs/'fit'/'parameters.json',evidence/'parameters.json')
+    micro=charts('micro')
+    assert len(micro[0]['X'])==2000
+    for i,row in enumerate(table(jobs/'micro'/'trace.csv')):
+        assert micro[1]['Y'][i]==float(row['Q2_out_m3s'])*1e6
+        assert micro[1]['Z'][i]==-float(row['Q3_out_m3s'])*1e6
+        assert abs(float(row['Q1_out_m3s'])+float(row['Q4_out_m3s']))<1e-18
+    shutil.copyfile(jobs/'micro'/'trace.csv',evidence/'micro.csv')
     for site in ['arm','wrist']:
         for prefix in ['zero','one']:
             mode=prefix+'-'+site
             p=charts(mode)[0]
             assert max(p['Z'])==150 and max(p['Y'])>100 and p['X'][-1]>7.9
+            if prefix=='one':
+                j=jobs/mode/('results_'+site)/'junctions.csv'
+                diagnostics=table(j)[0]
+                assert int(diagnostics['solves'])>0 and abs(float(diagnostics['max_mass_error_m3_s']))<1e-13
+                shutil.copyfile(j,evidence/(mode+'-junctions.csv'))
             raw=('results/cuff_'+site+'.csv' if prefix=='zero' else 'results_'+site+'/cuff.csv')
             for x,y,row in zip(p['X'],p['Y'],table(jobs/mode/raw),strict=True):
                 assert x==float(row['time_s']) and y==float(row['cuff_mmhg'])

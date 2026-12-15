@@ -21,7 +21,7 @@ for name, directory in sources.items():
     if actual != pins[name]:
         raise ValueError(f'{name} revision mismatch')
 executables = {
-    'build-mixed-win': ['eon-cardio0d', 'HREATS-TFBLAB'],
+    'build-mixed-win': ['eon-cardio0d', 'HREATS-TFBLAB', 'eon-micro'],
     'wave-build': ['eon-wave', 'eon-heart', 'eon-periodic', 'eon-track', 'eon-pwdb'],
     'opt-build': ['eonopt_cli', 'eonopt_windkessel', 'eon-rc-fit'],
 }
@@ -36,6 +36,7 @@ for folder, names in executables.items():
             shutil.copyfile(source, target)
 for folder, names in {
     'upstream-cardio0d/examples/cuff': ['cuff_arm.yaml', 'cuff_wrist.yaml'],
+    'upstream-cardio1d/examples': ['pairedTree.yaml', 'multiWK.yaml', 'singleTree.yaml', 'pairedMultiWK.yaml'],
     'upstream-cardio1d/input/cuff': ['arm.yaml', 'wrist.yaml', 'pressure.txt'],
     'wave/examples/alastruey2009': ['arteries.csv', 'loads.csv', 'tree.csv'],
     'wave/examples/aramburu2024': ['heart.csv'],
@@ -45,7 +46,8 @@ for folder, names in {
 with (cases/'q.csv').open('wb') as out:
     subprocess.run([sys.executable, '-B', 'wave/examples/alastruey2009/inflow.py'], stdout=out, check=True)
 for directory, name in [('wave','heart'), ('wave','periodic'), ('wave','tracking'),
-                        ('upstream-cardio0d','cuff'), ('upstream-cardio1d','cuff')]:
+                        ('upstream-cardio0d','cuff'), ('upstream-cardio1d','cuff'),
+                        ('upstream-cardio1d','junction-riemann'), ('upstream-cardio1d','microcirculation')]:
     shutil.copyfile(Path(directory)/'docs'/(name+'.md'), cases/(directory+'-'+name+'.md'))
 for license_file in Path('build-mixed-win/cardio0d/licenses').glob('*.txt'):
     shutil.copyfile(license_file, cases/license_file.name)

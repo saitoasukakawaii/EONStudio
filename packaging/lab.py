@@ -118,6 +118,10 @@ def cuff(kind, peak):
     for key in table[0]:
         if key.startswith('Ptm_'):
             plot('跨壁压 · '+key[4:],table,'time_s',key,'Time [s]','Pressure [mmHg]')
+    if kind.startswith('one'):
+        j=read('results_'+site+'/junctions.csv')[0]
+        return '气压峰值 %.3f mmHg    ·    节点求解 %s 次    ·    最大流量不平衡 %.3g m³/s' % (
+            max(plots[0]['Y']),j['solves'],float(j['max_mass_error_m3_s']))
     return '实际气压峰值 %.3f mmHg    ·    %d 个采样点    ·    合成输入' % (max(plots[0]['Y']),len(table))
 
 
@@ -159,6 +163,17 @@ def main(kind, value):
         return cuff(kind,value)
     if kind=='fit':
         return fit()
+    if kind=='micro':
+        inputs('pairedTree.yaml')
+        run('eon-micro','pairedTree.yaml','trace.csv')
+        t=read('trace.csv')
+        for row in t:
+            row['return']=-float(row['Q3_out_m3s'])
+        plot('动静脉端压力',t,'time_s','P2_Pa','Time [s]','Pressure [Pa]',1,1,'P3_Pa','动脉端  /  静脉端')
+        plot('入床流量与静脉回流',t,'time_s','Q2_out_m3s','Time [s]','Flow [mL/s]',1,1e6,'return','动脉流入  /  静脉回流')
+        plot('显式血管血量',t,'time_s','volume1D_m3','Time [s]','Volume [mL]',1,1e6)
+        plot('单步血量残差',t,'time_s','residual1D_m3','Time [s]','Residual [m³]')
+        return '配对小血管树    ·    %d 步    ·    最大单步血量残差 %.3g m³' % (len(t),max(map(abs,plots[-1]['Y'])))
     if kind=='paths':
         inputs('tree.csv')
         run('eon-track','tree.csv','1','1','.5','2','paths','--rho','1050','--floor','0','--paths')
