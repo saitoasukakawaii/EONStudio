@@ -21,7 +21,8 @@ for name, directory in sources.items():
     if actual != pins[name]:
         raise ValueError(f'{name} revision mismatch')
 executables = {
-    'build-mixed-win': ['eon-cardio0d', 'HREATS-TFBLAB', 'eon-micro'],
+    'plot-build': ['eon-plot'],
+    'build-mixed-win': ['eon-transient', 'eon-cardio0d', 'HREATS-TFBLAB', 'eon-micro'],
     'wave-build': ['eon-wave', 'eon-heart', 'eon-periodic', 'eon-track', 'eon-pwdb'],
     'opt-build': ['eonopt_cli', 'eonopt_windkessel', 'eon-rc-fit'],
 }
@@ -51,6 +52,8 @@ for directory, name in [('wave','heart'), ('wave','periodic'), ('wave','tracking
     shutil.copyfile(Path(directory)/'docs'/(name+'.md'), cases/(directory+'-'+name+'.md'))
 for license_file in Path('build-mixed-win/cardio0d/licenses').glob('*.txt'):
     shutil.copyfile(license_file, cases/license_file.name)
+shutil.copyfile('plot-build/Matplot++.txt', native/'Matplot++.txt')
+shutil.copyfile('opt/tools/calibration.py', native/'calibration.py')
 shutil.copyfile('packaging/modules.json', native/'modules.json')
 shutil.copyfile('packaging/lab.py', native/'lab.py')
 (native/'SHA256SUMS').write_text(''.join(sha(p)+'  '+p.name+'\n' for p in sorted(native.iterdir())

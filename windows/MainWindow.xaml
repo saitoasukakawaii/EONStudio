@@ -27,7 +27,7 @@
   <Border DockPanel.Dock="Top" Background="#122C47" Padding="17,10">
    <DockPanel>
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-     <Button Content="模块中心" Click="OpenModules" ToolTip="独立求解、波分析与参数辨识"/>
+     <Button Content="独立工具" Click="OpenModules" ToolTip="独立求解、波分析与参数辨识"/>
      <Button x:Name="Validate" Content="检查工程" Click="Run"/>
      <Button x:Name="Start" Content="▶  运行" Click="Run" Background="#00796F" Foreground="White" BorderThickness="0"/>
      <Button x:Name="Stop" Content="停止" IsEnabled="False" Click="Cancel"/>
@@ -52,7 +52,7 @@
    </WrapPanel>
   </DockPanel>
   <Border DockPanel.Dock="Bottom" Background="#E2ECF6" Padding="14,6">
-   <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#46627D" Text="研究预览   ·   v0.6"/>
+   <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#46627D" Text="研究预览   ·   v0.7"/>
     <TextBlock DockPanel.Dock="Right" x:Name="RecoveryStatus" Foreground="#086761" Margin="0,0,16,0"/>
     <TextBlock Name="Status" TextTrimming="CharacterEllipsis" Foreground="#153853"/>
    </DockPanel>

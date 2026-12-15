@@ -10,6 +10,11 @@ public partial class App : Application
         base.OnStartup(e);
         try
         {
+            if (e.Args.Length==0 && File.Exists(Path.Combine(RuntimeFiles.Root,"serve.py")))
+            {
+                new WorkbenchWindow().Show();
+                return;
+            }
             var window = new MainWindow();
             window.Show();
             if (e.Args.Length == 2 && e.Args[0]=="--smoke")

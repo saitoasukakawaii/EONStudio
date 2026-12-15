@@ -204,9 +204,10 @@ jobs:
           # GCC 16 defaults to C++20; the pinned 0D parser uses the C++17
           # filesystem u8string contract. Set an explicit baseline, while
           # allowing 1D and mixed targets to request cxx_std_20 themselves.
-          cmake -S coupling -B build-mixed-win -G Ninja \
+          cmake -S packaging/workbench -B build-mixed-win -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
             -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DEON_COUPLING_SOURCE_DIR="$(cygpath -m "$PWD/coupling")" \
             -DEON_CARDIO1D_SOURCE_DIR="$(cygpath -m "$PWD/upstream-cardio1d")" \
             -DEON_CARDIO0D_SOURCE_DIR="$(cygpath -m "$PWD/upstream-cardio0d")" \
             -DEON_FETCH_DEPS=ON -DEON_WINDOWS_APP=OFF \
@@ -218,7 +219,9 @@ jobs:
             -DFFTW3_FORTRAN_INCLUDE_DIR="$(cygpath -m /ucrt64/include)" \
             -DHREATS_NATIVE=OFF -DHREATS_STRICT_FP=ON -DUSE_OpenMP=OFF \
             -DEONCARDIO1D_ALLOW_FETCH_DEPS=OFF
-          cmake --build build-mixed-win --target eon-multiscale eon-cardio0d HREATS-TFBLAB eon-micro --parallel 3
+          cmake --build build-mixed-win --target eon-multiscale eon-transient eon-cardio0d HREATS-TFBLAB eon-micro --parallel 3
+          cmake -S upstream-cardio0d/gui/plot -B plot-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-include cstdint"
+          cmake --build plot-build --target eon-plot --parallel 3
           cmake -S wave -B wave-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build wave-build --parallel 3
           cmake -S opt -B opt-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_CXX_STANDARD=17

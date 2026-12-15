@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.20)
+project(StudioWorkbench LANGUAGES CXX)
+# Use the exact same coupling executable as the desktop, with the upstream
+# --tree-wave entry point. Share the existing 0D library and pinned yaml-cpp.
+add_subdirectory("${EON_CARDIO0D_SOURCE_DIR}/gui/artery" tree)
+set(api "${EON_CARDIO0D_SOURCE_DIR}/experimental/transient-api")
+add_executable(eon-transient "${api}/main.cpp")
+foreach(component IN ITEMS transient-api hybrid-time hybrid dae cvsim21-events cvsim21 heldt-reflex bound-feedback hybrid-feedback)
+  target_include_directories(eon-transient PRIVATE "${api}/../${component}/include")
+endforeach()
+target_link_libraries(eon-transient PRIVATE EON::Cardio0D yaml-cpp)
+target_compile_features(eon-transient PRIVATE cxx_std_17)
+if(MINGW)
+  target_link_options(eon-transient PRIVATE -municode)
+endif()
