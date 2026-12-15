@@ -4,11 +4,11 @@ Windows 原生 0D–1D 心血管建模工作台，研究预览版。当前示例
 
 ## 在 Windows 上开始
 
-1. 从 [Studio 构建记录](https://github.com/saitoasukakawaii/EONStudio/actions/workflows/studio.yml) 打开通过检查的运行，下载 `EONStudio-win-x64`，解压全部文件，运行 `EONStudio.exe`。包内含 .NET 10 运行时和 C++ 工程库。使用 MSVC 动态运行库的构建还需安装 VC++ x64 运行库。
+1. 将 Windows x64 便携测试包完整解压到本地目录，双击 `EONStudio.exe`。内含 .NET 10、工程校验库、嵌入式 Python、图编译器、耦合求解器和配套 DLL。保留同目录下的 `engine` 文件夹。公开的 [Studio 构建记录](https://github.com/saitoasukakawaii/EONStudio/actions/workflows/studio.yml) 中 `EONStudio-win-x64` 为仅含客户端的构建，需要自行配置外部工具。
 2. 默认打开 [pulse.eon](examples/pulse.eon)。选中血管 aorta，在属性面板修改长度 L 或网格数 M。几何量使用米，压力边界 P 使用 mmHg，血管参考压力 Pd 使用 Pa。输入小数时使用英文句点。
 3. 在左侧添加组件，拖动节点排版，从一个圆点拖到另一个圆点形成连接。在右侧列表选中连接后可将其断开。单端口为 p，双端口从左至右为 in、out。连线定义液压连通关系，流动可反向。点击“适应画布”复位视图。
 4. 使用“保存”保留未接完的草稿。工程文件只保存模型和布局。另存时会将省略的组件默认值写入文件。
-5. 要检查工程或计算，打开“工具设置”，依次选择受信任的 Python 3 解释器、[multiscale_graph.py](https://github.com/saitoasukakawaii/EONCardioCoupling/blob/29efeba76f05bce90e58bea61fba1a4431abd146/tools/multiscale_graph.py) 和原生 `eon-multiscale.exe`。仅编译检查时可取消最后一步。脚本只需 Python 标准库。求解器需保留配套 DLL。三者均为外部工具，未随桌面包提供。
+5. 首次使用完整包时，直接点击“检查工程”或“运行”。已有外部配置会继续生效。打开“工具设置”选择“是”可清除外部路径，恢复随包工具。选择“否”可依次指定受信任的 Python 3、[multiscale_graph.py](https://github.com/saitoasukakawaii/EONCardioCoupling/blob/29efeba76f05bce90e58bea61fba1a4431abd146/tools/multiscale_graph.py) 和 eon-multiscale.exe。仅检查工程时可跳过求解器。
 6. 在“计算参数”选择瞬态或周期模式。点击“检查工程”运行原生结构校验和上游图编译器。点击“运行”将重新编译当前内存快照，随后启动独立求解器。点击“停止”请求终止进程树。运行期间禁止修改工程。
 7. 在“结果曲线”下拉框切换瞬态接口压力和体积残差，或浏览周期计算末拍的 SI 通道。周期完成和周期收敛分开显示。图表对应上一次运行快照，参数修改后须重新运行。
 
@@ -60,3 +60,20 @@ dotnet publish windows/EONStudio.csproj -c Release -r win-x64 --self-contained t
 CMake 按 SHA-256 校验 nlohmann/json 3.12.0 单头文件。离线时可传入 `-DJSON_INCLUDE_DIR=路径` 指向包含 nlohmann/json.hpp 的目录。NuGet 依赖需事先还原。
 
 [CI 配置](.github/workflows/studio.yml) 固定了三个求解仓库的版本，包含可复现的原生构建命令。测试覆盖各平台工程检查、Windows 发布包启动与工程重开、进程异常与取消，以及 Linux 实际耦合计算。守恒检查从 exchanges.csv、ledger.csv 和 interfaces.csv 重新求和，原始证据见 studio-native-evidence 构建产物。
+
+
+## Windows 一体化测试包
+
+[portable 作业](.github/workflows/studio.yml) 使用 UCRT64 GCC 和 GFortran 构建完整 0D–1D 进程，并记录原生依赖、编译选项和各仓库提交。MSVC 工程库采用静态 CRT。通过 PE 导入表递归收集求解器需要的非系统 DLL。打包脚本核对 CPython 3.13.12 嵌入式发行包的 SHA-256，随包工具使用相对安装目录，在每次任务前校验文件。校验值用于发现文件损坏，不能替代发布者签名。
+
+在 Windows 上按工作流完成编译和 mixed-payload 暂存后，可以用以下命令组装并验证便携包。输出目录和 ZIP 路径应为新建路径。
+
+```powershell
+dotnet publish windows/EONStudio.csproj -c Release -r win-x64 --self-contained true -o portable
+python -B packaging/stage_windows.py --app portable --native mixed-payload --archive EONStudio.zip --cache python.zip
+python -B packaging/test_portable.py EONStudio.zip evidence
+python -B coupling/tests/audit_multiscale_gui.py evidence/native/output
+python -B tests/audit_exports.py evidence
+```
+
+测试在含中文和空格的临时目录启动 ZIP 内的工作台，只保留 Windows 系统搜索路径。运行默认瞬态工程和两拍稀疏 GMRES，重开结果并对照原始数据。此测试使用默认工具配置，建议在无外部工具覆盖的测试账户下运行。公开的 studio-portable-evidence 包含校验记录、合成算例输出和依赖信息。内部测试 ZIP 与公开客户端分开交付。正式分发前仍需完成第三方许可审查和签名。
