@@ -31,6 +31,12 @@ public partial class MainWindow : Window
         Loaded += (_,_)=>FitLater();
     }
 
+    void OpenAssistant(object sender,RoutedEventArgs e) =>
+        AssistantWindow.Open(this,"插入节点参数",SelectedParameters);
+
+    Task<string> SelectedParameters() => Task.FromResult(Tree.SelectedItem is Block block
+        ? block.Kind+"  "+block.Parameters.ToJsonString() : "");
+
     void LoadGraph(Graph next, string? path, bool recovered=false)
     {
         var bytes=next.Export();
@@ -353,6 +359,10 @@ public partial class MainWindow : Window
         await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
         string dir=Path.Combine(Path.GetTempPath(),"Studio smoke "+Guid.NewGuid());
         Directory.CreateDirectory(dir);
+        var assistant=new AssistantWindow(this,"插入节点参数",SelectedParameters);
+        assistant.Show();
+        await assistant.Smoke();
+        assistant.Close();
         await SmokeEditing(dir);
         var file=Path.Combine(dir,"roundtrip.eon");
         Project.Save(file,graph.Export(true));
