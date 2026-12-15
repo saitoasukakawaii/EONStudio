@@ -51,14 +51,16 @@ internal sealed partial class Profiles
     public readonly Vessel[] Vessels;
     public readonly double[] Times;
     public readonly bool Periodic;
+    public readonly double Density;
     readonly Dictionary<(Vessel,string),double[]> data=[];
     public IEnumerable<string> Units(Vessel v) => new[]{"Pa","m³/s","m²"}.Where(u=>data.ContainsKey((v,u)));
 
-    Profiles(Vessel[] vessels,double[] times,bool periodic)
+    Profiles(Vessel[] vessels,double[] times,bool periodic,double density)
     {
         Vessels=vessels;
         Times=times;
         Periodic=periodic;
+        Density=density;
     }
 
     public Trace Slice(Vessel vessel,string unit,int frame,bool practical)
@@ -127,11 +129,13 @@ internal sealed partial class Profiles
         token.ThrowIfCancellationRequested();
         var vessels=Geometry(manifest);
         var settings=manifest["settings"]!;
+        double density=settings["rho"]!.GetValue<double>();
+        if (!double.IsFinite(density) || density<=0) throw new InvalidDataException("血液密度无效");
         if (result.Periodic)
         {
             var labels=Labels(fields,result,token);
             var phases=result.Traces[0].X;
-            var profiles=new Profiles(vessels,phases,true);
+            var profiles=new Profiles(vessels,phases,true,density);
             var channels=result.Traces.ToDictionary(t=>t.Name);
             foreach (var v in vessels)
             foreach (var (key,unit) in new[]{("a","m²"),("q","m³/s"),("p","Pa")})
@@ -172,7 +176,7 @@ internal sealed partial class Profiles
         if ((long)vessels.Sum(v=>v.Count)*(frames-1)>2_000_000)
             throw new InvalidDataException("空间结果超过预览上限");
         var times=Enumerable.Range(0,frames).Select(i=>end*(Math.Min((long)i*stride,windows)/(double)windows)).ToArray();
-        var output=new Profiles(vessels,times,false);
+        var output=new Profiles(vessels,times,false,density);
         var lookup=vessels.ToDictionary(v=>(v.Domain,v.Name));
         var seen=new HashSet<Vessel>();
         for (int frame=0;frame<frames;frame++)

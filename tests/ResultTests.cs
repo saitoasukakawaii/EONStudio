@@ -11,6 +11,7 @@ internal static class ResultTests
 
     public static void Export(string root)
     {
+        WaveTests.Known();
         var test=new Trace("test",[0,.01,.02,.027],[2,-3,5,5],"Pa");
         var m=Measurement.Read(test,3,0);
         if (m.Count!=4 || m.Min!=1 || m.Max!=2 || m.Dy!=-3 || m.Dt!=-.027 ||
@@ -88,6 +89,7 @@ internal static class ResultTests
 
         var profiles=RunArchive.LoadProfiles(dir,default);
         var v=profiles.Vessels.Single();
+        WaveTests.Native(dir,profiles,v);
         if (profiles.Times.Length!=(replay.Periodic ? 16:21) || v.Count!=20 || v.Name!="aorta")
             throw new Exception("Missing vessel data");
         foreach (var (key,unit) in new[]{("a","m²"),("q","m³/s"),("p","Pa")})

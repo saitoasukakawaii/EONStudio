@@ -122,6 +122,7 @@ public partial class ProfileDialog
     void Pick(object sender,MouseButtonEventArgs e)
     {
         if (slice==null) return;
+        Pause();
         var hit=Locate(e.GetPosition(Heat));
         Frame.Value=hit.Frame;
         Cell.Value=hit.Cell;
@@ -139,6 +140,7 @@ public partial class ProfileDialog
 
     void MeasureCell(object sender,RoutedEventArgs e)
     {
+        Pause();
         if (slice==null || Vessels.SelectedItem is not Vessel v) return;
         try
         {
@@ -194,8 +196,11 @@ public partial class ProfileDialog
         }
     }
 
-    void SaveImage(object sender,RoutedEventArgs e) =>
+    void SaveImage(object sender,RoutedEventArgs e)
+    {
+        Pause();
         SaveView(this,View.SelectedIndex switch { 1=>"map",2=>"network",_=>"profile" });
+    }
 
     internal static void SaveView(Window window,string name)
     {

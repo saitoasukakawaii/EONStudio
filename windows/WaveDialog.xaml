@@ -1,0 +1,54 @@
+<Window x:Class="EONStudio.WaveDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+ Title="波分析" Background="#F3F7FA" Width="1100" Height="770" MinWidth="860" MinHeight="620"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI">
+ <Border Background="#F3F7FA" Padding="20">
+  <DockPanel>
+   <DockPanel DockPanel.Dock="Top">
+    <Button DockPanel.Dock="Right" x:Name="Save" Content="导出 SI 数据" Click="Export" Background="#00796F" Foreground="White"/>
+    <Button DockPanel.Dock="Right" Content="导出 PNG" Click="Picture"/>
+    <StackPanel>
+     <TextBlock x:Name="Heading" FontSize="20" Foreground="#122C47" FontWeight="SemiBold"/>
+     <TextBlock x:Name="Caption" Foreground="#486784" TextTrimming="CharacterEllipsis" Margin="0,4"/>
+    </StackPanel>
+   </DockPanel>
+   <WrapPanel DockPanel.Dock="Top" Margin="0,10,0,8">
+    <TextBlock Text="近端" VerticalAlignment="Center" Margin="0,0,6,0"/>
+    <ComboBox x:Name="Near" Width="78" SelectionChanged="RefreshData"/>
+    <TextBlock Text="远端" VerticalAlignment="Center" Margin="12,0,6,0"/>
+    <ComboBox x:Name="Far" Width="78" SelectionChanged="RefreshData"/>
+    <TextBlock Text="分离波速" VerticalAlignment="Center" Margin="16,0,6,0"/>
+    <ComboBox x:Name="Mode" Width="160" SelectionChanged="RefreshData">
+     <ComboBoxItem Content="局部 P–A 拟合"/>
+     <ComboBoxItem Content="两点足点法 PWV"/>
+     <ComboBoxItem Content="手动指定"/>
+    </ComboBox>
+    <TextBox x:Name="Manual" MinWidth="74" Margin="8,0,0,0" Padding="5,3" VerticalContentAlignment="Center"
+      ToolTip="输入大于 0 的波速，单位 m/s" TextChanged="RefreshData"/>
+    <TextBlock Text="m/s" VerticalAlignment="Center" Margin="6,0,12,0"/>
+    <ComboBox x:Name="Quantity" Width="150" SelectionChanged="PlotData">
+     <ComboBoxItem Content="压力分离"/>
+     <ComboBoxItem Content="速度分离"/>
+     <ComboBoxItem Content="增量波强度"/>
+     <ComboBoxItem Content="两点压力与足点"/>
+    </ComboBox>
+   </WrapPanel>
+   <Border DockPanel.Dock="Top" Background="#122C47" Padding="14,10" CornerRadius="5" Margin="0,4,0,10">
+    <StackPanel>
+     <TextBlock x:Name="Speed" Foreground="#9BF1D7" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
+     <TextBlock x:Name="Trip" Foreground="White" TextWrapping="Wrap" Margin="0,5,0,0"/>
+    </StackPanel>
+   </Border>
+   <TextBlock x:Name="Note" DockPanel.Dock="Bottom" Foreground="#315E75" TextWrapping="Wrap" Margin="0,10,0,0"/>
+   <TextBlock DockPanel.Dock="Bottom" x:Name="Summary" Foreground="#122C47" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"/>
+   <StackPanel x:Name="KeyBar" DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
+    <TextBlock x:Name="TotalKey" Foreground="#244A80" FontWeight="SemiBold" Margin="16,0"/>
+    <TextBlock x:Name="ForwardKey" Foreground="#00796F" FontWeight="SemiBold" Margin="16,0"/>
+    <TextBlock x:Name="BackwardKey" Foreground="#BC4D24" FontWeight="SemiBold" Margin="16,0"/>
+   </StackPanel>
+   <plot:WpfPlot x:Name="Plot"/>
+  </DockPanel>
+ </Border>
+</Window>
