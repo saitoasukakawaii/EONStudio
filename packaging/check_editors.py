@@ -3,6 +3,7 @@ import json
 import math
 import subprocess
 import urllib.request
+import urllib.error
 
 
 def check_editors(root, env):
@@ -14,8 +15,11 @@ def check_editors(root, env):
             def request(path, args=None):
                 data=json.dumps(args).encode() if args else None
                 req=urllib.request.Request(url+path,data,{'Content-Type':'application/json'})
-                with urllib.request.urlopen(req,timeout=95) as response:
-                    return json.load(response)
+                try:
+                    with urllib.request.urlopen(req,timeout=95) as response:
+                        return json.load(response)
+                except urllib.error.HTTPError as error:
+                    raise RuntimeError(f'{path} HTTP {error.code} {error.read(3000)!r}') from error
             assert request('/api/examples')['solver']
             assert request('/api/transient')['available']
             for name in ('shi_hose_2009','regazzoni','cvsim6','stenosis_R'):

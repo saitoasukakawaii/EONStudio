@@ -52,9 +52,19 @@ def table(path, text, headers, limit=4096):
 
 
 def execute(root, cmd):
-    job = subprocess.run(cmd, cwd=root, capture_output=True, timeout=85)
-    if job.returncode:
-        raise ValueError('原生计算失败 · '+job.stderr.decode('utf-8','replace')[-500:])
+    # The server is blocked reading its private lifetime pipe on a separate
+    # thread. A Windows child must never inherit that input handle.
+    with tempfile.TemporaryFile() as log:
+        try:
+            job = subprocess.run(cmd, cwd=root, stdin=subprocess.DEVNULL,
+                                 stdout=log, stderr=subprocess.STDOUT, timeout=85,
+                                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        except subprocess.TimeoutExpired:
+            log.seek(max(0,log.tell()-700))
+            raise RuntimeError(f'{Path(cmd[0]).name} 执行超时 · '+log.read().decode('utf-8','replace')) from None
+        if job.returncode:
+            log.seek(max(0,log.tell()-700))
+            raise ValueError(f'{Path(cmd[0]).name} 原生计算失败 · '+log.read().decode('utf-8','replace'))
 
 
 def files(root, names):

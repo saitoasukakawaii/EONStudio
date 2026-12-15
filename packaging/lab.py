@@ -17,7 +17,8 @@ plots = []
 def run(name, *args):
     print(name, *args, flush=True)
     exe = BIN / (name + ('.exe' if os.name == 'nt' else ''))
-    proc = subprocess.run([str(exe), *args], stdout=subprocess.PIPE, check=True)
+    proc = subprocess.run([str(exe), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=75, check=True)
     text = proc.stdout.decode('utf-8', 'replace')
     print(text, flush=True)
     return text
