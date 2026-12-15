@@ -62,12 +62,13 @@ internal static class RunArchive
     }
 
     // Only fixed filenames can be read, even when a receipt is edited.
-    static Dictionary<string,string> Fingerprint(string dir,bool periodic,CancellationToken token)
+    static Dictionary<string,string> Fingerprint(string dir,bool periodic,int version,CancellationToken token)
     {
         string[] files=periodic
             ? ["input.eon","manifest.json","output/complete.json","output/periodic.json",
                "output/periodic_channels.csv","output/periodic_last.csv"]
             : ["input.eon","manifest.json","output/complete.json","output/interfaces.csv"];
+        if (version==2) files=[..files,periodic ? "output/periodic_labels.csv" : "output/fields.csv"];
         Dictionary<string,string> digests=[];
         byte[] buffer=new byte[65536];
         foreach (var file in files)
@@ -87,7 +88,7 @@ internal static class RunArchive
 
     public static void Complete(string dir,Result result,CancellationToken token)
     {
-        var record=new Receipt(1,result.Status,result.Periodic,Fingerprint(dir,result.Periodic,token));
+        var record=new Receipt(2,result.Status,result.Periodic,Fingerprint(dir,result.Periodic,2,token));
         var index=Path.Combine(dir,Index);
         string temp=index+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
@@ -104,7 +105,7 @@ internal static class RunArchive
         var file=new FileInfo(Path.Combine(folder,Index));
         if (file.Length>8192) throw new InvalidDataException("结果索引过大");
         var receipt=JsonSerializer.Deserialize<Receipt>(File.ReadAllBytes(file.FullName));
-        if (receipt is not { Version:1, Files:not null } || string.IsNullOrWhiteSpace(receipt.Status))
+        if (receipt is not { Version:1 or 2, Files:not null } || string.IsNullOrWhiteSpace(receipt.Status))
             throw new InvalidDataException("结果索引无效");
         return receipt;
     }
@@ -131,7 +132,7 @@ internal static class RunArchive
     {
         token.ThrowIfCancellationRequested();
         var receipt=ReadReceipt(dir);
-        var hashes=Fingerprint(dir,receipt.Periodic,token);
+        var hashes=Fingerprint(dir,receipt.Periodic,receipt.Version,token);
         if (hashes.Count!=receipt.Files.Count || hashes.Any(p=>!receipt.Files.TryGetValue(p.Key,out var hash) || hash!=p.Value))
             throw new InvalidDataException("工程快照或计算结果已改变，无法打开历史曲线");
         var input=Project.Read(Path.Combine(dir,"input.eon"));
@@ -139,5 +140,15 @@ internal static class RunArchive
         if (result.Periodic!=receipt.Periodic || result.Status!=receipt.Status)
             throw new InvalidDataException("历史状态与求解回执不一致");
         return result;
+    }
+
+    public static Profiles LoadProfiles(string dir,CancellationToken token)
+    {
+        var result=Open(dir,token);
+        var manifest=JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"manifest.json")))!;
+        if (ReadReceipt(dir).Version<2)
+            throw new InvalidDataException("旧版任务未校验空间数据，请重新运行后查看沿程分布");
+        using var reader=File.OpenText(Path.Combine(dir,"output",result.Periodic ? "periodic_labels.csv" : "fields.csv"));
+        return Profiles.Read(manifest,result,reader,token);
     }
 }

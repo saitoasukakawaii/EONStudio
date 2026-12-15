@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(EONStudio VERSION 0.2.0 LANGUAGES CXX)
+project(EONStudio VERSION 0.3.0 LANGUAGES CXX)
 set(JSON_INCLUDE_DIR "" CACHE PATH "Directory containing nlohmann/json.hpp (v3.12.0)")
 if(NOT JSON_INCLUDE_DIR)
   set(JSON_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/deps")

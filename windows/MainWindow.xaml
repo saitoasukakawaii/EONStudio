@@ -120,8 +120,14 @@
          <TextBlock DockPanel.Dock="Top" x:Name="ResultSource" Text="运行工程或打开运行历史以查看曲线"
           Foreground="#315E75" TextTrimming="CharacterEllipsis" Margin="3,0,3,8"/>
          <StackPanel DockPanel.Dock="Top" x:Name="ResultTools" IsEnabled="False">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,4">
            <Button DockPanel.Dock="Right" Content="导出 CSV" Click="ExportCurves"/>
+           <Button Content="沿程分布" Click="ShowProfiles"/>
+           <Button x:Name="CompareRun" Content="对比任务" Click="History" ToolTip="从另一任务叠加与主曲线同名的通道"/>
+           <CheckBox x:Name="Practical" VerticalAlignment="Center" Content="常用单位" Margin="10,0,0,0"
+            Checked="ChangeUnits" Unchecked="ChangeUnits" ToolTip="在 SI 与 mmHg、mL/s、mm²、mL 之间切换，导出使用图中单位"/>
+          </DockPanel>
+          <DockPanel>
            <TextBlock Text="主曲线" Width="62" VerticalAlignment="Center"/>
            <ComboBox x:Name="Channels" DisplayMemberPath="Label" TextSearch.TextPath="Label"
             IsTextSearchEnabled="True" SelectionChanged="PlotChannel" VerticalAlignment="Center"/>
