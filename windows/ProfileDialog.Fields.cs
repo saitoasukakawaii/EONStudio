@@ -194,15 +194,41 @@ public partial class ProfileDialog
         }
     }
 
+    void SaveImage(object sender,RoutedEventArgs e) =>
+        SaveView(this,View.SelectedIndex switch { 1=>"map",2=>"network",_=>"profile" });
+
+    internal static void SaveView(Window window,string name)
+    {
+        var picker=new Microsoft.Win32.SaveFileDialog { DefaultExt=".png",Filter="PNG 图像|*.png",FileName=name+".png" };
+        if (picker.ShowDialog(window)!=true) return;
+        try { Capture((FrameworkElement)window.Content,MainWindow.ExportPath(picker.FileName,".png")); }
+        catch (Exception ex) { MessageBox.Show(window,ex.Message,"无法保存图像"); }
+    }
+
+    // Both dialogs have a full-size opaque root with padding. Rendering a
+    // margin-bearing child clips the right and bottom edges of the controls.
     internal static void Capture(FrameworkElement view,string file)
     {
         view.UpdateLayout();
-        var image=new RenderTargetBitmap((int)view.ActualWidth,(int)view.ActualHeight,96,96,PixelFormats.Pbgra32);
+        var image=new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth),(int)Math.Ceiling(view.ActualHeight),
+            96,96,PixelFormats.Pbgra32);
         image.Render(view);
         var png=new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(image));
-        using var stream=File.Create(file);
-        png.Save(stream);
+        var corners=new byte[4];
+        foreach (int x in new[]{1,image.PixelWidth-2})
+        foreach (int y in new[]{1,image.PixelHeight-2})
+        {
+            image.CopyPixels(new Int32Rect(x,y,1,1),corners,4,0);
+            if (corners[3]!=255) throw new InvalidDataException("图像背景未完整绘制");
+        }
+        string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            using (var stream=File.Create(temp)) png.Save(stream);
+            File.Move(temp,file,true);
+        }
+        finally { File.Delete(temp); }
     }
 
     internal void SmokeFork(string folder)

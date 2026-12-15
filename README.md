@@ -92,3 +92,5 @@ python -B tests/audit_exports.py evidence
 ### Y 形分叉示例
 
 工具栏的“分叉示例”载入 fork.eon。算例采用 EONCardioCoupling 29efeba 的 examples/multiscale/bifurcation.eon 参数，在工作台中按流向重新布置。运行后打开“沿程分布” → “血管网络”，点击 root、left、right 任一色带查看单元值，再选择“测量单元波形”。Windows 便携包测试逐一切换三条血管，并对照原始 fields.csv 核对末帧全部 30 个单元的坐标和压力。
+
+“波形测量”和“沿程分布”窗口的“导出 PNG”会保存当前视图、单位和读数。对于超出可视范围的网络，只保存窗口内可见部分。PNG 和 CSV 均须保存在运行目录外。

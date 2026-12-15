@@ -4,10 +4,12 @@
  xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
  Title="沿程分布" Background="#F4F7FB" Width="1020" Height="675" MinHeight="530" MinWidth="790"
  WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI">
- <DockPanel Margin="20">
+ <Border Padding="20" Background="#F4F7FB">
+ <DockPanel>
   <TextBlock x:Name="SourceLabel" DockPanel.Dock="Top" Foreground="#315E75" TextTrimming="CharacterEllipsis"/>
   <DockPanel DockPanel.Dock="Top" Margin="0,12">
    <Button DockPanel.Dock="Right" Content="导出当前帧" Click="ExportSlice" Background="#00796F" Foreground="White"/>
+   <Button DockPanel.Dock="Right" Content="导出 PNG" Click="SaveImage" ToolTip="保存当前视图、游标和读数"/>
    <Button DockPanel.Dock="Right" Content="测量单元波形" Click="MeasureCell"/>
    <CheckBox DockPanel.Dock="Right" x:Name="Practical" Content="常用单位" VerticalAlignment="Center" Margin="12,0"
     Checked="Redraw" Unchecked="Redraw"/>
@@ -73,4 +75,5 @@
    </TabItem>
   </TabControl>
  </DockPanel>
+ </Border>
 </Window>

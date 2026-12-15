@@ -63,6 +63,8 @@ public partial class MeasureDialog : Window
         Plot.Refresh();
     }
 
+    void SaveImage(object sender,RoutedEventArgs e) => ProfileDialog.SaveView(this,"measurement");
+
     void SaveStats(object sender,RoutedEventArgs e)
     {
         var picker=new Microsoft.Win32.SaveFileDialog { DefaultExt=".csv",Filter="CSV 文件|*.csv",FileName="measurement.csv" };
