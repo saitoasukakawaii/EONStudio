@@ -1,4 +1,4 @@
-EON Studio 0.5 | Windows x64 | 研究预览版
+EON Studio 0.6 | Windows x64 | 研究预览版
 
 完整解压后双击 EONStudio.exe。请保留 engine 文件夹及所有运行库。
 新用户可以直接打开示例，点击“检查工程”或“运行”，在“结果曲线”中查看接口压力和体积残差。
