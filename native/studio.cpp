@@ -35,6 +35,40 @@ void fields(const Json& obj, const std::set<std::string>& allowed) {
         require(allowed.count(kv.key()), "Unknown field: " + kv.key());
 }
 
+void check_solver_options(const std::string& group, const Json& options) {
+    require(options.is_object(), "Expected object: settings."+group);
+    for (const auto& kv : options.items()) {
+        const auto& key = kv.key();
+        const auto& v = kv.value();
+        auto real = [&](double low, double high) {
+            return v.is_number() && v>=low && v<=high;
+        };
+        auto count = [&](int low, int high) {
+            return v.is_number_integer() && v>=low && v<=high;
+        };
+        bool valid = false;
+        if (group=="periodic") {
+            if (key=="phases") valid = count(2,512);
+            else if (key=="max_cycles") valid = count(1,200);
+            else if (key=="consecutive") valid = count(1,20);
+            else if (key=="relative") valid = real(0,.1);
+            else if (key=="pressure_abs_pa" || key=="flow_abs_m3_s" ||
+                     key=="volume_abs_m3" || key=="area_abs_m2")
+                valid = v.is_number() && v>0;
+        } else {
+            if (key=="linear_solver") valid = v=="dense" || v=="sparse_gmres";
+            else if (key=="abs_flow_tol_m3_s") valid = real(1e-16,1e-6);
+            else if (key=="rel_flow_tol") valid = real(0,1e-2);
+            else if (key=="max_iterations") valid = count(1,100);
+            else if (key=="max_backtracks") valid = count(1,32);
+            else if (key=="gmres_restart") valid = count(1,128);
+            else if (key=="gmres_max_iterations") valid = count(1,2000);
+            else if (key=="gmres_relative_tol") valid = real(1e-14,1e-2);
+        }
+        require(valid, "Invalid setting: "+group+"."+key);
+    }
+}
+
 void check(const Json& doc, const Json& catalog, bool strict) {
     fields(doc, {"version","nodes","edges","settings"});
     require(doc.at("version").is_number_integer() && doc.at("version")==2, "Expected .eon version 2");
@@ -50,7 +84,10 @@ void check(const Json& doc, const Json& catalog, bool strict) {
             const auto& key = kv.key();
             const auto& v = kv.value();
             bool valid = false;
-            if (key=="periodic" || key=="coupling") valid = v.is_object();
+            if (key=="periodic" || key=="coupling") {
+                check_solver_options(key,v);
+                continue;
+            }
             else if (key=="integrator") valid = v=="rk4" || v=="backward_euler";
             else if (key=="field_stride") valid = v.is_number_integer() && v>=1 && v<=100000;
             else if (key=="cfl") valid = v.is_number() && v>0 && v<=1;
