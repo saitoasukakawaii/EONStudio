@@ -76,6 +76,8 @@ public sealed class Graph
     public ICommand Connect { get; }
     public ICommand Disconnect { get; }
 
+    internal event Action? ConnectionsChanged;
+
     public Graph()
     {
         Connect = new ActionCommand(arg =>
@@ -84,13 +86,16 @@ public sealed class Graph
                 pair.Item1 is not Port a || pair.Item2 is not Port b || a.Id==b.Id ||
                 Edges.Count>=1024 || Edges.Contains(new(a,b)) || Edges.Contains(new(b,a))) return;
             Edges.Add(new(a,b));
+            ConnectionsChanged?.Invoke();
         });
-        Disconnect = new ActionCommand(arg => { if (arg is Link line) Edges.Remove(line); });
+        Disconnect = new ActionCommand(arg => { if (arg is Link line && Edges.Remove(line)) ConnectionsChanged?.Invoke(); });
     }
 
-    public static Graph Load(string path)
+    public static Graph Load(string path) => FromDocument(Project.Read(path));
+    internal static Graph Restore(byte[] bytes) => FromDocument(Project.Parse(bytes));
+
+    static Graph FromDocument(JsonObject doc)
     {
-        var doc = Project.Read(path);
         Graph graph = new() { Settings = doc["settings"]?.AsObject() ?? new() };
         Dictionary<string,Port> ports = [];
         foreach (var n in doc["nodes"]!.AsArray())

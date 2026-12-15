@@ -2,6 +2,8 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using EONStudio;
 
+if (args[0]=="--draft-child") return await SessionTests.Child(args[1]);
+
 // The child process only tests failure handling. Numerical checks use upstream eon-multiscale.
 if (args[0]=="--coupling-options-version") { Console.WriteLine("UNKNOWN"); return 0; }
 if (args[0]=="manifest.json")
@@ -26,6 +28,7 @@ if (args[0]=="manifest.json")
 
 var root=Path.GetFullPath(args[1]);
 Directory.CreateDirectory(root);
+await SessionTests.Run(root);
 var input=File.ReadAllBytes(Project.Asset("pulse.eon"));
 var tools=new Tools(OperatingSystem.IsWindows() ? "python.exe" : "python3",
     Path.GetFullPath(args[0]),Environment.ProcessPath!);
