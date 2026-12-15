@@ -1,0 +1,102 @@
+{
+  "version": 2,
+  "settings": {
+    "duration_s": 0.008,
+    "macro_dt_s": 0.0004,
+    "field_stride": 1
+  },
+  "nodes": [
+    {
+      "id": "inlet",
+      "type": "Pressure",
+      "params": {
+        "P": 85
+      },
+      "x": 40,
+      "y": 120
+    },
+    {
+      "id": "proximal",
+      "type": "R",
+      "params": {
+        "R": 0.12
+      },
+      "x": 232,
+      "y": 120
+    },
+    {
+      "id": "aorta",
+      "type": "Vessel1D",
+      "params": {
+        "L": 0.1,
+        "M": 20,
+        "R0": 0.003,
+        "E": 700000,
+        "h0": 0.0003,
+        "Pd": 10000
+      },
+      "x": 424,
+      "y": 120
+    },
+    {
+      "id": "distal",
+      "type": "R",
+      "params": {
+        "R": 0.24
+      },
+      "x": 616,
+      "y": 120
+    },
+    {
+      "id": "outlet",
+      "type": "Pressure",
+      "params": {
+        "P": 70
+      },
+      "x": 808,
+      "y": 120
+    }
+  ],
+  "edges": [
+    {
+      "a": {
+        "node": "inlet",
+        "port": "p"
+      },
+      "b": {
+        "node": "proximal",
+        "port": "in"
+      }
+    },
+    {
+      "a": {
+        "node": "proximal",
+        "port": "out"
+      },
+      "b": {
+        "node": "aorta",
+        "port": "in"
+      }
+    },
+    {
+      "a": {
+        "node": "aorta",
+        "port": "out"
+      },
+      "b": {
+        "node": "distal",
+        "port": "in"
+      }
+    },
+    {
+      "a": {
+        "node": "distal",
+        "port": "out"
+      },
+      "b": {
+        "node": "outlet",
+        "port": "p"
+      }
+    }
+  ]
+}
