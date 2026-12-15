@@ -10,9 +10,16 @@ internal record Tools(string Python, string Compiler, string Solver)
         Environment.SpecialFolder.LocalApplicationData), "EONStudio");
     public static string Config => Path.Combine(Home, "tools.json");
 
-    public static Tools Load() => File.Exists(Config)
-        ? System.Text.Json.JsonSerializer.Deserialize<Tools>(File.ReadAllText(Config))!
-        : new("python.exe", Project.Asset("multiscale_graph.py"), Project.Asset("eon-multiscale.exe"));
+    public static Tools Load() => Load(Config);
+    internal static Tools Load(string config)
+    {
+        if (!File.Exists(config)) return RuntimeFiles.Bundled;
+        var custom=System.Text.Json.JsonSerializer.Deserialize<Tools>(File.ReadAllText(config));
+        if (custom==null || string.IsNullOrWhiteSpace(custom.Python) ||
+            string.IsNullOrWhiteSpace(custom.Compiler) || string.IsNullOrWhiteSpace(custom.Solver))
+            throw new InvalidDataException("工具设置不完整，请重新选择工具");
+        return custom;
+    }
 
     public void Save()
     {
@@ -82,6 +89,13 @@ internal static class Runner
 
         try
         {
+            var bundled=RuntimeFiles.Bundled;
+            if (tools.Python==bundled.Python || tools.Compiler==bundled.Compiler || (!compileOnly && tools.Solver==bundled.Solver))
+            {
+                RuntimeFiles.Verify(RuntimeFiles.Root,token);
+                report(false,"随包工具文件校验通过");
+            }
+            report(false,"图编译器   "+tools.Compiler);
             if (!File.Exists(tools.Compiler)) throw new FileNotFoundException("请在工具设置中指定 multiscale_graph.py");
             await Execute(tools.Python,"-I",tools.Compiler,"input.eon","--out","manifest.json");
             var manifest = RunArchive.Manifest(dir,requested);
@@ -91,7 +105,7 @@ internal static class Runner
             if (settings["coupling"] is JsonObject { Count: > 0 } &&
                 await Execute(tools.Solver,"--coupling-options-version")!="EON_MULTISCALE_CONTROLS_1")
                 throw new InvalidDataException("求解器不支持当前耦合参数，请更新 eon-multiscale");
-            report(false,"启动 eon-multiscale");
+            report(false,"启动求解器   "+tools.Solver);
             await Execute(tools.Solver,"manifest.json","output");
             var result=RunArchive.ReadOutput(dir,manifest,token);
             RunArchive.Complete(dir,result,token);

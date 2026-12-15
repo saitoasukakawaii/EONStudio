@@ -30,6 +30,7 @@ var root=Path.GetFullPath(args[1]);
 Directory.CreateDirectory(root);
 await SessionTests.Run(root);
 ResultTests.Export(root);
+RuntimeTests.Run(root);
 var input=File.ReadAllBytes(Project.Asset("pulse.eon"));
 var tools=new Tools(OperatingSystem.IsWindows() ? "python.exe" : "python3",
     Path.GetFullPath(args[0]),Environment.ProcessPath!);

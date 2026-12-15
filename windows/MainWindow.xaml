@@ -51,7 +51,7 @@
    </WrapPanel>
   </DockPanel>
   <Border DockPanel.Dock="Bottom" Background="#E2ECF6" Padding="14,6">
-   <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#46627D" Text="研究预览   ·   v0.1"/>
+   <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#46627D" Text="研究预览   ·   v0.2"/>
     <TextBlock DockPanel.Dock="Right" x:Name="RecoveryStatus" Foreground="#086761" Margin="0,0,16,0"/>
     <TextBlock Name="Status" TextTrimming="CharacterEllipsis" Foreground="#153853"/>
    </DockPanel>
