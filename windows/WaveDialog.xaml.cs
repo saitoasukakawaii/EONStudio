@@ -87,6 +87,11 @@ public partial class WaveDialog : Window
         var plot=Plot.Plot;
         plot.Clear();
         plot.HideLegend();
+        KeyBar.Visibility=Visibility.Visible;
+        TotalKey.Visibility=Quantity.SelectedIndex==3 ? Visibility.Collapsed : Visibility.Visible;
+        TotalKey.Text=Quantity.SelectedIndex==2 ? "━━  净波强度" : "━━  总变化";
+        ForwardKey.Text=Quantity.SelectedIndex==3 ? $"━━  近端 · 单元 {Near.SelectedIndex}" : "━━  前向波";
+        BackwardKey.Text=Quantity.SelectedIndex==3 ? $"━━  远端 · 单元 {Far.SelectedIndex}" : "━━  后向波";
         plot.XLabel(profiles.Periodic ? "Phase [s]" : "Time [s]");
         plot.YLabel("");
         Summary.Text="";
@@ -143,11 +148,11 @@ public partial class WaveDialog : Window
         }
         else
         {
+            KeyBar.Visibility=Visibility.Collapsed;
             Note.Text="当前无法进行分离。可查看两点压力，或核对后手动指定波速。";
             Plot.Refresh();
             return;
         }
-        plot.ShowLegend();
         plot.Axes.AutoScale();
         Plot.Refresh();
     }
@@ -184,6 +189,9 @@ public partial class WaveDialog : Window
         foreach (int view in new[]{0,1,2,3})
         {
             Quantity.SelectedIndex=view;
+            if (KeyBar.Visibility!=Visibility.Visible || string.IsNullOrEmpty(ForwardKey.Text) ||
+                (TotalKey.Visibility==Visibility.Collapsed)!=(view==3))
+                throw new InvalidDataException("Wave legend is missing or inconsistent");
             if (!Plot.Plot.GetPlottables().Any()) throw new InvalidDataException("Missing wave plot");
             if (!profiles.Periodic && view!=1)
                 ProfileDialog.Capture((FrameworkElement)Content,Path.Combine(folder,$"wave-{view}.png"));

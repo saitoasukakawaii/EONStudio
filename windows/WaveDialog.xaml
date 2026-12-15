@@ -43,6 +43,11 @@
    </Border>
    <TextBlock x:Name="Note" DockPanel.Dock="Bottom" Foreground="#315E75" TextWrapping="Wrap" Margin="0,10,0,0"/>
    <TextBlock DockPanel.Dock="Bottom" x:Name="Summary" Foreground="#122C47" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"/>
+   <StackPanel x:Name="KeyBar" DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
+    <TextBlock x:Name="TotalKey" Foreground="#244A80" FontWeight="SemiBold" Margin="16,0"/>
+    <TextBlock x:Name="ForwardKey" Foreground="#00796F" FontWeight="SemiBold" Margin="16,0"/>
+    <TextBlock x:Name="BackwardKey" Foreground="#BC4D24" FontWeight="SemiBold" Margin="16,0"/>
+   </StackPanel>
    <plot:WpfPlot x:Name="Plot"/>
   </DockPanel>
  </Border>
