@@ -1,6 +1,9 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
 using EONStudio;
 
 // The child process only tests failure handling. Numerical checks use upstream eon-multiscale.
+if (args[0]=="--coupling-options-version") { Console.WriteLine("UNKNOWN"); return 0; }
 if (args[0]=="manifest.json")
 {
     Console.WriteLine("stdout marker");
@@ -36,6 +39,15 @@ if (args.Length==3)
     if (result?.Traces.Count!=4 || result.Traces.Any(t=>t.X.Length<20 || Math.Abs(t.X[^1]-.008)>1e-12))
         throw new Exception("Incomplete native pressure/residual response");
     Console.WriteLine("Native solver and 4 waveform channels passed");
+    var doc=JsonNode.Parse(input)!;
+    doc["settings"]!["periodic"]=new JsonObject { ["phases"]=16, ["max_cycles"]=2, ["consecutive"]=2 };
+    doc["settings"]!["coupling"]=new JsonObject { ["linear_solver"]="sparse_gmres", ["gmres_restart"]=12 };
+    input=JsonSerializer.SerializeToUtf8Bytes(doc);
+    var beats=await Run("native-periodic");
+    if (beats==null || !beats.Status.Contains("未收敛") || !beats.Status.Contains("共 2 拍") ||
+        !beats.Traces.Any(t=>t.Name=="p_EON_J1") || beats.Traces.Any(t=>t.X.Length!=16 || t.X[^1]!=.8))
+        throw new Exception("Periodic native integration failed");
+    Console.WriteLine($"Native periodic sparse GMRES passed with {beats.Traces.Count} channels");
     return 0;
 }
 
@@ -52,6 +64,16 @@ foreach (string name in new[]{"fail","missing","partial"})
         throw new Exception("Stream separation failed");
 }
 
+var custom=JsonNode.Parse(input)!;
+custom["settings"]!["coupling"]=new JsonObject { ["linear_solver"]="sparse_gmres" };
+try
+{
+    await Runner.Run(tools,JsonSerializer.SerializeToUtf8Bytes(custom),Path.Combine(root,"legacy"),
+        false,(_,_)=>{},default);
+    throw new Exception("Unsupported solver accepted");
+}
+catch (InvalidDataException ex) when (ex.Message.Contains("求解器不支持")) {}
+
 using var stop=new CancellationTokenSource();
 var task=Run("wait",stop.Token);
 for (int i=0;i<200 && !File.Exists(Path.Combine(root,"wait","started"));i++) await Task.Delay(50);
@@ -61,7 +83,23 @@ try { await task.WaitAsync(TimeSpan.FromSeconds(5)); throw new Exception("Cancel
 catch (OperationCanceledException) {}
 File.WriteAllText(Path.Combine(root,"complete.json"),"""{"status":"completed","mode":"periodic","converged":false}""");
 File.WriteAllText(Path.Combine(root,"periodic_last.csv"),"phase_s,p_0,q_0\n0.1,42,1\n0.2,56,2\n");
-var periodic=Result.Read(root,true,default);
+var settings=JsonNode.Parse("""{"hr":300,"periodic":{"phases":2,"max_cycles":2,"consecutive":2}}""")!;
+var metadata=JsonNode.Parse("""{"period_s":0.2,"phases":2,"max_cycles":2,"required_stable_cycles":2,"cycles":2,"stable_cycles":1,"converged":false,"accepted_steps":4}""")!;
+var metaFile=Path.Combine(root,"periodic.json");
+File.WriteAllText(metaFile,metadata.ToJsonString());
+var periodic=Result.Read(root,settings,default);
 if (periodic.Traces[1].Y[1]!=2 || !periodic.Status.Contains("未收敛")) throw new Exception("Periodic status");
-Console.WriteLine("Runner failure, log separation, cancellation and periodic receipt tests passed");
+void Reject()
+{
+    try { Result.Read(root,settings,default); throw new Exception("Invalid periodic evidence accepted"); }
+    catch (InvalidDataException) {}
+}
+metadata["converged"]=true;
+File.WriteAllText(metaFile,metadata.ToJsonString());
+Reject();
+metadata["converged"]=false;
+File.WriteAllText(metaFile,metadata.ToJsonString());
+File.WriteAllText(Path.Combine(root,"periodic_last.csv"),"phase_s,p_0,q_0\n0.09,42,1\n0.2,56,2\n");
+Reject();
+Console.WriteLine("Runner failures, split logs, cancellation, periodic receipts and phase grids passed");
 return 0;

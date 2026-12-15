@@ -58,3 +58,39 @@ graph['edges'].pop()
 check(graph, True, False)
 check(graph, False)
 print('Native contract, catalog and upstream compiler checks passed')
+
+# Exercise both sides of each inclusive bound, with sparse settings.
+bounds = {
+    'periodic': {'phases': (2, 512), 'max_cycles': (1, 200), 'consecutive': (1, 20),
+                 'relative': (0., .1)},
+    'coupling': {'abs_flow_tol_m3_s': (1e-16, 1e-6), 'rel_flow_tol': (0., .01),
+                 'max_iterations': (1, 100), 'max_backtracks': (1, 32),
+                 'gmres_restart': (1, 128), 'gmres_max_iterations': (1, 2000),
+                 'gmres_relative_tol': (1e-14, .01)}
+}
+sample = json.loads((root/'examples/pulse.eon').read_bytes())
+for group, ranges in bounds.items():
+    for key, (low, high) in ranges.items():
+        for value in [low, high]:
+            check(dict(sample, settings={group: {key: value}}), True)
+        for value in [low-1, high+1, True, None, '1'] + ([2.5] if isinstance(low, int) else []):
+            check(dict(sample, settings={group: {key: value}}), False, False)
+    for invalid in [[], None, {'typo': 1}]:
+        check(dict(sample, settings={group: invalid}), False, False)
+for key in ['pressure_abs_pa', 'flow_abs_m3_s', 'volume_abs_m3', 'area_abs_m2']:
+    for value in [False, 0, -1, '1']:
+        check(dict(sample, settings={'periodic': {key: value}}), False)
+check(dict(sample, settings={'coupling': {'linear_solver': 'gmres'}}), False)
+for solver in ['dense', 'sparse_gmres']:
+    settings = {'periodic': {'phases': 16, 'max_cycles': 2, 'relative': 0.0},
+                'coupling': {'linear_solver': solver, 'gmres_restart': 12, 'rel_flow_tol': 0.0}}
+    candidate = dict(sample, settings=settings)
+    check(candidate, True)
+    with tempfile.TemporaryDirectory() as folder:
+        source, target = Path(folder)/'edited.eon', Path(folder)/'manifest.json'
+        source.write_text(json.dumps(candidate))
+        subprocess.run([sys.executable, compiler, source, '--out', target], check=True)
+        compiled = json.loads(target.read_text())['settings']
+        assert compiled['coupling'] == settings['coupling']
+        assert all(compiled['periodic'][k] == v for k, v in settings['periodic'].items())
+print('Periodic and coupling settings passed')

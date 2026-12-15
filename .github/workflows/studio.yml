@@ -93,4 +93,6 @@ jobs:
         if: always()
         with:
           name: studio-native-evidence
-          path: native jobs/native/
+          path: |
+            native jobs/native/
+            native jobs/native-periodic/

@@ -32,8 +32,9 @@ internal sealed record Result(string Status, List<Trace> Traces)
         return value;
     }
 
-    public static Result Read(string folder, bool periodic, CancellationToken token)
+    public static Result Read(string folder, JsonNode settings, CancellationToken token)
     {
+        bool periodic = settings["periodic"] != null;
         var receipt = JsonNode.Parse(File.ReadAllText(Path.Combine(folder,"complete.json")))!;
         if (receipt["status"]?.GetValue<string>() != "completed" ||
             (periodic ? receipt["mode"]?.GetValue<string>() != "periodic" : receipt["mode"] != null))
@@ -49,7 +50,7 @@ internal sealed record Result(string Status, List<Trace> Traces)
         using var reader = File.OpenText(file);
         string header = reader.ReadLine() ?? "";
         var columns = header.Split(',');
-        if (periodic ? columns.Length<2 || columns[0]!="phase_s" || columns.Distinct().Count()!=columns.Length
+        if (periodic ? columns.Length<2 || columns[0]!="phase_s" || columns.Any(string.IsNullOrWhiteSpace) || columns.Distinct().Count()!=columns.Length
             : header!="time_s,junction,pressure_pa,residual_m3,iterations,rejected_steps")
             throw new InvalidDataException("不支持的结果表头");
 
@@ -80,6 +81,30 @@ internal sealed record Result(string Status, List<Trace> Traces)
             }
         }
         if (samples==0) throw new InvalidDataException("结果为空");
+        if (periodic)
+        {
+            var controls=settings["periodic"]!;
+            var meta=JsonNode.Parse(File.ReadAllText(Path.Combine(folder,"periodic.json")))!;
+            int phases=controls["phases"]!.GetValue<int>();
+            int limit=controls["max_cycles"]!.GetValue<int>();
+            int required=controls["consecutive"]!.GetValue<int>();
+            int cycles=meta["cycles"]!.GetValue<int>();
+            int stable=meta["stable_cycles"]!.GetValue<int>();
+            bool converged=receipt["converged"]!.GetValue<bool>();
+            double period=60.0/settings["hr"]!.GetValue<double>();
+            if (!double.IsFinite(period) || period<=0 || meta["period_s"]!.GetValue<double>()!=period ||
+                meta["phases"]!.GetValue<int>()!=phases || meta["max_cycles"]!.GetValue<int>()!=limit ||
+                meta["required_stable_cycles"]!.GetValue<int>()!=required ||
+                meta["converged"]!.GetValue<bool>()!=converged || cycles<1 || cycles>limit ||
+                stable<0 || stable>=cycles || stable>required || converged!=(stable==required) ||
+                (!converged && cycles!=limit) || meta["accepted_steps"]!.GetValue<long>()<cycles*phases)
+                throw new InvalidDataException("周期回执与计算参数或完成状态不一致");
+            // All columns share the same phase grid, written with 17 significant digits.
+            var grid=series.First().Value.X;
+            if (grid.Count!=phases || grid.Where((t,i)=>t!=period*((i+1.0)/phases)).Any())
+                throw new InvalidDataException("周期相位网格与计算参数不一致");
+            status+=$" · 共 {cycles} 拍 · 连续稳定 {stable}/{required} 拍";
+        }
         return new(status, series.Select(p => new Trace(p.Key,p.Value.X.ToArray(),p.Value.Y.ToArray())).ToList());
     }
 }
@@ -90,13 +115,13 @@ internal static class Runner
         Action<bool,string> report, CancellationToken token)
     {
         Project.Check(input, true);
-        var periodic = JsonNode.Parse(input)!["settings"]?["periodic"] != null;
+        var requested = JsonNode.Parse(input)!["settings"];
         Directory.CreateDirectory(dir);
         await File.WriteAllBytesAsync(Path.Combine(dir,"input.eon"),input,token);
         using var output = new StreamWriter(Path.Combine(dir,"run.log")) { AutoFlush=true };
         using var errors = new StreamWriter(Path.Combine(dir,"error.log")) { AutoFlush=true };
 
-        async Task Execute(string exe, params string[] args)
+        async Task<string?> Execute(string exe, params string[] args)
         {
             token.ThrowIfCancellationRequested();
             ProcessStartInfo info = new(exe) {
@@ -111,6 +136,7 @@ internal static class Runner
                 catch (InvalidOperationException) { }
                 catch (System.ComponentModel.Win32Exception) { }
             });
+            string? firstLine=null;
             async Task Drain(StreamReader source, StreamWriter log, bool error)
             {
                 var timer = Stopwatch.StartNew();
@@ -119,6 +145,7 @@ internal static class Runner
                 {
                     while (await source.ReadLineAsync().ConfigureAwait(false) is string line)
                     {
+                        if (!error) firstLine ??= line;
                         await log.WriteLineAsync(line).ConfigureAwait(false);
                         if (++count<=100 || timer.ElapsedMilliseconds>=100)
                         {
@@ -137,6 +164,7 @@ internal static class Runner
                 Drain(process.StandardError,errors,true),process.WaitForExitAsync());
             token.ThrowIfCancellationRequested();
             if (process.ExitCode!=0) throw new InvalidOperationException($"{Path.GetFileName(exe)} 退出码 {process.ExitCode}");
+            return firstLine;
         }
 
         try
@@ -146,18 +174,19 @@ internal static class Runner
             var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"manifest.json")))!;
             if (manifest["version"]!.GetValue<int>()!=1 || manifest["domains"]!.AsArray().Count<2 ||
                 manifest["junctions"]!.AsArray().Count<1) throw new InvalidDataException("编译清单不完整");
+            var settings=manifest["settings"]!;
+            if ((requested?["periodic"]!=null)!=(settings["periodic"]!=null) ||
+                !JsonNode.DeepEquals(requested?["coupling"],settings["coupling"]))
+                throw new InvalidDataException("图编译器未保留计算模式或耦合参数");
             if (compileOnly) return null;
             if (!File.Exists(tools.Solver)) throw new FileNotFoundException("请在工具设置中指定 eon-multiscale.exe");
+            if (settings["coupling"] is JsonObject { Count: > 0 } &&
+                await Execute(tools.Solver,"--coupling-options-version")!="EON_MULTISCALE_CONTROLS_1")
+                throw new InvalidDataException("求解器不支持当前耦合参数，请更新 eon-multiscale");
             report(false,"启动 eon-multiscale");
             await Execute(tools.Solver,"manifest.json","output");
-            var result=Result.Read(Path.Combine(dir,"output"),periodic,token);
-            if (periodic)
-            {
-                var phases=manifest["settings"]!["periodic"]!["phases"]!.GetValue<int>();
-                if (result.Traces.Any(t=>t.X.Length!=phases))
-                    throw new InvalidDataException("周期相位采样不完整");
-            }
-            else
+            var result=Result.Read(Path.Combine(dir,"output"),settings,token);
+            if (settings["periodic"]==null)
             {
                 var steps=JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"output","complete.json")))!
                     ["accepted_steps"]!.GetValue<long>();
