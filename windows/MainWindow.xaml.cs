@@ -82,7 +82,13 @@ public partial class MainWindow : Window
 
     bool Discard()
     {
-        if (!invalidField && !invalidSnapshot && !history.Dirty) return true;
+        // Recheck the actual model before leaving, even for changes made outside commands.
+        try
+        {
+            if (!invalidField && !invalidSnapshot && !history.Dirty &&
+                graph.Export().AsSpan().SequenceEqual(history.Current)) return true;
+        }
+        catch (Exception ex) { Message(ex.Message,true); }
         var choice = MessageBox.Show(this,"保存当前工程的更改？","EON Studio",MessageBoxButton.YesNoCancel);
         return choice==MessageBoxResult.No || (choice==MessageBoxResult.Yes && SaveProject(false));
     }
@@ -354,7 +360,7 @@ public partial class MainWindow : Window
         await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
         string dir=Path.Combine(Path.GetTempPath(),"Studio smoke "+Guid.NewGuid());
         Directory.CreateDirectory(dir);
-        SmokeEditing(dir);
+        await SmokeEditing(dir);
         var file=Path.Combine(dir,"roundtrip.eon");
         Project.Save(file,graph.Export(true));
         var copy=Graph.Load(file);

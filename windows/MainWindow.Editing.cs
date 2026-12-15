@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -77,7 +78,11 @@ public partial class MainWindow
     void ScheduleDraft()
     {
         if (!history.Dirty) ClearDraft();
-        else if (!draftTimer.IsEnabled) draftTimer.Start();
+        else
+        {
+            RecoveryStatus.Text="待更新恢复副本";
+            if (!draftTimer.IsEnabled) draftTimer.Start();
+        }
     }
 
     void PersistDraft()
@@ -144,7 +149,7 @@ public partial class MainWindow
         Message("工程已恢复，请另存为新的 .eon 文件");
     }
 
-    void SmokeEditing(string dir)
+    async Task SmokeEditing(string dir)
     {
         draftFolder=Path.Combine(dir,"recovery");
         var original=graph.Export(true);
@@ -176,7 +181,8 @@ public partial class MainWindow
             Expect(!history.CanRedo && graph.Nodes.Count==4 && graph.Edges.Count==2,"delete node and links");
             NavigateHistory(false);
             Expect(edited.SequenceEqual(graph.Export(true)),"undo node deletion");
-            PersistDraft();
+            for (int i=0; i<100 && draftTimer.IsEnabled; i++) await Task.Delay(50);
+            Expect(!draftTimer.IsEnabled && draft!=null,"automatic draft timer");
             var candidatePath=RecoveryDraft.Candidates(draftFolder).Single();
             draft!.Dispose();
             draft=null;
