@@ -46,6 +46,7 @@
     <Button x:Name="UndoButton" Content="撤销" Click="UndoEdit" ToolTip="撤销 (Ctrl+Z)"/>
     <Button x:Name="RedoButton" Content="重做" Click="RedoEdit" ToolTip="重做 (Ctrl+Y)"/>
     <Button Content="示例" Click="Example"/><Button Content="适应画布" Click="Fit"/>
+    <Button Content="运行历史" Click="History"/>
     <Button Content="计算参数" Click="Settings"/><Button Content="工具设置" Click="Configure"/>
    </WrapPanel>
   </DockPanel>
@@ -116,7 +117,26 @@
        </ad:LayoutDocument>
        <ad:LayoutDocument x:Name="PlotTab" Title="结果曲线" CanClose="False">
         <DockPanel Margin="12">
-         <ComboBox DockPanel.Dock="Top" x:Name="Channels" DisplayMemberPath="Name" SelectionChanged="PlotChannel"/>
+         <TextBlock DockPanel.Dock="Top" x:Name="ResultSource" Text="运行工程或打开运行历史以查看曲线"
+          Foreground="#315E75" TextTrimming="CharacterEllipsis" Margin="3,0,3,8"/>
+         <StackPanel DockPanel.Dock="Top" x:Name="ResultTools" IsEnabled="False">
+          <DockPanel>
+           <Button DockPanel.Dock="Right" Content="导出 CSV" Click="ExportCurves"/>
+           <TextBlock Text="主曲线" Width="62" VerticalAlignment="Center"/>
+           <ComboBox x:Name="Channels" DisplayMemberPath="Label" TextSearch.TextPath="Label"
+            IsTextSearchEnabled="True" SelectionChanged="PlotChannel" VerticalAlignment="Center"/>
+          </DockPanel>
+          <DockPanel Margin="0,3,0,4">
+           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="OverlayButton" Content="叠加" Click="Overlay"/>
+            <Button x:Name="ResetButton" Content="清除叠加" Click="ResetOverlay"/>
+           </StackPanel>
+           <TextBlock Text="对比曲线" Width="62" VerticalAlignment="Center"/>
+           <ComboBox x:Name="Comparison" DisplayMemberPath="Label" TextSearch.TextPath="Label"
+            IsTextSearchEnabled="True" ToolTip="选择同单位、同采样点的通道，最多显示 4 条曲线" VerticalAlignment="Center"/>
+          </DockPanel>
+         </StackPanel>
+         <TextBlock DockPanel.Dock="Bottom" x:Name="ResultSummary" TextWrapping="Wrap" Foreground="#455F7A" Margin="2,5"/>
          <plot:WpfPlot x:Name="Chart"/>
         </DockPanel>
        </ad:LayoutDocument>

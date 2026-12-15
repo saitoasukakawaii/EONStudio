@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../windows/EditSession.cs;../windows/ProjectIO.cs;../windows/Runner.cs"/>
+    <Compile Include="../windows/EditSession.cs;../windows/ProjectIO.cs;../windows/Runner.cs;../windows/Results.cs;../windows/RunArchive.cs"/>
     <Content Include="../native/catalog.json;../examples/pulse.eon" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

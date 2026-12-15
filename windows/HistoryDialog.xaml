@@ -1,0 +1,27 @@
+<Window x:Class="EONStudio.HistoryDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="运行历史" Width="820" Height="480" MinWidth="590" MinHeight="330"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F4F7FB"
+ FontFamily="Segoe UI, Microsoft YaHei UI">
+ <DockPanel Margin="18">
+  <TextBlock DockPanel.Dock="Top" Text="已完成的计算" FontSize="18" FontWeight="SemiBold" Foreground="#122C47"/>
+  <TextBlock DockPanel.Dock="Top" Text="打开前会校验结果文件，当前工程和未保存的编辑将保留。"
+   Margin="0,6,0,14" Foreground="#455F7A"/>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button Content="取消" IsCancel="True"/>
+    <Button Content="打开曲线" Click="OpenSelected" IsDefault="True" Background="#00796F" Foreground="White"/>
+   </StackPanel>
+   <TextBlock x:Name="CountLabel" VerticalAlignment="Center" Foreground="#455F7A"/>
+  </DockPanel>
+  <DataGrid x:Name="Entries" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+    SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column" RowHeight="34" GridLinesVisibility="Horizontal">
+   <DataGrid.Columns>
+    <DataGridTextColumn Header="完成时间" Binding="{Binding Completed,StringFormat=yyyy-MM-dd HH:mm:ss}" Width="158"/>
+    <DataGridTextColumn Header="计算状态" Binding="{Binding Status}" Width="2*"/>
+    <DataGridTextColumn Header="任务目录" Binding="{Binding Id}" Width="*"/>
+   </DataGrid.Columns>
+  </DataGrid>
+ </DockPanel>
+</Window>

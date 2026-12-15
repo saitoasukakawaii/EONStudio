@@ -311,9 +311,7 @@ public partial class MainWindow : Window
         if (active!=null) return;
         bool checkOnly = sender==Validate;
         using var job = new CancellationTokenSource();
-        active=job;
-        Stop.IsEnabled=true;
-        Start.IsEnabled=Validate.IsEnabled=Toolbar.IsEnabled=Explorer.IsEnabled=Inspector.IsEnabled=Editor.IsEnabled=false;
+        SetBusy(job);
         LogTab.IsActive=true;
         try
         {
@@ -328,36 +326,12 @@ public partial class MainWindow : Window
             var result=await Task.Run(()=>Runner.Run(tools,input,dir,checkOnly,Report,job.Token));
             job.Token.ThrowIfCancellationRequested();
             if (result==null) { Message("工程已通过上游编译检查"); return; }
-            Channels.ItemsSource=result.Traces;
-            Channels.SelectedIndex=0;
-            PlotTab.IsActive=true;
+            DisplayResult(result,dir,false);
             Message(result.Status);
         }
         catch (OperationCanceledException) { Message("任务已取消"); }
         catch (Exception ex) { Message(ex.Message,true); }
-        finally
-        {
-            active=null;
-            Stop.IsEnabled=false;
-            Start.IsEnabled=Validate.IsEnabled=Toolbar.IsEnabled=Explorer.IsEnabled=Inspector.IsEnabled=Editor.IsEnabled=true;
-        }
-    }
-
-    void ClearChart()
-    {
-        Channels.ItemsSource=null;
-        Chart.Plot.Clear();
-        Chart.Refresh();
-    }
-    void PlotChannel(object sender,SelectionChangedEventArgs e)
-    {
-        if (Channels.SelectedItem is not Trace trace) return;
-        Chart.Plot.Clear();
-        Chart.Plot.Add.Scatter(trace.X,trace.Y);
-        Chart.Plot.XLabel(graph.Settings.ContainsKey("periodic") ? "Phase [s]" : "Time [s]");
-        Chart.Plot.YLabel(trace.Name);
-        Chart.Plot.Axes.AutoScale();
-        Chart.Refresh();
+        finally { SetBusy(null); }
     }
 
     internal async Task Smoke(string compiler)
@@ -396,12 +370,7 @@ public partial class MainWindow : Window
         copy.Connect.Execute(((object)edge.B,(object)edge.A));
         if (copy.Edges.Count!=4) throw new InvalidDataException("Connection editing failed");
         copy.Export(true);
-        Channels.ItemsSource=new[] { new Trace("Smoke [Pa]",[0,0.1,0.2],[1,3,2]) };
-        Channels.SelectedIndex=0;
-        PlotTab.IsActive=true;
-        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
-        if (!Chart.IsVisible || Chart.ActualWidth<=0 || Chart.Plot.GetPlottables().Count()!=1)
-            throw new InvalidDataException("Chart not initialized");
+        await SmokeResults(dir);
         Directory.Delete(dir,true);
     }
 }

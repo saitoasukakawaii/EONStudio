@@ -179,7 +179,7 @@ public partial class MainWindow
             Expect(history.Current.SequenceEqual(graph.Export(true)),"record group move");
             NavigateHistory(false);
             Expect(edited.SequenceEqual(graph.Export(true)),"undo group move");
-            Channels.ItemsSource=new[] { new Trace("Prior run",[0,1],[1,2]) };
+            Channels.ItemsSource=new[] { new Trace("Prior run",[0,1],[1,2],"Pa") };
             var updated=graph.Settings.DeepClone().AsObject();
             updated["hr"]=80;
             ApplySettings(updated);
