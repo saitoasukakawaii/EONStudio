@@ -1,0 +1,28 @@
+<Window x:Class="EONStudio.ProfileDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+ Title="沿程分布" Background="#F4F7FB" Width="940" Height="600" MinHeight="420" MinWidth="710"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI">
+ <DockPanel Margin="20">
+  <TextBlock x:Name="SourceLabel" DockPanel.Dock="Top" Foreground="#315E75" TextTrimming="CharacterEllipsis"/>
+  <DockPanel DockPanel.Dock="Top" Margin="0,12">
+   <Button DockPanel.Dock="Right" Content="导出 CSV" Click="ExportSlice" Background="#00796F" Foreground="White"/>
+   <CheckBox DockPanel.Dock="Right" x:Name="Practical" Content="常用单位" VerticalAlignment="Center" Margin="12,0"
+    Checked="Redraw" Unchecked="Redraw"/>
+   <ComboBox DockPanel.Dock="Right" x:Name="Quantity" Width="130" VerticalAlignment="Center" SelectionChanged="Redraw"/>
+   <TextBlock Text="血管" VerticalAlignment="Center" Margin="0,0,10,0"/>
+   <ComboBox x:Name="Vessels" Margin="0,0,12,0" DisplayMemberPath="Label" SelectionChanged="SelectVessel"
+    IsTextSearchEnabled="True" VerticalAlignment="Center"/>
+  </DockPanel>
+  <TextBlock DockPanel.Dock="Bottom" x:Name="Summary" Foreground="#455F7A" Margin="0,5,0,0"/>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+   <TextBlock x:Name="Stamp" Width="220" Foreground="#122C47" FontWeight="SemiBold" VerticalAlignment="Center"/>
+   <Button Content="下一帧" Click="Next" DockPanel.Dock="Right"/>
+   <Button Content="上一帧" Click="Previous"/>
+   <Slider x:Name="Frame" Minimum="0" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1"
+    LargeChange="1" ValueChanged="Redraw" VerticalAlignment="Center" Margin="10,0"/>
+  </DockPanel>
+  <plot:WpfPlot x:Name="Plot"/>
+ </DockPanel>
+</Window>

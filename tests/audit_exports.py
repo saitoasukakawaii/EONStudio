@@ -35,3 +35,24 @@ for periodic in (False, True):
     for row in table:
         assert {h: float(row[h]) for h in headers[1:]} == expected[float(row[axis])]
     print(f'{run.name}: {len(table)} rows, both exported pressure traces exactly match raw CSV')
+
+    # Independently read the final native frame and check displayed units and orientation.
+    import math
+    if periodic:
+        last = read(out / 'periodic_last.csv')[-1]
+    else:
+        fields = read(out / 'fields.csv')
+        final = [r for r in fields if r['time_s'] == fields[-1]['time_s']]
+        assert len(final) == 20
+    for key, field, scale, unit in [('p', 'pressure_pa', 1 / 133.322387415, 'mmHg'),
+                                    ('a', 'area_m2', 1e6, 'mm²'), ('q', 'flow_m3_s', 1e6, 'mL/s')]:
+        profile = read(run / f'profile-{key}.csv')
+        assert len(profile) == 20
+        for i, row in enumerate(profile):
+            x, y = row.keys()
+            assert x == 'x_mm' and y.startswith('D2 · aorta ') and y.endswith(f' [{unit}]')
+            value = float(last[f'd2_aorta_{key}_{i}'] if periodic else final[i][field])
+            distance = (i + .5) * 5 if periodic else float(final[i]['x_m']) * 1000
+            assert math.isclose(float(row[x]), distance, rel_tol=1e-14)
+            assert math.isclose(float(row[y]), value * scale, rel_tol=1e-14)
+    print(f'{run.name}: verified pressure, signed flow and area along all 20 cells')

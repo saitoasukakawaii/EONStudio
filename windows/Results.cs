@@ -11,9 +11,9 @@ internal sealed record Trace(string Name, double[] X, double[] Y, string Unit)
 }
 internal sealed record Result(string Status, List<Trace> Traces, bool Periodic)
 {
-    static double Number(string raw)
+    internal static double Number(string raw)
     {
-        var value = double.Parse(raw, NumberStyles.Float, CultureInfo.InvariantCulture);
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture,out var value)) throw new InvalidDataException("结果数值格式错误");
         if (!double.IsFinite(value)) throw new InvalidDataException("结果包含非有限数值");
         return value;
     }
@@ -135,7 +135,10 @@ internal static class Waveforms
     public static bool Compatible(Trace first,Trace next) =>
         first.Unit==next.Unit && first.X.AsSpan().SequenceEqual(next.X);
 
-    public static void Export(string path,bool periodic,IReadOnlyList<Trace> selected,CancellationToken token)
+    public static void Export(string path,bool periodic,IReadOnlyList<Trace> selected,CancellationToken token) =>
+        ExportTable(path,periodic ? "phase_s" : "time_s",selected,token);
+
+    public static void ExportTable(string path,string axis,IReadOnlyList<Trace> selected,CancellationToken token)
     {
         if (selected.Count is <1 or >Limit || selected.Select(t=>t.Name).Distinct().Count()!=selected.Count ||
             selected.Any(t=>t.X.Length==0 || t.X.Length!=t.Y.Length || !Compatible(selected[0],t)))
@@ -145,7 +148,7 @@ internal static class Waveforms
         {
             using (var writer=new StreamWriter(temporary,false,new UTF8Encoding(true)))
             {
-                writer.Write(periodic ? "phase_s" : "time_s");
+                writer.Write(axis);
                 foreach (var t in selected) writer.Write(","+t.Label);
                 writer.WriteLine();
                 for (int i=0; i<selected[0].X.Length; i++)

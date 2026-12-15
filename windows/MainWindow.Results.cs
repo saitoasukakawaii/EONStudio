@@ -73,6 +73,24 @@ public partial class MainWindow
         DrawCurves();
     }
 
+    void ChangeUnits(object sender,RoutedEventArgs e) => DrawCurves();
+
+    Trace[] VisibleCurves()
+    {
+        bool practical=Practical.IsChecked==true;
+        return curves.Select(t=>Analysis.Display(t,practical)).ToArray();
+    }
+
+    void CompareWith(Result other,string id)
+    {
+        if (displayed==null || curves.Count is 0 or >=Waveforms.Limit) return;
+        var match=Analysis.Match(displayed.Periodic,curves[0],other,id);
+        if (curves.Any(t=>t.Name==match.Name)) throw new InvalidDataException("已添加该任务");
+        curves.Add(match);
+        DrawCurves();
+        Message("已叠加   "+id+"   ·   "+other.Status);
+    }
+
     void DrawCurves()
     {
         if (displayed==null || curves.Count==0) return;
@@ -82,11 +100,17 @@ public partial class MainWindow
         Comparison.SelectedIndex=options.Count>0 ? 0 : -1;
         Comparison.IsEnabled=OverlayButton.IsEnabled=options.Count>0 && curves.Count<Waveforms.Limit;
         ResetButton.IsEnabled=curves.Count>1;
+        CompareRun.IsEnabled=curves.Count<Waveforms.Limit;
         Chart.Plot.Clear();
-        foreach (var trace in curves)
+        Trace[] visible;
+        try { visible=VisibleCurves(); }
+        catch (InvalidDataException ex) { ResultSummary.Text=ex.Message; Chart.Refresh(); return; }
+        main=visible[0];
+        foreach (var trace in visible)
         {
             var line=Chart.Plot.Add.Scatter(trace.X,trace.Y);
-            line.LegendText=trace.Name;
+            int suffix=trace.Name.IndexOf(" @ ",StringComparison.Ordinal);
+            line.LegendText=suffix<0 ? trace.Name : trace.Name[..Math.Min(trace.Name.Length,suffix+25)];
             line.MarkerSize=trace.X.Length>100 ? 0 : 3;
         }
         if (curves.Count>1) Chart.Plot.ShowLegend();
@@ -96,27 +120,63 @@ public partial class MainWindow
         Chart.Plot.Axes.AutoScale();
         Chart.Refresh();
         ResultSummary.Text=$"{curves.Count} 条曲线   ·   每条 {main.X.Length} 点   ·   主曲线范围 {main.Y.Min():G6} 至 {main.Y.Max():G6} {main.Unit}";
+        if (visible.Length>1)
+        {
+            var delta=main.Y.Zip(visible[^1].Y,(a,b)=>Math.Abs(a-b)).Max();
+            ResultSummary.Text+=$"   ·   与最后叠加曲线最大绝对差 {delta:G6} {main.Unit}";
+        }
     }
 
     async void History(object sender,RoutedEventArgs e)
     {
         if (active!=null) return;
+        bool compare=sender==CompareRun;
         using var job=new CancellationTokenSource();
         SetBusy(job);
         try
         {
             var runs=await Task.Run(()=>RunArchive.List(RunsRoot,job.Token),job.Token);
             job.Token.ThrowIfCancellationRequested();
-            if (runs.Count==0) { Message("暂无可重开的运行记录，旧版任务请查看任务目录"); return; }
-            var dialog=new HistoryDialog(runs) { Owner=this };
+            if (compare) runs.RemoveAll(r=>r.Folder==lastRun);
+            if (runs.Count==0) { Message(compare ? "暂无其他已完成的任务" : "暂无可重开的运行记录，旧版任务请查看任务目录"); return; }
+            var dialog=new HistoryDialog(runs,compare) { Owner=this };
             if (dialog.ShowDialog()!=true || dialog.Selection is not ArchivedRun run) return;
             Message("正在核对历史结果   "+run.Id);
             var result=await Task.Run(()=>RunArchive.Open(run.Folder,job.Token),job.Token);
             job.Token.ThrowIfCancellationRequested();
+            if (compare) { CompareWith(result,run.Id); return; }
             DisplayResult(result,run.Folder,true);
             Message("已打开历史曲线，当前工程保持不变");
         }
         catch (OperationCanceledException) { Message("已取消读取历史结果"); }
+        catch (Exception ex) { Message(ex.Message,true); }
+        finally { SetBusy(null); }
+    }
+
+    internal static string ExportPath(string name)
+    {
+        var path=Path.GetFullPath(name);
+        if (!path.EndsWith(".csv",StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith(RunsRoot+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("请将 CSV 保存在任务目录之外，避免覆盖原始结果");
+        return path;
+    }
+
+    async void ShowProfiles(object sender,RoutedEventArgs e)
+    {
+        if (active!=null || displayed==null || lastRun is not string folder) return;
+        using var job=new CancellationTokenSource();
+        SetBusy(job);
+        try
+        {
+            Message("正在核对沿程数据");
+            var profiles=await Task.Run(()=>RunArchive.LoadProfiles(folder,job.Token),job.Token);
+            job.Token.ThrowIfCancellationRequested();
+            Message("已读取沿程分布");
+            var dialog=new ProfileDialog(profiles,ResultSource.Text,Practical.IsChecked==true) { Owner=this };
+            dialog.ShowDialog();
+        }
+        catch (OperationCanceledException) { Message("已取消读取空间数据"); }
         catch (Exception ex) { Message(ex.Message,true); }
         finally { SetBusy(null); }
     }
@@ -131,11 +191,14 @@ public partial class MainWindow
         SetBusy(job);
         try
         {
-            var path=Path.GetFullPath(picker.FileName);
-            if (!path.EndsWith(".csv",StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith(RunsRoot+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("请将 CSV 保存在任务目录之外，避免覆盖原始结果");
-            var selection=curves.ToArray();
+            var path=ExportPath(picker.FileName);
+            var selection=VisibleCurves();
+            if (selection.Any(t=>t.Name.Contains(" @ ")))
+            {
+                var source=Path.GetFileName(lastRun!);
+                selection=selection.Select(t=>t.Name.Contains(" @ ") ? t :
+                    Analysis.WithSource(t,source)).ToArray();
+            }
             bool periodic=displayed.Periodic;
             await Task.Run(()=>Waveforms.Export(path,periodic,selection,job.Token),job.Token);
             Message($"已导出 {selection.Length} 条曲线   {path}");
@@ -163,5 +226,11 @@ public partial class MainWindow
             throw new InvalidDataException("History mutated project or overlay failed");
         ResetOverlay(this,new RoutedEventArgs());
         if (Chart.Plot.GetPlottables().Count()!=1) throw new InvalidDataException("Overlay reset failed");
+        CompareWith(new Result("周期计算完成，未收敛",[new Trace("p_A",[0.1,0.2],[4,7],"Pa")],true),"test-2");
+        Practical.IsChecked=true;
+        if (Chart.Plot.GetPlottables().Count()!=2 || VisibleCurves()[1].Unit!="mmHg" ||
+            !VisibleCurves()[1].Name.Contains("test-2") || !before.SequenceEqual(graph.Export()) || history.Dirty)
+            throw new InvalidDataException("Cross-run comparison changed the project or lost source identity");
+        Practical.IsChecked=false;
     }
 }

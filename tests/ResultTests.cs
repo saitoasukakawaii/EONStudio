@@ -14,6 +14,22 @@ internal static class ResultTests
         var p=new Trace("P1",[0.01,0.02],[1.2345678901234567,-1e-17],"Pa");
         var q=new Trace("Q1",p.X,[3,4],"m³/s");
         var shifted=new Trace("P2",[0.011,0.02],[5,6],"Pa");
+        var converted=Analysis.Display(p,true);
+        if (converted.Unit!="mmHg" || Math.Abs(converted.Y[0]-1.2345678901234567/133.322387415)>1e-15 ||
+            p.Y[0]!=1.2345678901234567 || Analysis.Display(q,true).Y[0]!=3e6 ||
+            Analysis.Display(q with {Unit="m³"},true).Unit!="mL")
+            throw new Exception("Incorrect unit projection or modified SI source");
+        var other=new Result("ok",[p with { Y=[2,8] }],false);
+        Reject(()=>Analysis.Match(true,p,other,"run"));
+        Reject(()=>Analysis.Match(false,p,other,"bad,run"));
+        Reject(()=>Analysis.Match(false,p,other with { Traces=[shifted with {Name=p.Name}] },"run"));
+        Reject(()=>Analysis.Match(false,p,other with { Traces=[q with {Name=p.Name}] },"run"));
+        Reject(()=>Analysis.Match(false,p,other with { Traces=[q] },"run"));
+        var remote=Analysis.Match(false,p,other,"run-2");
+        if (remote.Name!="P1 @ run-2" || remote.Y[1]!=8) throw new Exception("Wrong archive selected");
+        Waveforms.Export(Path.Combine(root,"cross.csv"),false,[converted,Analysis.Display(remote,true)],default);
+        if (File.ReadLines(Path.Combine(root,"cross.csv")).First()!="time_s,P1 [mmHg],P1 @ run-2 [mmHg]")
+            throw new Exception("Cross-run CSV lost identity or units");
         string path=Path.Combine(root,"selection.csv");
         File.WriteAllText(path,"previous");
         Reject(()=>Waveforms.Export(path,false,[p,q],default));
@@ -53,15 +69,38 @@ internal static class ResultTests
         if (pressure.Length!=2) throw new Exception("Missing pressure comparison");
         Waveforms.Export(Path.Combine(dir,"comparison.csv"),replay.Periodic,pressure,default);
 
+        var profiles=RunArchive.LoadProfiles(dir,default);
+        var v=profiles.Vessels.Single();
+        if (profiles.Times.Length!=(replay.Periodic ? 16:21) || v.Count!=20 || v.Name!="aorta")
+            throw new Exception("Missing vessel data");
+        foreach (var (key,unit) in new[]{("a","m²"),("q","m³/s"),("p","Pa")})
+        {
+            var slice=profiles.Slice(v,unit,profiles.Times.Length-1,true);
+            Waveforms.ExportTable(Path.Combine(dir,"profile-"+key+".csv"),"x_mm",[slice],default);
+        }
+
         // Damage a separate copy and keep the native evidence unmodified.
         string scratch=Path.Combine(root,"corrupt-"+folder);
         Directory.CreateDirectory(Path.Combine(scratch,"output"));
         foreach (string name in new[] { "input.eon","manifest.json","studio-result.json" })
             File.Copy(Path.Combine(dir,name),Path.Combine(scratch,name),true);
-        foreach (string name in new[] { "complete.json","periodic.json","periodic_channels.csv","periodic_last.csv","interfaces.csv" })
+        foreach (string name in new[] { "complete.json","periodic.json","periodic_channels.csv","periodic_last.csv","interfaces.csv","fields.csv" })
         {
             var source=Path.Combine(dir,"output",name);
             if (File.Exists(source)) File.Copy(source,Path.Combine(scratch,"output",name),true);
+        }
+        if (!replay.Periodic)
+        {
+            string fields=Path.Combine(scratch,"output","fields.csv");
+            File.AppendAllText(fields," ");
+            Reject(()=>RunArchive.LoadProfiles(scratch,default));
+            string index=Path.Combine(scratch,"studio-result.json");
+            var old=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(index))!;
+            old["Version"]=1;
+            old["Files"]!.AsObject().Remove("output/fields.csv");
+            File.WriteAllText(index,old.ToJsonString());
+            RunArchive.Open(scratch,default);
+            Reject(()=>RunArchive.LoadProfiles(scratch,default));
         }
         File.AppendAllText(Path.Combine(scratch,"output",replay.Periodic ? "periodic_last.csv" : "interfaces.csv")," ");
         Reject(()=>RunArchive.Open(scratch,default));
