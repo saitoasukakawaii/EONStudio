@@ -68,7 +68,7 @@ internal static class RunArchive
             ? ["input.eon","manifest.json","output/complete.json","output/periodic.json",
                "output/periodic_channels.csv","output/periodic_last.csv"]
             : ["input.eon","manifest.json","output/complete.json","output/interfaces.csv"];
-        if (!periodic && version==2) files=[..files,"output/fields.csv"];
+        if (version==2) files=[..files,periodic ? "output/periodic_labels.csv" : "output/fields.csv"];
         Dictionary<string,string> digests=[];
         byte[] buffer=new byte[65536];
         foreach (var file in files)
@@ -146,10 +146,9 @@ internal static class RunArchive
     {
         var result=Open(dir,token);
         var manifest=JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"manifest.json")))!;
-        if (result.Periodic) return Profiles.Read(manifest,result,null,token);
         if (ReadReceipt(dir).Version<2)
-            throw new InvalidDataException("旧版瞬态任务未校验空间数据，请重新运行后查看沿程分布");
-        using var reader=File.OpenText(Path.Combine(dir,"output","fields.csv"));
+            throw new InvalidDataException("旧版任务未校验空间数据，请重新运行后查看沿程分布");
+        using var reader=File.OpenText(Path.Combine(dir,"output",result.Periodic ? "periodic_labels.csv" : "fields.csv"));
         return Profiles.Read(manifest,result,reader,token);
     }
 }

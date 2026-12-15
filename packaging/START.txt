@@ -10,5 +10,5 @@ EON Studio 0.3 | Windows x64 | 研究预览版
 内部测试包。工具版本、依赖和来源见 engine/native/NOTICE.txt、dependency-packages.txt 和 engine/python-source.txt。
 
 在“结果曲线”中使用“对比任务”叠加其他任务的同名曲线，采样点需完全相同。
-点击“沿程分布”可选择血管、物理量和时刻或末拍相位。旧版瞬态任务须重新计算后才支持此视图。
+点击“沿程分布”可选择血管、物理量和时刻或末拍相位。旧版任务须重新计算后才支持此视图。
 勾选“常用单位”可显示 mmHg、mL/s、mm²、mL，沿程距离变为 mm。导出 CSV 使用图中单位。

@@ -95,19 +95,44 @@ internal sealed class Profiles
         return vessels.ToArray();
     }
 
-    // Periodic channels use native zero-based cell indices on the uniform mesh.
-    public static Profiles Read(JsonNode manifest,Result result,TextReader? fields,CancellationToken token)
+    // Use the native coordinate, checking it against the compiled uniform mesh.
+    static void SetPosition(Vessel vessel,int cell,string text,bool first)
+    {
+        double x=Result.Number(text);
+        if (first ? Math.Abs(x-vessel.X[cell])>1e-10*vessel.Length : x!=vessel.X[cell])
+            throw new InvalidDataException("单元中心坐标不一致 "+vessel.Label);
+        if (first) vessel.X[cell]=x;
+    }
+
+    static Dictionary<string,string[]> Labels(TextReader fields,Result result,CancellationToken token)
+    {
+        if (fields.ReadLine()!="channel,domain,object,cell,x_m")
+            throw new InvalidDataException("周期坐标表头无效");
+        Dictionary<string,string[]> rows=[];
+        foreach (var trace in result.Traces)
+        {
+            token.ThrowIfCancellationRequested();
+            var row=(fields.ReadLine()??"").Split(',');
+            if (row.Length!=5 || row[0]!=trace.Name || !rows.TryAdd(row[0],row))
+                throw new InvalidDataException("周期坐标表与通道不匹配");
+        }
+        if (fields.ReadLine()!=null) throw new InvalidDataException("周期坐标表过长");
+        return rows;
+    }
+
+    public static Profiles Read(JsonNode manifest,Result result,TextReader fields,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var vessels=Geometry(manifest);
         var settings=manifest["settings"]!;
         if (result.Periodic)
         {
+            var labels=Labels(fields,result,token);
             var phases=result.Traces[0].X;
             var profiles=new Profiles(vessels,phases,true);
             var channels=result.Traces.ToDictionary(t=>t.Name);
             foreach (var v in vessels)
-            foreach (var (key,unit) in new[]{("p","Pa"),("q","m³/s"),("a","m²")})
+            foreach (var (key,unit) in new[]{("a","m²"),("q","m³/s"),("p","Pa")})
             {
                 string prefix=$"d{v.Domain}_{v.Name}_{key}_";
                 if (key=="p" &&
@@ -119,6 +144,11 @@ internal sealed class Profiles
                     token.ThrowIfCancellationRequested();
                     if (!channels.TryGetValue(prefix+i,out var trace) || trace.Unit!=unit || trace.Y.Length!=phases.Length)
                         throw new InvalidDataException("末拍血管通道不完整 "+prefix+i);
+                    var row=labels[trace.Name];
+                    if (row[1]!=v.Domain.ToString(CultureInfo.InvariantCulture) || row[2]!=v.Name ||
+                        row[3]!=i.ToString(CultureInfo.InvariantCulture))
+                        throw new InvalidDataException("周期通道的血管或单元编号不一致");
+                    SetPosition(v,i,row[4],key=="a");
                     for (int j=0;j<phases.Length;j++)
                     {
                         if (key=="a" && trace.Y[j]<=0) throw new InvalidDataException("血管面积必须为正");
@@ -130,7 +160,7 @@ internal sealed class Profiles
             return profiles;
         }
 
-        if (fields==null || fields.ReadLine()!="time_s,domain,vessel,cell,x_m,area_m2,flow_m3_s,pressure_pa")
+        if (fields.ReadLine()!="time_s,domain,vessel,cell,x_m,area_m2,flow_m3_s,pressure_pa")
             throw new InvalidDataException("空间数据表头无效");
         double end=settings["duration_s"]!.GetValue<double>();
         int windows=checked((int)Math.Ceiling(end/settings["macro_dt_s"]!.GetValue<double>()));
@@ -156,8 +186,7 @@ internal sealed class Profiles
                     string[] row=(fields.ReadLine()??"").Split(',');
                     if (row.Length!=8 || Result.Number(row[0])!=times[frame] ||
                         !int.TryParse(row[1],NumberStyles.None,CultureInfo.InvariantCulture,out int d) ||
-                        !lookup.TryGetValue((d,row[2]),out var v) || i>=v.Count || row[3]!=i.ToString(CultureInfo.InvariantCulture) ||
-                        Math.Abs(Result.Number(row[4])-v.X[i])>1e-10*v.Length)
+                        !lookup.TryGetValue((d,row[2]),out var v) || i>=v.Count || row[3]!=i.ToString(CultureInfo.InvariantCulture))
                         throw new InvalidDataException("空间数据与血管网格或采样时刻不一致");
                     if (i==0)
                     {
@@ -175,6 +204,7 @@ internal sealed class Profiles
                     }
                     if (current!=v || (pressure==null)!=(row[7]==""))
                         throw new InvalidDataException("空间数据中血管或压力列不连续");
+                    SetPosition(v,i,row[4],frame==0);
                     int at=frame*v.Count+i;
                     area![at]=Result.Number(row[5]);
                     if (area[at]<=0) throw new InvalidDataException("血管面积必须为正");

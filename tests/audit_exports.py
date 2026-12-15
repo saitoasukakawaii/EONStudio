@@ -40,6 +40,7 @@ for periodic in (False, True):
     import math
     if periodic:
         last = read(out / 'periodic_last.csv')[-1]
+        labels = {r['channel']: r for r in read(out / 'periodic_labels.csv')}
     else:
         fields = read(out / 'fields.csv')
         final = [r for r in fields if r['time_s'] == fields[-1]['time_s']]
@@ -52,7 +53,10 @@ for periodic in (False, True):
             x, y = row.keys()
             assert x == 'x_mm' and y.startswith('D2 · aorta ') and y.endswith(f' [{unit}]')
             value = float(last[f'd2_aorta_{key}_{i}'] if periodic else final[i][field])
-            distance = (i + .5) * 5 if periodic else float(final[i]['x_m']) * 1000
+            source = labels[f'd2_aorta_{key}_{i}'] if periodic else final[i]
+            assert int(source['cell']) == i and source['domain'] == '2'
+            assert source['object' if periodic else 'vessel'] == 'aorta'
+            distance = float(source['x_m']) * 1000
             assert math.isclose(float(row[x]), distance, rel_tol=1e-14)
             assert math.isclose(float(row[y]), value * scale, rel_tol=1e-14)
     print(f'{run.name}: verified pressure, signed flow and area along all 20 cells')

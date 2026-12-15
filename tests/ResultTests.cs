@@ -84,20 +84,34 @@ internal static class ResultTests
         Directory.CreateDirectory(Path.Combine(scratch,"output"));
         foreach (string name in new[] { "input.eon","manifest.json","studio-result.json" })
             File.Copy(Path.Combine(dir,name),Path.Combine(scratch,name),true);
-        foreach (string name in new[] { "complete.json","periodic.json","periodic_channels.csv","periodic_last.csv","interfaces.csv","fields.csv" })
+        foreach (string name in new[] { "complete.json","periodic.json","periodic_channels.csv","periodic_last.csv","interfaces.csv","fields.csv","periodic_labels.csv" })
         {
             var source=Path.Combine(dir,"output",name);
             if (File.Exists(source)) File.Copy(source,Path.Combine(scratch,"output",name),true);
         }
-        if (!replay.Periodic)
         {
-            string fields=Path.Combine(scratch,"output","fields.csv");
+            string dataName=replay.Periodic ? "periodic_labels.csv" : "fields.csv";
+            string fields=Path.Combine(scratch,"output",dataName);
+            var model=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"manifest.json")))!;
+            var rows=File.ReadAllLines(fields);
+            int first=Array.FindIndex(rows,line=>line.Contains(",2,aorta,0,"));
+            string originalRow=rows[first];
+            foreach (string bad in new[]{"0.009","NaN"})
+            {
+                var cells=originalRow.Split(',');
+                cells[4]=bad;
+                rows[first]=string.Join(",",cells);
+                Reject(()=>Profiles.Read(model,replay,new StringReader(string.Join("\n",rows)),default));
+            }
+            rows[first]=originalRow.Replace(",2,aorta,0,",",2,aorta,1,");
+            Reject(()=>Profiles.Read(model,replay,new StringReader(string.Join("\n",rows)),default));
+            Reject(()=>Profiles.Read(model,replay,new StringReader(string.Join("\n",rows.Take(first))),default));
             File.AppendAllText(fields," ");
             Reject(()=>RunArchive.LoadProfiles(scratch,default));
             string index=Path.Combine(scratch,"studio-result.json");
             var old=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(index))!;
             old["Version"]=1;
-            old["Files"]!.AsObject().Remove("output/fields.csv");
+            old["Files"]!.AsObject().Remove("output/"+dataName);
             File.WriteAllText(index,old.ToJsonString());
             RunArchive.Open(scratch,default);
             Reject(()=>RunArchive.LoadProfiles(scratch,default));
