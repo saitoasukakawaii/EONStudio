@@ -17,7 +17,7 @@ internal sealed class WorkbenchWindow : Window
     CoreWebView2Environment? browser;
     Uri? origin;
     MainWindow? desktop;
-    bool started;
+    bool started, testing;
 
     public WorkbenchWindow()
     {
@@ -47,9 +47,9 @@ internal sealed class WorkbenchWindow : Window
         tabs.Items.Add(new TabItem { Header="研究首页", Content=loading });
         root.Children.Add(tabs);
         Content=root;
-        Loaded+=async (_,_)=>await StartEditors();
+        Loaded+=async (_,_)=>{ if(!testing)await StartEditors(); };
         Closing+=(_,e)=>{
-            if(tabs.Items.Count>1 && MessageBox.Show(this,"退出将关闭所有工作页。已保存工程和结果？","EON Studio",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)
+            if(!testing && tabs.Items.Count>1 && MessageBox.Show(this,"退出将关闭所有工作页。已保存工程和结果？","EON Studio",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)
             { e.Cancel=true; return; }
             desktop?.Close();
             if(desktop?.IsVisible==true)e.Cancel=true;
@@ -73,6 +73,29 @@ internal sealed class WorkbenchWindow : Window
         desktop.Closed+=(_,_)=>desktop=null;
         desktop.Show();
         desktop.OfferRecovery();
+    }
+
+    internal async Task SmokeEditors()
+    {
+        testing=true;
+        Show();
+        await StartEditors();
+        async Task Check(string condition)
+        {
+            for(int i=0;i<140;i++)
+            {
+                await Task.Delay(125);
+                if(tabs.SelectedItem is TabItem { Content:WebView2 view } && view.CoreWebView2 is { } core &&
+                   await core.ExecuteScriptAsync(condition)=="true")return;
+            }
+            var detail=(tabs.SelectedItem as TabItem)?.Content as TextBlock;
+            throw new InvalidDataException($"Embedded editor check failed: {condition} {detail?.Text}");
+        }
+        await Check("document.querySelectorAll('#modes a').length===6 && document.querySelectorAll('.case').length===17");
+        await OpenPage(new Uri(origin!,"/?case=shi_hose_2009"));
+        await Check("document.querySelectorAll('.drawflow-node').length===14 && !!document.querySelector('.model-equation')");
+        await OpenPage(new Uri(origin!,"multiscale.html?study=tree"));
+        await Check("!!document.querySelector('#solve-tree') && !!document.querySelector('.node.network')");
     }
 
     async Task StartEditors()

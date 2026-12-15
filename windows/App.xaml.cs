@@ -10,6 +10,21 @@ public partial class App : Application
         base.OnStartup(e);
         try
         {
+            if(e.Args is ["--smoke-editors"])
+            {
+                try
+                {
+                    Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
+                }
+                catch(Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
+                {
+                    Shutdown(77);
+                    return;
+                }
+                await new WorkbenchWindow().SmokeEditors();
+                Shutdown(0);
+                return;
+            }
             if (e.Args.Length==0 && File.Exists(Path.Combine(RuntimeFiles.Root,"serve.py")))
             {
                 new WorkbenchWindow().Show();
@@ -34,7 +49,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--smoke" or "--smoke-bundle")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--smoke" or "--smoke-bundle" or "--smoke-editors")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }
