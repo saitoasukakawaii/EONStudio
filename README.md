@@ -1,6 +1,6 @@
 # EON Studio
 
-## 组件式工作台 · Windows x64 便携版 0.8
+## 组件式工作台 · Windows x64 便携版 0.8.1
 
 完整解压后运行 EONStudio.exe。首页按研究方式创建工作页。切换回首页可继续打开其他模型。组件工作台需要 Microsoft Edge WebView2 运行时，页面和计算服务仅在本机使用。关闭工作页前，请显式保存工程、波形和结果。各次启动使用独立的本机端口。
 
@@ -25,6 +25,12 @@
 - **EONOpt**　选择 RC 联合反演，导入表头为 `time_s,pressure_mmhg,flow_ml_s` 的观测，或选择合成示例。原生有界搜索后复用 EOPT-167 联合区域及自适应等值线算法。只有两个未知量，无其他待剖面的干扰参数。检查截断、歧义和加密终止原因，等值线不自动代表置信区间。
 - **病变与直管对照**　复用 WaveAnalysis 的线性 1D 周期求解及独立 0D RCR 负载。面积比低于 100% 为狭窄，高于 100% 为扩张。几何、负载和波速初值参照 [Jin 对照脚本](https://github.com/saitoasukakawaii/EONWaveAnalysis/blob/3ec5a568b86026cda1b85a6f5d6386ead21c78ca/tools/solve_lesion.py)。默认使用合成入口，可导入表头为 `t,q_m3_s` 的单周期波形。两个 10 mm 延伸段内各取中点，病变取中心，直管与病变使用相同边界。黏度 0.004 Pa·s，剖面指数 2，出口零压。对照只反映该线性模型内的几何效应。
 - **WaveAnalysis**　在有至少三个压力和流量测点的多尺度结果中展开“病变三点波分析”，按同一路径顺序选点和单周期时间窗 [开始, 结束)。也可从专题页导入 `t,prox_p,mid_p,dist_p,prox_q,mid_q,dist_q`，单位 s、Pa、m³/s。参考周期需严格同网格。仅压力可省略末三列。频谱使用两端共同的波速与面积，镜像对称选项默认关闭。瞬时通量差含储能项。CSV、报告和设置需在切换或关闭专题前保存。
+
+### 0.8.1 监测与压损
+
+从任一专题页的导航栏进入“下游分叉响应”与“心脏与狭窄闭环”。1D 袖带可查看节点总压和各受压段的中心面积、跨壁压、流量及窗内径向速度峰值。分叉模板另跑零传压对照，调用 EONCardio1D 的原生配套脚本计算给定阈值下的响应时差。详见[监测量定义](https://github.com/saitoasukakawaii/EONCardio1D/blob/33dbcd2de5e5a055765caa39cbdb8f1a445aaca4/docs/cuff.md)。
+
+狭窄压损可从三点分析中按近端流量回放，也可在 55 段动脉闭环第 5 段入口参与求解。面积损失、等效长度、黏度和分离系数独立设置。详见[闭环模型](https://github.com/saitoasukakawaii/EONWaveAnalysis/blob/b0f7eb72a2d1cf1ea923c6b4b00b63ded5c8b403/docs/stenosis.md)。两者没有改变画布上四段近似几何的方程。
 
 ## AI 助手
 

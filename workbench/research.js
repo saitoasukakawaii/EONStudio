@@ -4,7 +4,7 @@ import {header,waveInputs,settings} from "./lesion_probes.js";
 const $=id=>document.getElementById(id);
 const mode=new URLSearchParams(location.search).get("mode")||"zero";
 const cuff=mode==="zero"||mode==="one";
-const title={zero:"袖带加压",one:"袖带加压",micro:"配对微循环",fit:"RC 联合反演",periodic:"病变与正常管段对照 · 1D–0D RCR",wave:"病变三点波分析"}[mode];
+const title={branch:"袖带与下游分叉响应","heart-loss":"心脏与狭窄闭环 · 55 段动脉",zero:"袖带加压",one:"袖带加压",micro:"配对微循环",fit:"RC 联合反演",periodic:"病变与正常管段对照 · 1D–0D RCR",wave:"病变三点波分析"}[mode];
 $("title").textContent=title;document.title=title+" · EON Studio";
 document.querySelector('#labs a[href="?mode='+(cuff?"zero":mode)+'"]')?.setAttribute("aria-current","page");
 
@@ -29,6 +29,13 @@ async function read(id){
     if(f.size>950000)throw Error("CSV 文件过大，单次请求需小于 1 MiB");
     return await f.text();
 }
+function lossInputs(){
+    add(fields,"p","ΔP = aQ + bQ|Q|。狭窄程度按面积减少量计算，直径减半对应面积损失 75%。Kt 是分离损失系数。");
+    numeric("等效长度 (mm)","lossLength",48,.1,177);
+    numeric("面积损失 (%)","lossPercent",75,0,99);
+    numeric("黏度 (mPa·s)","viscosity",4,.1,20);
+    numeric("分离损失系数 Kt","kt",1.52,0,10);
+}
 let demo=false;
 if(cuff){
     const dim=choice("模型","dim",{zero:"0D · 受压腔室",one:"1D · 分段血管",pair:"同一时程 · 0D 和 1D 分别运行"});
@@ -47,6 +54,17 @@ if(cuff){
         segments.forEach((e,i)=>{e.disabled=e.parentNode.hidden=(i===0)!==arm;});
     };site.onchange();
     add(fields,"p","Pₜₘ = P内 − P外。传压系数控制袖带作用于各段的最大比例。实验共 8 s，含开始延迟。两种模板边界及几何不同，结果用于对照，不能视为等价模型验证。");
+    add(fields,"p","1D 同时输出受压段监测和节点黎曼求解记录。窗内径向速度峰值描述截面运动，不是声音信号。");
+}else if(mode==="branch"){
+    add(fields,"pre","上游 → 袖带段 → 出口 3 → 直管 100 mm → 分叉 4 → 桡、尺动脉");
+    add(fields,"p","分别运行正常传压和零传压的 4 s 合成实验。第 1 秒开始充气，0.25 s 内升至 180 mmHg。对照总压仅在共同时间范围内线性插值。");
+    numeric("总压差阈值 (Pa)","threshold",10,.001,100000);
+    add(fields,"p","统计 1–1.25 s 内绝对总压差首次达到阈值的时间。曲线为加压组，原始文件含两组记录。响应时差依赖阈值、网格与采样，不能据此判定激波传播或柯氏音。");
+}else if(mode==="heart-loss"){
+    add(fields,"pre","0D 心脏 ⇄ 55 段动脉 · 第 5 段入口狭窄 ⇄ 末端负载");
+    add(fields,"p","心脏与血管共同决定流量，狭窄压降实时反馈到节点。计算 20 拍，显示末拍。局部小扰动反射、透射系数不含网络回波。");
+    numeric("末端总阻力倍数","scale",1,1,1.5);
+    lossInputs();
 }else if(mode==="fit"){
     choice("输入来源","source",{demo:"合成示例 · R = 1.2，C = 1.8",csv:"导入观测 CSV"}).onchange=e=>{
         $("model").parentNode.hidden=e.target.value==="demo";
@@ -118,6 +136,18 @@ if(cuff){
         fields.dispatchEvent(new Event("input",{bubbles:true}));
     };
     waveInputs(fields);
+    const label=add(fields,"label");
+    const toggle=add(label,"input");toggle.type="checkbox";toggle.name="loss";
+    label.append(" 按已知近端流量回放狭窄压降");
+    const top=fields.children.length;
+    add(fields,"p","仅用于含流量的狭窄工况。比较准稳态公式与输入压差，不改变波形。若需反向影响流量，请选择心脏与狭窄闭环。");
+    lossInputs();
+    toggle.onchange=()=>{
+        for(const row of [...fields.children].slice(top)){
+            row.hidden=!toggle.checked;
+            for(const input of row.querySelectorAll("input"))input.disabled=!toggle.checked;
+        }
+    };toggle.onchange();
 }
 function waveform(){
     return [header,...Array.from({length:128},(_,i)=>{

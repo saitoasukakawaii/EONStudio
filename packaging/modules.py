@@ -38,7 +38,7 @@ for folder, names in executables.items():
 for folder, names in {
     'upstream-cardio0d/examples/cuff': ['cuff_arm.yaml', 'cuff_wrist.yaml'],
     'upstream-cardio1d/examples': ['pairedTree.yaml', 'multiWK.yaml', 'singleTree.yaml', 'pairedMultiWK.yaml'],
-    'upstream-cardio1d/input/cuff': ['arm.yaml', 'wrist.yaml', 'pressure.txt'],
+    'upstream-cardio1d/input/cuff': ['arm.yaml', 'wrist.yaml', 'branch.yaml', 'pressure.txt'],
     'wave/examples/alastruey2009': ['arteries.csv', 'loads.csv', 'tree.csv'],
     'wave/examples/aramburu2024': ['heart.csv'],
 }.items():
@@ -46,7 +46,7 @@ for folder, names in {
         shutil.copyfile(Path(folder)/name, cases/name)
 with (cases/'q.csv').open('wb') as out:
     subprocess.run([sys.executable, '-B', 'wave/examples/alastruey2009/inflow.py'], stdout=out, check=True)
-for directory, name in [('wave','lesion'), ('wave','heart'), ('wave','periodic'), ('wave','tracking'),
+for directory, name in [('wave','stenosis'), ('wave','lesion'), ('wave','heart'), ('wave','periodic'), ('wave','tracking'),
                         ('upstream-cardio0d','cuff'), ('upstream-cardio1d','cuff'),
                         ('upstream-cardio1d','junction-riemann'), ('upstream-cardio1d','microcirculation')]:
     shutil.copyfile(Path(directory)/'docs'/(name+'.md'), cases/(directory+'-'+name+'.md'))
@@ -56,6 +56,7 @@ shutil.copyfile('plot-build/Matplot++.txt', native/'Matplot++.txt')
 shutil.copyfile('opt/tools/calibration.py', native/'calibration.py')
 from stage_editors import stage_profiles
 stage_profiles(Path('opt'), native)
+shutil.copyfile('upstream-cardio1d/scripts/cuff_response.py', native/'cuff_response.py')
 shutil.copyfile('packaging/modules.json', native/'modules.json')
 shutil.copyfile('packaging/lab.py', native/'lab.py')
 (native/'SHA256SUMS').write_text(''.join(sha(p)+'  '+p.name+'\n' for p in sorted(native.iterdir())

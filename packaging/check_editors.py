@@ -57,6 +57,15 @@ def check_editors(root, env):
                 source=next(v for k,v in result['Files'].items() if k.endswith('.yaml'))
                 assert 'transmission: 0.84' in source and 'hold_s: 0.8' in source
                 assert abs(max(result['Plots'][0]['Z'])-135)<.01
+            assert {'cuff_nodes.csv','cuff_segments.csv'}<=result['Files'].keys()
+            pair=request(api,dict(kind='branch',threshold=10))
+            timings={item['node']:item['first_s'] for item in json.loads(pair['Files']['response.json'])['nodes']}
+            assert 1 <= timings[3] < timings[4] <= 1.25
+            loss=dict(lossLength=48,lossPercent=75,viscosity=4,kt=1.52)
+            assert 'stenosis.csv' in request(api,dict(args,loss=True,**loss))['Files']
+            heart=request(api,dict(kind='heart-loss',scale=1,**loss))
+            assert len(heart['Plots'][0]['X'])==8570 and min(heart['Plots'][2]['Y'])>=0
+            print('Verified branch response, stenosis replay and coupled 55-artery circulation')
             print('Verified EONOpt joint refinement, three-site wave analysis and both cuff models')
             print('Verified portable editor gateway, case loader, native compiler and Matplot++')
         finally:
