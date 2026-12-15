@@ -27,6 +27,7 @@
   <Border DockPanel.Dock="Top" Background="#122C47" Padding="17,10">
    <DockPanel>
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+     <Button Content="AI 助手" Click="OpenAssistant"/>
      <Button Content="独立工具" Click="OpenModules" ToolTip="独立求解、波分析与参数辨识"/>
      <Button x:Name="Validate" Content="检查工程" Click="Run"/>
      <Button x:Name="Start" Content="▶  运行" Click="Run" Background="#00796F" Foreground="White" BorderThickness="0"/>

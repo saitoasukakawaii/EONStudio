@@ -42,6 +42,7 @@ internal sealed class WorkbenchWindow : Window
             }
         });
         ActionButton("桌面曲线与旧版工程",(_,_)=>OpenDesktop());
+        ActionButton("AI 助手",(_,_)=>AssistantWindow.Open(this,"插入页面选文",SelectedText));
         DockPanel.SetDock(bar,Dock.Top);
         root.Children.Add(bar);
         tabs.Items.Add(new TabItem { Header="研究首页", Content=loading });
@@ -64,6 +65,14 @@ internal sealed class WorkbenchWindow : Window
             }
             service.Dispose();
         };
+    }
+
+    async Task<string> SelectedText()
+    {
+        if(tabs.SelectedItem is not TabItem { Content: WebView2 view } ||
+            view.CoreWebView2==null || view.Source==null || !Local(view.Source)) return "";
+        var json=await view.CoreWebView2.ExecuteScriptAsync("window.getSelection().toString().slice(0,12001)");
+        return System.Text.Json.JsonSerializer.Deserialize<string>(json)??"";
     }
 
     void OpenDesktop()
