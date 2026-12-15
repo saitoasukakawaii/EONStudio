@@ -45,7 +45,7 @@
     <Button Content="保存" Click="Save"/><Button Content="另存为" Click="SaveAs"/>
     <Button x:Name="UndoButton" Content="撤销" Click="UndoEdit" ToolTip="撤销 (Ctrl+Z)"/>
     <Button x:Name="RedoButton" Content="重做" Click="RedoEdit" ToolTip="重做 (Ctrl+Y)"/>
-    <Button Content="示例" Click="Example"/><Button Content="适应画布" Click="Fit"/>
+    <Button Content="示例" Click="Example"/><Button Content="分叉示例" Click="ForkExample"/><Button Content="适应画布" Click="Fit"/>
     <Button Content="运行历史" Click="History"/>
     <Button Content="计算参数" Click="Settings"/><Button Content="工具设置" Click="Configure"/>
    </WrapPanel>
@@ -123,6 +123,7 @@
           <DockPanel Margin="0,0,0,4">
            <Button DockPanel.Dock="Right" Content="导出 CSV" Click="ExportCurves"/>
            <Button Content="沿程分布" Click="ShowProfiles"/>
+           <Button Content="波形测量" Click="MeasureWave"/>
            <Button x:Name="CompareRun" Content="对比任务" Click="History" ToolTip="从另一任务叠加与主曲线同名的通道"/>
            <CheckBox x:Name="Practical" VerticalAlignment="Center" Content="常用单位" Margin="10,0,0,0"
             Checked="ChangeUnits" Unchecked="ChangeUnits" ToolTip="在 SI 与 mmHg、mL/s、mm²、mL 之间切换，导出使用图中单位"/>

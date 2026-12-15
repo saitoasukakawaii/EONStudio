@@ -153,13 +153,24 @@ public partial class MainWindow
         finally { SetBusy(null); }
     }
 
-    internal static string ExportPath(string name)
+    internal static string ExportPath(string name,string extension=".csv")
     {
         var path=Path.GetFullPath(name);
-        if (!path.EndsWith(".csv",StringComparison.OrdinalIgnoreCase) ||
+        if (!path.EndsWith(extension,StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith(RunsRoot+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("请将 CSV 保存在任务目录之外，避免覆盖原始结果");
+            throw new InvalidDataException("请将导出文件保存在任务目录之外，避免覆盖原始结果");
         return path;
+    }
+
+    void MeasureWave(object sender,RoutedEventArgs e)
+    {
+        if (displayed==null || curves.Count==0) return;
+        try
+        {
+            var dialog=new MeasureDialog(VisibleCurves(),displayed.Periodic,ResultSource.Text) { Owner=this };
+            dialog.ShowDialog();
+        }
+        catch (Exception ex) { Message(ex.Message,true); }
     }
 
     async void ShowProfiles(object sender,RoutedEventArgs e)

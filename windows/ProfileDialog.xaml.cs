@@ -13,7 +13,9 @@ public partial class ProfileDialog : Window
     internal ProfileDialog(Profiles source,string caption,bool practical)
     {
         profiles=source;
+        layout=Topology.Layout(profiles.Vessels);
         InitializeComponent();
+        InitRamp();
         SourceLabel.Text=caption;
         SourceLabel.ToolTip=caption;
         Practical.IsChecked=practical;
@@ -27,6 +29,10 @@ public partial class ProfileDialog : Window
     {
         if (Vessels.SelectedItem is not Vessel v) return;
         string? previous=Quantity.SelectedIndex<0 ? null : units[Quantity.SelectedIndex];
+        slice=null;
+        Quantity.SelectedIndex=-1;
+        Cell.Maximum=v.Count-1;
+        Cell.Value=(v.Count-1)/2;
         units=profiles.Units(v).ToArray();
         Quantity.ItemsSource=units.Select(u=>u switch {"Pa"=>"压力","m³/s"=>"流量",_=>"横截面积"}).ToArray();
         Quantity.SelectedIndex=Math.Max(0,Array.IndexOf(units,previous));
@@ -44,10 +50,13 @@ public partial class ProfileDialog : Window
         Plot.Plot.Clear();
         try { slice=profiles.Slice(v,units[q],i,practical); }
         catch (InvalidDataException ex) { slice=null; Summary.Text=ex.Message; Plot.Refresh(); return; }
+        DrawField(v,units[q],i,practical);
         var line=Plot.Plot.Add.Scatter(slice.X,slice.Y);
         line.MarkerSize=v.Count>150 ? 0 : 4;
         Plot.Plot.XLabel(practical ? "Distance [mm]" : "Distance [m]");
         Plot.Plot.YLabel(slice.Unit);
+        probeMark=Plot.Plot.Add.VerticalLine(slice.X[(int)Cell.Value]);
+        probeMark.Color=ScottPlot.Color.FromHex("#00796F");
         Plot.Plot.Axes.AutoScale();
         Plot.Refresh();
         Summary.Text=$"自血管起点沿轴向   ·   {v.Count} 个单元中心   ·   {slice.Y.Min():G6} 至 {slice.Y.Max():G6} {slice.Unit}";
@@ -68,12 +77,13 @@ public partial class ProfileDialog : Window
 
     internal void Smoke(string folder)
     {
-        if (slice?.Unit!="mmHg" || Plot.Plot.GetPlottables().Count()!=1 || Quantity.Items.Count!=3)
+        if (slice?.Unit!="mmHg" || Plot.Plot.GetPlottables().Count()!=2 || Quantity.Items.Count!=3)
             throw new InvalidDataException("Initial vessel profile failed");
         foreach (var (index,key) in new[]{(0,"p"),(1,"q"),(2,"a")})
         {
             Quantity.SelectedIndex=index;
             Waveforms.ExportTable(Path.Combine(folder,"profile-"+key+".csv"),"x_mm",[slice!],default);
+            InspectSmoke(folder,key);
         }
         Frame.Value=0;
         Practical.IsChecked=false;

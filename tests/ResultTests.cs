@@ -11,6 +11,23 @@ internal static class ResultTests
 
     public static void Export(string root)
     {
+        var test=new Trace("test",[0,.01,.02,.027],[2,-3,5,5],"Pa");
+        var m=Measurement.Read(test,3,0);
+        if (m.Count!=4 || m.Min!=1 || m.Max!=2 || m.Dy!=-3 || m.Dt!=-.027 ||
+            Math.Abs(m.Mean-2.25)>1e-12 || m.Range!=8 || Measurement.Read(test,2,2).Range!=0)
+            throw new Exception("Interval statistics, repeated extrema or cursor direction failed");
+        Reject(()=>Measurement.Read(test,0,4));
+        if (Profiles.Nearest(test.X,.023)!=2 || Profiles.Nearest(test.X,.024)!=3 ||
+            Profiles.Nearest(test.X,-1)!=0 || Profiles.Nearest(test.X,1)!=3 ||
+            new FieldScale(1,1).Fraction(1)!=.5 || new FieldScale(-2,2).Fraction(-1)!=.25)
+            throw new Exception("Nonuniform grid or color scale failed");
+        Vessel V(string id,int a,int b,int d=1) => new Vessel(d,id,2,1,a,b);
+        var layout=Topology.Layout([V("left",2,3),V("root",1,2),V("right",2,4),V("other",2,3,2)]);
+        if (layout.Count!=4 || layout[0].Vessel.Name!="root" || layout[1].Column!=1 ||
+            layout[2].Column!=1 || layout[3].Column!=0 ||
+            layout.Select(l=>(l.Column,l.Lane)).Distinct().Count()!=4 ||
+            Topology.Layout([V("A",1,2),V("B",2,1)]).Count!=2)
+            throw new Exception("Branch layout or domain separation failed");
         var p=new Trace("P1",[0.01,0.02],[1.2345678901234567,-1e-17],"Pa");
         var q=new Trace("Q1",p.X,[3,4],"m³/s");
         var shifted=new Trace("P2",[0.011,0.02],[5,6],"Pa");
@@ -75,6 +92,13 @@ internal static class ResultTests
             throw new Exception("Missing vessel data");
         foreach (var (key,unit) in new[]{("a","m²"),("q","m³/s"),("p","Pa")})
         {
+            var series=profiles.Probe(v,unit,7,true);
+            Reject(()=>profiles.Probe(v,unit,20,true));
+            Waveforms.Export(Path.Combine(dir,"probe-"+key+".csv"),replay.Periodic,[series],default);
+            if (key=="p") Measurement.Save(Path.Combine(dir,"measurement.csv"),series,replay.Periodic,1,series.X.Length-2);
+            for (int j=0;j<profiles.Times.Length;j++)
+                if (series.Y[j]!=profiles.Slice(v,unit,j,true).Y[7])
+                    throw new Exception("Probe does not match the selected frame");
             var slice=profiles.Slice(v,unit,profiles.Times.Length-1,true);
             Waveforms.ExportTable(Path.Combine(dir,"profile-"+key+".csv"),"x_mm",[slice],default);
         }
