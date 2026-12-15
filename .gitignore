@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+.vs/
+build/
+out/
+*.user
+*.suo
+.DS_Store
