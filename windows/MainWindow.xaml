@@ -40,15 +40,18 @@
   </Border>
   <DockPanel DockPanel.Dock="Top" Margin="10,5">
    <Button DockPanel.Dock="Right" Content="任务目录" Click="ShowFolder"/>
-   <StackPanel x:Name="Toolbar" Orientation="Horizontal">
+   <WrapPanel x:Name="Toolbar" Orientation="Horizontal">
     <Button Content="新建" Click="New"/><Button Content="打开" Click="Open"/>
     <Button Content="保存" Click="Save"/><Button Content="另存为" Click="SaveAs"/>
+    <Button x:Name="UndoButton" Content="撤销" Click="UndoEdit" ToolTip="撤销 (Ctrl+Z)"/>
+    <Button x:Name="RedoButton" Content="重做" Click="RedoEdit" ToolTip="重做 (Ctrl+Y)"/>
     <Button Content="示例" Click="Example"/><Button Content="适应画布" Click="Fit"/>
     <Button Content="计算参数" Click="Settings"/><Button Content="工具设置" Click="Configure"/>
-   </StackPanel>
+   </WrapPanel>
   </DockPanel>
   <Border DockPanel.Dock="Bottom" Background="#E2ECF6" Padding="14,6">
    <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#46627D" Text="研究预览   ·   v0.1"/>
+    <TextBlock DockPanel.Dock="Right" x:Name="RecoveryStatus" Foreground="#086761" Margin="0,0,16,0"/>
     <TextBlock Name="Status" TextTrimming="CharacterEllipsis" Foreground="#153853"/>
    </DockPanel>
   </Border>

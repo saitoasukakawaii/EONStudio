@@ -15,7 +15,6 @@ namespace EONStudio;
 public partial class MainWindow : Window
 {
     Graph graph = new();
-    byte[] baseline = [];
     string? filename, lastRun;
     CancellationTokenSource? active;
     bool invalidField;
@@ -23,6 +22,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeEditing();
         Palette.ItemsSource = Project.Catalog.Where(p=>p.Key!="Network1D").Select(p=>p.Key);
         Palette.SelectedItem = "Vessel1D";
         Editor.SetBinding(Nodify.NodifyEditor.SelectedItemProperty,
@@ -31,24 +31,37 @@ public partial class MainWindow : Window
         Loaded += (_,_)=>FitLater();
     }
 
-    void LoadGraph(Graph next, string? path)
+    void LoadGraph(Graph next, string? path, bool recovered=false)
     {
-        var bytes = next.Export();
-        graph = next;
-        baseline = bytes;
-        filename = path;
-        Title = $"EON Studio   /   {Path.GetFileName(path) ?? "未命名工程"}";
-        Tree.ItemsSource = graph.Nodes;
-        Links.ItemsSource = graph.Edges;
-        Editor.DataContext = graph;
-        Tree.SelectedItem = graph.Nodes.FirstOrDefault(n => n.Kind=="Vessel1D") ?? graph.Nodes.FirstOrDefault();
-        Inspect(Tree.SelectedItem as Block);
-        ModelTab.IsActive = true;
-        ClearChart();
-        lastRun = null;
+        var bytes=next.Export();
+        ClearDraft();
+        history.Reset(bytes,recovered);
+        filename=path;
+        BindGraph(next,null);
+        RefreshEditing();
+        lastRun=null;
         Message($"已载入 {graph.Nodes.Count} 个节点和 {graph.Edges.Count} 条连接");
         FitLater();
     }
+
+    void BindGraph(Graph next,string? selected)
+    {
+        graph.ConnectionsChanged-=RecordConnections;
+        graph=next;
+        graph.ConnectionsChanged+=RecordConnections;
+        invalidSnapshot=false;
+        Tree.ItemsSource=graph.Nodes;
+        Links.ItemsSource=graph.Edges;
+        Editor.DataContext=graph;
+        Tree.SelectedItem=graph.Nodes.FirstOrDefault(n=>n.Id==selected)
+            ?? graph.Nodes.FirstOrDefault(n=>n.Kind=="Vessel1D") ?? graph.Nodes.FirstOrDefault();
+        Inspect(Tree.SelectedItem as Block);
+        ModelTab.IsActive=true;
+        ClearChart();
+    }
+
+    void UndoEdit(object sender,RoutedEventArgs e) => NavigateHistory(false);
+    void RedoEdit(object sender,RoutedEventArgs e) => NavigateHistory(true);
 
     void FitLater() => Dispatcher.InvokeAsync(() =>
     {
@@ -69,7 +82,12 @@ public partial class MainWindow : Window
 
     bool Discard()
     {
-        try { if (!invalidField && graph.Export().SequenceEqual(baseline)) return true; }
+        // Recheck the actual model before leaving, even for changes made outside commands.
+        try
+        {
+            if (!invalidField && !invalidSnapshot && !history.Dirty &&
+                graph.Export().AsSpan().SequenceEqual(history.Current)) return true;
+        }
         catch (Exception ex) { Message(ex.Message,true); }
         var choice = MessageBox.Show(this,"保存当前工程的更改？","EON Studio",MessageBoxButton.YesNoCancel);
         return choice==MessageBoxResult.No || (choice==MessageBoxResult.Yes && SaveProject(false));
@@ -83,7 +101,8 @@ public partial class MainWindow : Window
             Message("正在取消任务，结束后可关闭窗口");
             e.Cancel=true;
         }
-        else e.Cancel = !Discard();
+        else if (!Discard()) e.Cancel=true;
+        else ClearDraft();
     }
 
     void New(object sender,RoutedEventArgs e)
@@ -124,9 +143,12 @@ public partial class MainWindow : Window
             }
             var bytes = graph.Export();
             Project.Save(path,bytes);
-            baseline = bytes;
-            filename = path;
-            Title = "EON Studio   /   "+Path.GetFileName(path);
+            history.Record(bytes);
+            history.MarkSaved();
+            invalidSnapshot=false;
+            filename=path;
+            ClearDraft();
+            RefreshEditing();
             Message("已保存 "+path);
             return true;
         }
@@ -143,6 +165,7 @@ public partial class MainWindow : Window
         while (graph.Nodes.Any(n=>(n.Location-position).Length<40)) position+=new Vector(24,55);
         var block = new Block(kind+i,kind,position);
         graph.Nodes.Add(block);
+        RecordEdit();
         Tree.SelectedItem = block;
         ModelTab.IsActive = true;
         FitLater();
@@ -150,11 +173,11 @@ public partial class MainWindow : Window
 
     void Remove(object sender,RoutedEventArgs e)
     {
-        if (Tree.SelectedItem is Block item) graph.Delete(item);
+        if (Tree.SelectedItem is Block item) { graph.Delete(item); RecordEdit(); }
     }
     void Unlink(object sender,RoutedEventArgs e)
     {
-        if (Links.SelectedItem is Link line) graph.Edges.Remove(line);
+        if (Links.SelectedItem is Link line) graph.Disconnect.Execute(line);
     }
     void SelectBlock(object sender,SelectionChangedEventArgs e) => Inspect(Tree.SelectedItem as Block);
     void Settings(object sender,RoutedEventArgs e)
@@ -162,9 +185,14 @@ public partial class MainWindow : Window
         if (invalidField) { Message("请先修正红色输入框",true); return; }
         var dialog = new SolverDialog(graph.Settings) { Owner=this };
         if (dialog.ShowDialog()!=true || JsonNode.DeepEquals(graph.Settings,dialog.Edited)) return;
-        graph.Settings=dialog.Edited;
+        ApplySettings(dialog.Edited);
+    }
+
+    void ApplySettings(JsonObject settings)
+    {
+        graph.Settings=settings;
         if (Tree.SelectedItem==null) Inspect(null);
-        ClearChart();
+        RecordEdit();
         Message("计算参数已更新，请重新检查工程并运行");
     }
 
@@ -180,8 +208,10 @@ public partial class MainWindow : Window
 
     void Inspect(Block? item)
     {
+        history.EndGroup();
         Fields.Children.Clear();
         invalidField=false;
+        RefreshEditing();
         Heading.Text = item?.Label ?? "计算参数";
         if (item==null)
         {
@@ -196,7 +226,7 @@ public partial class MainWindow : Window
         var display=values.DeepClone().AsObject();
         foreach (var (key,value) in display)
         {
-            string unit = Unit(key,item?.Kind.EndsWith("1D")==true);
+            string unit = Unit(key,item.Kind.EndsWith("1D"));
             Fields.Children.Add(new TextBlock { Text = key + (unit.Length>0 ? "   ["+unit+"]" : ""),
                 Margin=new Thickness(2,6,2,3) });
             if (value is not JsonValue scalar)
@@ -208,11 +238,17 @@ public partial class MainWindow : Window
             {
                 ComboBox options = new() { ItemsSource=
                     new[]{"liang_ventricle","liang_atrium"}, SelectedItem=value.ToString() };
-                options.SelectionChanged+=(_,_)=>values[key]=(string)options.SelectedItem;
+                options.SelectionChanged+=(_,_)=>
+                {
+                    if (options.SelectedItem is not string choice) return;
+                    values[key]=choice;
+                    RecordEdit();
+                };
                 Fields.Children.Add(options);
                 continue;
             }
             TextBox field = new() { Text=scalar.ToString(), Padding=new Thickness(5) };
+            field.LostKeyboardFocus+=(_,_)=>history.EndGroup();
             field.TextChanged+=(_,_) =>
             {
                 bool ok = double.TryParse(field.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out double number)
@@ -229,6 +265,8 @@ public partial class MainWindow : Window
                 field.Tag=!ok;
                 invalidField=Fields.Children.OfType<TextBox>().Any(f=>f.Tag is true);
                 Status.Text=invalidField ? "无效输入，切换节点将恢复上次有效值" : "参数已修改";
+                if (ok) RecordEdit(item.Id+"."+key);
+                else RefreshEditing();
             };
             Fields.Children.Add(field);
         }
@@ -327,6 +365,7 @@ public partial class MainWindow : Window
         await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
         string dir=Path.Combine(Path.GetTempPath(),"Studio smoke "+Guid.NewGuid());
         Directory.CreateDirectory(dir);
+        await SmokeEditing(dir);
         var file=Path.Combine(dir,"roundtrip.eon");
         Project.Save(file,graph.Export(true));
         var copy=Graph.Load(file);

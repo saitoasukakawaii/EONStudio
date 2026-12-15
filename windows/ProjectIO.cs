@@ -23,7 +23,11 @@ internal static class Project
     public static JsonObject Read(string path)
     {
         if (new FileInfo(path).Length > 1048576) throw new InvalidDataException("工程超过 1 MiB");
-        byte[] bytes = File.ReadAllBytes(path);
+        return Parse(File.ReadAllBytes(path));
+    }
+
+    public static JsonObject Parse(byte[] bytes)
+    {
         Check(bytes, false);
         return JsonNode.Parse(bytes)!.AsObject();
     }
