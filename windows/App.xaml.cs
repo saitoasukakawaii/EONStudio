@@ -17,6 +17,7 @@ public partial class App : Application
                 await window.Smoke(e.Args[1]);
                 Shutdown(0);
             }
+            else window.OfferRecovery();
         }
         catch (Exception ex)
         {
