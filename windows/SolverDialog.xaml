@@ -1,0 +1,40 @@
+<Window x:Class="EONStudio.SolverDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="计算参数" Width="700" Height="650" MinWidth="610" MinHeight="430"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F4F7FB"
+ FontFamily="Segoe UI, Microsoft YaHei UI">
+ <DockPanel Margin="20">
+  <StackPanel DockPanel.Dock="Top">
+   <DockPanel>
+    <ComboBox DockPanel.Dock="Right" x:Name="Mode" Width="154">
+     <ComboBoxItem Content="瞬态计算"/><ComboBoxItem Content="周期计算"/>
+    </ComboBox>
+    <TextBlock Text="0D–1D 求解设置" FontSize="19" FontWeight="SemiBold" Foreground="#122C47"/>
+   </DockPanel>
+   <TextBlock Text="留空使用右侧默认值。使用英文小数点，支持科学计数法。" Margin="0,8,0,15" Foreground="#455F7A"/>
+  </StackPanel>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button Content="取消" IsCancel="True"/>
+    <Button Content="应用" IsDefault="True" Click="Apply" Background="#00796F" Foreground="White"/>
+   </StackPanel>
+   <TextBlock x:Name="Error" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#B43336"/>
+  </DockPanel>
+  <TabControl x:Name="Tabs">
+   <TabItem Header="常规">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="General" Margin="12"/></ScrollViewer>
+   </TabItem>
+   <TabItem Header="周期收敛" x:Name="PeriodicTab">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Periodic" Margin="12">
+     <TextBlock Text="首拍提供比较基准。达到连续稳定拍数才判定收敛，达到最大拍数后停止。" TextWrapping="Wrap" Margin="4,0,4,8" Foreground="#455F7A"/>
+    </StackPanel></ScrollViewer>
+   </TabItem>
+   <TabItem Header="界面耦合">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Coupling" Margin="12">
+     <TextBlock Text="流量容差默认值随计算模式变化。仅稀疏 GMRES 使用下方三项 GMRES 参数。" TextWrapping="Wrap" Margin="4,0,4,8" Foreground="#455F7A"/>
+    </StackPanel></ScrollViewer>
+   </TabItem>
+  </TabControl>
+ </DockPanel>
+</Window>

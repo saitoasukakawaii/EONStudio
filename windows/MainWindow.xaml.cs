@@ -157,7 +157,16 @@ public partial class MainWindow : Window
         if (Links.SelectedItem is Link line) graph.Edges.Remove(line);
     }
     void SelectBlock(object sender,SelectionChangedEventArgs e) => Inspect(Tree.SelectedItem as Block);
-    void Settings(object sender,RoutedEventArgs e) { Tree.SelectedItem=null; Inspect(null); }
+    void Settings(object sender,RoutedEventArgs e)
+    {
+        if (invalidField) { Message("请先修正红色输入框",true); return; }
+        var dialog = new SolverDialog(graph.Settings) { Owner=this };
+        if (dialog.ShowDialog()!=true || JsonNode.DeepEquals(graph.Settings,dialog.Edited)) return;
+        graph.Settings=dialog.Edited;
+        if (Tree.SelectedItem==null) Inspect(null);
+        ClearChart();
+        Message("计算参数已更新，请重新检查工程并运行");
+    }
 
     static string Unit(string key,bool vessel) => key switch
     {
@@ -174,14 +183,17 @@ public partial class MainWindow : Window
         Fields.Children.Clear();
         invalidField=false;
         Heading.Text = item?.Label ?? "计算参数";
-        var values = item?.Parameters ?? graph.Settings;
-        JsonObject display = values.DeepClone().AsObject();
         if (item==null)
         {
-            display["macro_dt_s"] ??= 0.0004;
-            display["hr"] ??= 75;
-            if (!display.ContainsKey("periodic")) display["duration_s"] ??= 0.02;
+            var mode=graph.Settings.ContainsKey("periodic") ? "周期计算" : "瞬态计算";
+            Fields.Children.Add(new TextBlock { Text=mode, Margin=new Thickness(4,4,4,8) });
+            var edit=new Button { Content="编辑计算参数" };
+            edit.Click+=Settings;
+            Fields.Children.Add(edit);
+            return;
         }
+        var values=item.Parameters;
+        var display=values.DeepClone().AsObject();
         foreach (var (key,value) in display)
         {
             string unit = Unit(key,item?.Kind.EndsWith("1D")==true);
@@ -192,10 +204,10 @@ public partial class MainWindow : Window
                 Fields.Children.Add(new TextBlock { Text=value?.ToJsonString(),TextWrapping=TextWrapping.Wrap });
                 continue;
             }
-            if (key is "activation" or "integrator")
+            if (key=="activation")
             {
-                ComboBox options = new() { ItemsSource=key=="activation" ?
-                    new[]{"liang_ventricle","liang_atrium"} : new[]{"backward_euler","rk4"}, SelectedItem=value.ToString() };
+                ComboBox options = new() { ItemsSource=
+                    new[]{"liang_ventricle","liang_atrium"}, SelectedItem=value.ToString() };
                 options.SelectionChanged+=(_,_)=>values[key]=(string)options.SelectedItem;
                 Fields.Children.Add(options);
                 continue;
@@ -320,7 +332,25 @@ public partial class MainWindow : Window
         var copy=Graph.Load(file);
         if (copy.Nodes.Count!=5 || copy.Edges.Count!=4 || Editor.Items.Count!=5 || Fields.Children.Count<2)
             throw new InvalidDataException("Graph view not initialized");
+        var settings=new SolverDialog(copy.Settings) { Owner=this };
+        settings.Show();
+        settings.SmokeEdit();
+        settings.Close();
+        if (copy.Settings.ContainsKey("periodic") || copy.Settings.ContainsKey("coupling"))
+            throw new InvalidDataException("Dialog changed the graph before applying");
+        copy.Settings=settings.Edited;
+        Project.Save(file,copy.Export(true));
+        copy=Graph.Load(file);
+        if (!JsonNode.DeepEquals(copy.Settings,settings.Edited))
+            throw new InvalidDataException("Settings did not survive save and reload");
         await Runner.Run(new("python.exe",compiler,""),copy.Export(true),dir,true,(_,_)=>{},default);
+        var compiled=JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"manifest.json")))!["settings"]!;
+        if (compiled["periodic"]!["phases"]!.GetValue<int>()!=16 ||
+            compiled["coupling"]!["linear_solver"]!.GetValue<string>()!="sparse_gmres" ||
+            compiled["coupling"]!["gmres_restart"]!.GetValue<int>()!=12 ||
+            compiled["coupling"]!["rel_flow_tol"]!.GetValue<double>()!=0 ||
+            compiled["coupling"]!["abs_flow_tol_m3_s"]!=null)
+            throw new InvalidDataException("Settings missing in compiled graph");
         var edge=copy.Edges[0];
         copy.Disconnect.Execute(edge);
         copy.Connect.Execute(((object)edge.A,(object)edge.B));
