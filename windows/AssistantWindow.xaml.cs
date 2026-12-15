@@ -45,7 +45,6 @@ public partial class AssistantWindow : Window
         new AssistantWindow(owner,title,selection).Show();
     }
 
-
     internal async Task Smoke()
     {
         if(Api || Prompt.Text.Length!=0 || string.IsNullOrWhiteSpace(await selection()))
@@ -146,7 +145,9 @@ public partial class AssistantWindow : Window
 
     void Suggest(object s,RoutedEventArgs e)
     {
-        Prompt.Text=((Button)s).Tag+"\n"+Prompt.Text;
+        var draft=((Button)s).Tag+"\n"+Prompt.Text;
+        if(draft.Length>Prompt.MaxLength) { Status.Text="草稿过长，请缩短后再添加提示。"; return; }
+        Prompt.Text=draft;
         Prompt.CaretIndex=Prompt.Text.Length;
         Prompt.Focus();
     }

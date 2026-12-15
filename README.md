@@ -2,6 +2,21 @@
 
 Windows 原生 0D–1D 心血管建模工作台，研究预览版。当前示例为短瞬态合成网络，仅用于检查软件接口与守恒。未进行生理校准或临床验证。
 
+## AI 助手
+
+组件工作台和桌面工程窗口顶部都有「AI 助手」。可以先打开助手，再在画布上选择组件或页面文字，点击「插入节点参数」或「插入页面选文」。检查输入框内容后按 Ctrl+Enter 发送。快捷按钮只生成问题草稿。可用它解释参数、分析收敛问题或设计敏感性实验。请复核单位、假设和结论，助手不会把回答自动应用到工程。
+
+| 接入方式 | 首次使用 | 凭据和用量 |
+| --- | --- | --- |
+| ChatGPT 账号 | 安装 [官方 Codex CLI](https://developers.openai.com/codex/cli/)，确认显示的是可信的 `codex.exe`。若未找到，手动选择原生可执行文件。点击「登录 ChatGPT」，在系统浏览器完成授权。可查询账号或退出登录。 | 使用该账号的 Codex 权限和额度，模型由 Codex 选择。需要可用的 Windows 凭据管理器。 |
+| OpenAI API | 选择 OpenAI API，填入[自己的密钥](https://platform.openai.com/api-keys)，或在启动前设置 `OPENAI_API_KEY` 并在窗口内勾选。填写项目有权调用的 Responses API 模型 ID。 | 独立计费。无需安装 CLI。手动输入的密钥仅在本窗口使用，切换模式或关闭窗口即清除。 |
+
+两种接入方式独立，失败时不会自动切换。模型请求会将输入和最多最近 4 轮问答（历史合计不超过 16000 个字符）发送给 OpenAI。用「新对话」清除历史和草稿，切换接入方式会清除对话历史。不要输入患者资料、密钥或其他敏感数据。取消或超时不保证撤销已发生的用量。
+
+- 账号模式通过 [Codex App Server](https://developers.openai.com/codex/app-server/) 标准输入输出通信，使用独立的 `%LOCALAPPDATA%\EONStudio\Codex` 目录和系统密钥库。无需复制浏览器 Cookie。每次提问创建临时只读会话，禁用命令工具和网页搜索。登录失败时，检查本机回调、凭据管理器、CLI 版本及工作区权限。
+- API 模式只向 `https://api.openai.com/v1/responses` 发送请求，并设置 `store=false`。Studio 不将对话、密钥或授权链接写入工程、求解日志或运行归档。服务端数据处理仍受相应账号和组织政策约束。
+- 离线接口测试可运行 `dotnet run --project tests/RunnerTests.csproj -c Release -- --assistant`，不需要账号或密钥。
+
 ## 在 Windows 上开始
 
 1. 将 Windows x64 便携测试包完整解压到本地目录，双击 `EONStudio.exe`。内含 .NET 10、工程校验库、嵌入式 Python、图编译器、耦合求解器和配套 DLL。保留同目录下的 `engine` 文件夹。公开的 [Studio 构建记录](https://github.com/saitoasukakawaii/EONStudio/actions/workflows/studio.yml) 中 `EONStudio-win-x64` 为仅含客户端的构建，需要自行配置外部工具。

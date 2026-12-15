@@ -3,6 +3,7 @@ using System.Text.Json;
 using EONStudio;
 
 if (args[0]=="--draft-child") return await SessionTests.Child(args[1]);
+if (args[0]=="--assistant") { await AssistantTests.Run(); return 0; }
 
 // The child process only tests failure handling. Numerical checks use upstream eon-multiscale.
 if (args[0]=="--coupling-options-version") { Console.WriteLine("UNKNOWN"); return 0; }
@@ -28,6 +29,7 @@ if (args[0]=="manifest.json")
 
 var root=Path.GetFullPath(args[1]);
 Directory.CreateDirectory(root);
+await AssistantTests.Run();
 await SessionTests.Run(root);
 ResultTests.Export(root);
 RuntimeTests.Run(root);

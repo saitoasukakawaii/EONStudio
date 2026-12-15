@@ -51,6 +51,7 @@ internal static class Responses
     public static async Task<string> Ask(string key,string model,Exchange[] history,string question,
         CancellationToken token,HttpClient? client=null)
     {
+        token.ThrowIfCancellationRequested();
         key=key.Trim();
         model=model.Trim();
         if(key.Length==0 || key.Any(c=>c is < '!' or > '~'))
