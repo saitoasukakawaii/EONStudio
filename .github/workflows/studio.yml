@@ -36,6 +36,10 @@ jobs:
       - run: cmake -S . -B build -A x64
       - run: cmake --build build --config Release
       - run: python tests/contracts.py build/Release/eon_studio.dll upstream
+      - name: Check subprocess failures and cancellation
+        run: |
+          $env:PATH = "$pwd\build\Release;$env:PATH"
+          dotnet run --project tests/RunnerTests.csproj -c Release -- upstream/tools/multiscale_graph.py "job tests"
       - run: dotnet publish windows/EONStudio.csproj -c Release -r win-x64 --self-contained true -o out
       - name: Open the published WPF editor and compile a saved project
         run: |
@@ -49,3 +53,44 @@ jobs:
           name: EONStudio-win-x64
           path: out/
           if-no-files-found: error
+  coupled:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardioCoupling
+          ref: 29efeba76f05bce90e58bea61fba1a4431abd146
+          path: upstream
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio0D
+          ref: 01d285332ca03dda19558f3aeb7b230e3ce13f57
+          path: zero
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio1D
+          ref: df4f7c765270efc3cefe40e0a614ce08832d5869
+          path: one
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: sudo apt-get update && sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev libyaml-cpp-dev libjsoncpp-dev pkg-config
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          cmake -S upstream -B solver -DCMAKE_BUILD_TYPE=Release \
+            -DEON_CARDIO1D_SOURCE_DIR="$PWD/one" -DEON_CARDIO0D_SOURCE_DIR="$PWD/zero" \
+            -DHREATS_NATIVE=OFF -DHREATS_STRICT_FP=ON -DUSE_OpenMP=OFF -DEONCARDIO1D_ALLOW_FETCH_DEPS=OFF
+          cmake --build solver --target eon-multiscale --parallel 3
+      - name: Run the actual Studio process adapter and audit raw SI volume exchanges
+        run: |
+          export LD_LIBRARY_PATH="$PWD/build"
+          dotnet run --project tests/RunnerTests.csproj -c Release -- upstream/tools/multiscale_graph.py "native jobs" solver/eon-multiscale
+          python3 upstream/tests/audit_multiscale_gui.py "native jobs/native/output"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-native-evidence
+          path: native jobs/native/
