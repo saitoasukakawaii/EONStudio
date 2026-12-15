@@ -171,6 +171,21 @@ public partial class MainWindow
             Expect(!history.Dirty && !history.CanUndo && original.SequenceEqual(graph.Export(true)),"grouped undo");
             NavigateHistory(true);
             Expect(edited.SequenceEqual(graph.Export(true)),"redo");
+            var offset=new Vector(16,8);
+            graph.Nodes[0].Location+=offset;
+            graph.Nodes[1].Location+=offset;
+            Editor.RaiseEvent(new Nodify.Events.ItemsMovedEventArgs([graph.Nodes[0],graph.Nodes[1]],offset)
+                { RoutedEvent=Nodify.NodifyEditor.ItemsMovedEvent });
+            Expect(history.Current.SequenceEqual(graph.Export(true)),"record group move");
+            NavigateHistory(false);
+            Expect(edited.SequenceEqual(graph.Export(true)),"undo group move");
+            Channels.ItemsSource=new[] { new Trace("Prior run",[0,1],[1,2]) };
+            var updated=graph.Settings.DeepClone().AsObject();
+            updated["hr"]=80;
+            ApplySettings(updated);
+            Expect(Channels.ItemsSource==null && !history.CanRedo,"invalidate previous result");
+            NavigateHistory(false);
+            Expect(edited.SequenceEqual(graph.Export(true)),"undo solver settings");
             var edge=graph.Edges[0];
             graph.Disconnect.Execute(edge);
             Expect(graph.Edges.Count==3,"disconnect");

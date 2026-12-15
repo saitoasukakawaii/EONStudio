@@ -185,7 +185,12 @@ public partial class MainWindow : Window
         if (invalidField) { Message("请先修正红色输入框",true); return; }
         var dialog = new SolverDialog(graph.Settings) { Owner=this };
         if (dialog.ShowDialog()!=true || JsonNode.DeepEquals(graph.Settings,dialog.Edited)) return;
-        graph.Settings=dialog.Edited;
+        ApplySettings(dialog.Edited);
+    }
+
+    void ApplySettings(JsonObject settings)
+    {
+        graph.Settings=settings;
         if (Tree.SelectedItem==null) Inspect(null);
         RecordEdit();
         Message("计算参数已更新，请重新检查工程并运行");
@@ -221,7 +226,7 @@ public partial class MainWindow : Window
         var display=values.DeepClone().AsObject();
         foreach (var (key,value) in display)
         {
-            string unit = Unit(key,item?.Kind.EndsWith("1D")==true);
+            string unit = Unit(key,item.Kind.EndsWith("1D"));
             Fields.Children.Add(new TextBlock { Text = key + (unit.Length>0 ? "   ["+unit+"]" : ""),
                 Margin=new Thickness(2,6,2,3) });
             if (value is not JsonValue scalar)
