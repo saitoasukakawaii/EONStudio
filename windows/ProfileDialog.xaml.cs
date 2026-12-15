@@ -15,6 +15,10 @@ public partial class ProfileDialog : Window
         profiles=source;
         layout=Topology.Layout(profiles.Vessels);
         InitializeComponent();
+        timer.Tick+=Advance;
+        Closed+=(_,_)=>Pause();
+        Deactivated+=(_,_)=>Pause();
+        ChangeRate(this,new RoutedEventArgs());
         InitRamp();
         SourceLabel.Text=caption;
         SourceLabel.ToolTip=caption;
@@ -34,6 +38,7 @@ public partial class ProfileDialog : Window
         Cell.Maximum=v.Count-1;
         Cell.Value=(v.Count-1)/2;
         units=profiles.Units(v).ToArray();
+        Waves.IsEnabled=units.Contains("Pa");
         Quantity.ItemsSource=units.Select(u=>u switch {"Pa"=>"压力","m³/s"=>"流量",_=>"横截面积"}).ToArray();
         Quantity.SelectedIndex=Math.Max(0,Array.IndexOf(units,previous));
     }
@@ -65,6 +70,7 @@ public partial class ProfileDialog : Window
     void ExportSlice(object sender,RoutedEventArgs e)
     {
         if (slice==null) return;
+        Pause();
         var picker=new Microsoft.Win32.SaveFileDialog { DefaultExt=".csv",Filter="CSV 文件|*.csv",FileName="profile.csv" };
         if (picker.ShowDialog(this)!=true) return;
         try
@@ -75,7 +81,7 @@ public partial class ProfileDialog : Window
         catch (Exception ex) { MessageBox.Show(this,ex.Message,"无法导出"); }
     }
 
-    internal void Smoke(string folder)
+    internal async Task Smoke(string folder)
     {
         if (slice?.Unit!="mmHg" || Plot.Plot.GetPlottables().Count()!=2 || Quantity.Items.Count!=3)
             throw new InvalidDataException("Initial vessel profile failed");
@@ -89,5 +95,23 @@ public partial class ProfileDialog : Window
         Practical.IsChecked=false;
         if (slice?.Unit!="m²" || slice.Y.Length!=20 || slice.X[0]!=.0025)
             throw new InvalidDataException("Vessel navigation failed");
+        View.SelectedIndex=2;
+        Rate.SelectedIndex=3;
+        TogglePlay(this,new RoutedEventArgs());
+        for (int i=0;i<50 && Frame.Value==0;i++) await Task.Delay(20);
+        if (Frame.Value==0) throw new InvalidDataException("Frame timer did not advance");
+        Frame.Value=Frame.Maximum;
+        Advance(this,EventArgs.Empty);
+        if (timer.IsEnabled) throw new InvalidDataException("Playback ran past final frame");
+        Loop.IsChecked=true;
+        TogglePlay(this,new RoutedEventArgs());
+        Frame.Value=Frame.Maximum;
+        Advance(this,EventArgs.Empty);
+        Pause();
+        if (Frame.Value!=0 || timer.IsEnabled) throw new InvalidDataException("Loop/reset failed");
+        var wave=new WaveDialog(profiles,profiles.Vessels.Single(),7,SourceLabel.Text) { Owner=this };
+        wave.Show();
+        wave.Smoke(folder);
+        wave.Close();
     }
 }

@@ -29,7 +29,7 @@ public partial class MainWindow
             var profiles=RunArchive.LoadProfiles(folder,default);
             var dialog=new ProfileDialog(profiles,replay.Status,true) { Owner=this };
             dialog.Show();
-            dialog.Smoke(folder);
+            await dialog.Smoke(folder);
             dialog.Close();
             var pressures=replay.Traces.Where(t=>t.Unit=="Pa").Take(2).ToArray();
             if (pressures.Length!=2) throw new InvalidDataException("Missing interface pressures");

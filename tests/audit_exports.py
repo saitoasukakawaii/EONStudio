@@ -90,3 +90,50 @@ for periodic in (False, True):
             for name, expected_value in expected_stats.items():
                 assert math.isclose(float(stats[name]), expected_value, rel_tol=1e-12, abs_tol=1e-12), name
     print(f'{run.name}: verified cell 7 at every time and all pressure cursor statistics')
+
+    # Independent reconstruction from native fields. No Studio wave kernels.
+    waves = read(run / 'waves.csv')
+    if periodic:
+        native = read(out / 'periodic_last.csv')
+        p, q, a = [[float(r[f'd2_aorta_{k}_7']) for r in native] for k in ('p', 'q', 'a')]
+        assert all(row['c_source'] == 'manual' and not row['pwv_m_s'] for row in waves)
+        c = 6.0
+    else:
+        native = fields[7::20]
+        p, q, a = [[float(r[k]) for r in native] for k in ('pressure_pa', 'flow_m3_s', 'area_m2')]
+        from statistics import linear_regression, mean
+        slope = linear_regression(a, p).slope
+        c = math.sqrt(mean(a)*slope/1060)
+        assert all(row['c_source'] == 'PA_fit' for row in waves)
+
+        def foot(cell):
+            records = fields[cell::20]
+            x = [float(r['time_s']) for r in records]
+            y = [float(r['pressure_pa']) for r in records]
+            gradients = [(v-u)/(s-r) for u, v, r, s in zip(y, y[1:], x, x[1:])]
+            j = gradients.index(max(gradients))
+            return x[j]+(min(y[:j+1])-y[j])/gradients[j]
+        travel = (float(fields[7]['x_m'])-float(fields[3]['x_m']))/(foot(7)-foot(3))
+        assert math.isclose(float(waves[0]['pwv_m_s']), travel, rel_tol=1e-12)
+    assert len(waves) == len(native)
+    u = [flow/area for flow, area in zip(q, a)]
+    z = c*1060
+    for i, (r, raw) in enumerate(zip(waves, native)):
+        assert None not in r and all(val is not None for val in r.values())
+        assert float(r[axis]) == float(raw[axis]) and float(r['rho_kg_m3']) == 1060
+        assert math.isclose(float(r['c_m_s']), c, rel_tol=1e-12)
+        assert [float(r[name]) for name in ('pressure_pa','flow_m3_s','area_m2')] == [p[i],q[i],a[i]]
+        pf, pb, uf, ub = (float(r[k]) for k in ('dp_f_pa','dp_b_pa','du_f_m_s','du_b_m_s'))
+        assert abs(pf+pb-(p[i]-p[0])) < 1e-10 and abs(uf+ub-(u[i]-u[0])) < 1e-12
+        assert abs(pf-z*uf)<1e-9 and abs(pb+z*ub)<1e-9
+        if i == 0:
+            assert not any(r[k] for k in ('dt_s','dI_W_m2','dI_f_W_m2','dI_b_W_m2'))
+            continue
+        net, fwd, back = (float(r[k]) for k in ('dI_W_m2','dI_f_W_m2','dI_b_W_m2'))
+        assert math.isclose(float(r['dt_s']), float(raw[axis])-float(native[i-1][axis]), rel_tol=1e-13)
+        assert fwd >= 0 and back <= 0
+        dp, du = p[i]-p[i-1], u[i]-u[i-1]
+        assert math.isclose(net, dp*du, rel_tol=1e-12, abs_tol=1e-25)
+        assert math.isclose(fwd+back, net, rel_tol=1e-10, abs_tol=max(1e-26,1e-13*(fwd-back)))
+        assert math.isclose(fwd-back, .5*(dp*dp/z+z*du*du), rel_tol=1e-11, abs_tol=1e-26)
+    print(f'{run.name}: {len(waves)-1} intervals, separation and intensity balances verified')

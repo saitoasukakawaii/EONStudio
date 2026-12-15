@@ -2,7 +2,7 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
- Title="沿程分布" Background="#F4F7FB" Width="1020" Height="675" MinHeight="530" MinWidth="790"
+ Title="沿程分布" Background="#F4F7FB" Width="1020" Height="675" MinHeight="530" MinWidth="850"
  WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI">
  <Border Padding="20" Background="#F4F7FB">
  <DockPanel>
@@ -17,6 +17,16 @@
    <TextBlock Text="血管" VerticalAlignment="Center" Margin="0,0,10,0"/>
    <ComboBox x:Name="Vessels" Margin="0,0,12,0" DisplayMemberPath="Label" SelectionChanged="SelectVessel"
     IsTextSearchEnabled="True" VerticalAlignment="Center"/>
+  </DockPanel>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+   <Button DockPanel.Dock="Right" Content="波分析" x:Name="Waves" Click="OpenWaves" Foreground="White" Background="#00796F"
+    ToolTip="分析当前单元，选择两点估计脉搏波速度"/>
+   <Button x:Name="Play" Content="▶  播放" Width="94" Click="TogglePlay"/>
+   <ComboBox x:Name="Rate" Width="110" SelectedIndex="1" VerticalAlignment="Center" SelectionChanged="ChangeRate" Margin="8,0">
+    <ComboBoxItem Content="2 帧 / 秒"/><ComboBoxItem Content="5 帧 / 秒"/><ComboBoxItem Content="10 帧 / 秒"/><ComboBoxItem Content="20 帧 / 秒"/>
+   </ComboBox>
+   <CheckBox x:Name="Loop" Content="循环" VerticalAlignment="Center" Margin="4,0,12,0"/>
+   <TextBlock Foreground="#526B81" VerticalAlignment="Center" Text="逐帧回放 · 以采样时刻读数为准" TextTrimming="CharacterEllipsis"/>
   </DockPanel>
   <TextBlock DockPanel.Dock="Bottom" x:Name="Summary" Foreground="#455F7A" Margin="0,5,0,0"/>
   <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
