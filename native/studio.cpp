@@ -2,7 +2,6 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <regex>
 #include <set>
 #include <stdexcept>
@@ -43,10 +42,22 @@ void check(const Json& doc, const Json& catalog, bool strict) {
     const auto& edges = doc.at("edges");
     require(nodes.is_array() && nodes.size()<=256 && (!strict || !nodes.empty()), "Invalid node count");
     require(edges.is_array() && edges.size()<=1024, "Invalid edge count");
-    if (doc.contains("settings"))
+    if (doc.contains("settings")) {
         fields(doc.at("settings"), {"hr","duration_s","macro_dt_s","max_0d_dt_s","rho","mu","cfl",
             "initial_pressure_pa","integrator","field_stride","periodic","coupling"});
 
+        for (const auto& kv : doc.at("settings").items()) {
+            const auto& key = kv.key();
+            const auto& v = kv.value();
+            bool valid = false;
+            if (key=="periodic" || key=="coupling") valid = v.is_object();
+            else if (key=="integrator") valid = v=="rk4" || v=="backward_euler";
+            else if (key=="field_stride") valid = v.is_number_integer() && v>=1 && v<=100000;
+            else if (key=="cfl") valid = v.is_number() && v>0 && v<=1;
+            else valid = v.is_number() && (v>0 || key=="initial_pressure_pa");
+            require(valid, "Invalid setting: "+key);
+        }
+    }
     static const std::regex idPattern("[A-Za-z][A-Za-z0-9_]{0,63}");
     std::set<std::string> ids;
     std::set<Port> ports, used;

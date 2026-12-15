@@ -321,6 +321,18 @@ public partial class MainWindow : Window
         if (copy.Nodes.Count!=5 || copy.Edges.Count!=4 || Editor.Items.Count!=5 || Fields.Children.Count<2)
             throw new InvalidDataException("Graph view not initialized");
         await Runner.Run(new("python.exe",compiler,""),copy.Export(true),dir,true,(_,_)=>{},default);
+        var edge=copy.Edges[0];
+        copy.Disconnect.Execute(edge);
+        copy.Connect.Execute(((object)edge.A,(object)edge.B));
+        copy.Connect.Execute(((object)edge.B,(object)edge.A));
+        if (copy.Edges.Count!=4) throw new InvalidDataException("Connection editing failed");
+        copy.Export(true);
+        Channels.ItemsSource=new[] { new Trace("Smoke [Pa]",[0,0.1,0.2],[1,3,2]) };
+        Channels.SelectedIndex=0;
+        PlotTab.IsActive=true;
+        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+        if (!Chart.IsVisible || Chart.ActualWidth<=0 || Chart.Plot.GetPlottables().Count()!=1)
+            throw new InvalidDataException("Chart not initialized");
         Directory.Delete(dir,true);
     }
 }

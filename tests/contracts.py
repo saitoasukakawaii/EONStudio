@@ -41,6 +41,9 @@ check(b'['*100+b']'*100, False)
 check(b'x'*1048577, False)
 for edit in [
     lambda g: g.update(version=1),
+    lambda g: g['settings'].update(periodic=False),
+    lambda g: g['settings'].update(macro_dt_s=0),
+    lambda g: g['settings'].update(cfl=1.01),
     lambda g: g['nodes'][0].update(id='outlet'),
     lambda g: g['edges'][0]['a'].update(port='invalid'),
     lambda g: g['nodes'][2]['params'].update(M=2.5),

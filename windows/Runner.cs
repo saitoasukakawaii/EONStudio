@@ -150,7 +150,24 @@ internal static class Runner
             if (!File.Exists(tools.Solver)) throw new FileNotFoundException("请在工具设置中指定 eon-multiscale.exe");
             report(false,"启动 eon-multiscale");
             await Execute(tools.Solver,"manifest.json","output");
-            return Result.Read(Path.Combine(dir,"output"),periodic,token);
+            var result=Result.Read(Path.Combine(dir,"output"),periodic,token);
+            if (periodic)
+            {
+                var phases=manifest["settings"]!["periodic"]!["phases"]!.GetValue<int>();
+                if (result.Traces.Any(t=>t.X.Length!=phases))
+                    throw new InvalidDataException("周期相位采样不完整");
+            }
+            else
+            {
+                var steps=JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"output","complete.json")))!
+                    ["accepted_steps"]!.GetValue<long>();
+                var end=manifest["settings"]!["duration_s"]!.GetValue<double>();
+                var names=manifest["junctions"]!.AsArray().Select(j=>j!["name"]!.ToString()).ToHashSet();
+                if (result.Traces.Count!=2*names.Count || result.Traces.Any(t=>
+                    !names.Contains(t.Name.Split(' ')[0]) || t.X.Length!=steps || t.X[^1]!=end || t.X[0]<=0))
+                    throw new InvalidDataException("接口名称、步数或终止时间与回执不匹配");
+            }
+            return result;
         }
         catch (Exception ex)
         {
