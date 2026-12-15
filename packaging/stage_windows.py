@@ -31,6 +31,7 @@ def build(app, native, archive, cache):
     engine = app / "engine"
     engine.mkdir()
     shutil.copytree(native, engine / "native")
+    shutil.copytree("module-data", engine / "cases")
     with zipfile.ZipFile(cache) as python:
         python.extractall(engine / "python")
     for relative in ("native/eon-multiscale.exe", "native/multiscale_graph.py",
