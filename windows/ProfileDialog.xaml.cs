@@ -30,6 +30,7 @@ public partial class ProfileDialog : Window
         if (Vessels.SelectedItem is not Vessel v) return;
         string? previous=Quantity.SelectedIndex<0 ? null : units[Quantity.SelectedIndex];
         slice=null;
+        Quantity.SelectedIndex=-1;
         Cell.Maximum=v.Count-1;
         Cell.Value=(v.Count-1)/2;
         units=profiles.Units(v).ToArray();

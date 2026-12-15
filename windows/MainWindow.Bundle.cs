@@ -35,5 +35,13 @@ public partial class MainWindow
             if (pressures.Length!=2) throw new InvalidDataException("Missing interface pressures");
             Waveforms.Export(Path.Combine(folder,"comparison.csv"),periodic,pressures,default);
         }
+        var fork=Graph.Load(Project.Asset("fork.eon")).Export(true);
+        var branchFolder=Path.Combine(root,"fork");
+        await Task.Run(()=>Runner.Run(tools,fork,branchFolder,false,(_,_)=>{},default));
+        var branchProfiles=RunArchive.LoadProfiles(branchFolder,default);
+        var inspector=new ProfileDialog(branchProfiles,"分叉示例 · 瞬态计算完成",true) { Owner=this };
+        inspector.Show();
+        inspector.SmokeFork(branchFolder);
+        inspector.Close();
     }
 }

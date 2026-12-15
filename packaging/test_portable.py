@@ -1,4 +1,6 @@
 """Exercise the exact ZIP in a new location without external development tools."""
+import csv
+import math
 import json
 import os
 from pathlib import Path
@@ -27,7 +29,7 @@ def test(archive, evidence):
         if error.exists():
             print(error.read_text(encoding="utf-8"), file=sys.stderr)
         proc.check_returncode()
-        for job in ("native", "native-periodic"):
+        for job in ("native", "native-periodic", "fork"):
             log = (evidence / job / "run.log").read_text(encoding="utf-8-sig")
             for marker in ("随包工具文件校验通过", str(root / "engine/native/multiscale_graph.py"),
                            str(root / "engine/native/eon-multiscale.exe"), "eon_diag "):
@@ -35,6 +37,20 @@ def test(archive, evidence):
                     raise ValueError(f"{job} run log lacks {ascii(marker)}")
             if (evidence / job / "error.log").read_text(encoding="utf-8-sig").strip():
                 raise ValueError(f"Unexpected solver error stream in {job}")
+        fork = evidence / "fork"
+        with (fork / "output/fields.csv").open(encoding="utf-8-sig") as f:
+            fields = list(csv.DictReader(f))
+        for vessel in ("root", "left", "right"):
+            rows = [r for r in fields if r["vessel"] == vessel and r["time_s"] == fields[-1]["time_s"]]
+            with (fork / (vessel + ".csv")).open(encoding="utf-8-sig") as f:
+                exported = list(csv.DictReader(f))
+            assert len(exported) == len(rows) == 10
+            for sample, raw in zip(exported, rows):
+                x, y = sample.keys()
+                assert x == "x_mm" and f" {vessel} " in y and y.endswith("[mmHg]")
+                assert float(sample[x]) == 1000 * float(raw["x_m"])
+                assert math.isclose(float(sample[y])*133.322387415, float(raw["pressure_pa"]), rel_tol=1e-13)
+        print("All 30 bifurcation cell coordinates and pressures match the native fields")
         index = root / "engine/files.json"
         for name, digest in json.loads(index.read_text()).items():
             if sha(root / "engine" / name) != digest:

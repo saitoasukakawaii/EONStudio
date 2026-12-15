@@ -205,6 +205,22 @@ public partial class ProfileDialog
         png.Save(stream);
     }
 
+    internal void SmokeFork(string folder)
+    {
+        View.SelectedIndex=2;
+        foreach (string name in new[]{"left","right","root"})
+        {
+            var vessel=profiles.Vessels.Single(v=>v.Name==name);
+            Vessels.SelectedItem=vessel;
+            UpdateLayout();
+            if (slice==null || slice.Unit!="mmHg" || !slice.Name.Contains(" · "+name+" ") ||
+                Network.Children.OfType<Border>().Count()!=3 || Network.Children.OfType<Line>().Count()!=2)
+                throw new InvalidDataException("Bifurcation view or vessel selection failed");
+            Waveforms.ExportTable(System.IO.Path.Combine(folder,name+".csv"),"x_mm",[slice],default);
+        }
+        Capture((FrameworkElement)Content,System.IO.Path.Combine(folder,"fork.png"));
+    }
+
     void InspectSmoke(string folder,string key)
     {
         View.SelectedIndex=1;

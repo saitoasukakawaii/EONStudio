@@ -120,6 +120,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { Message(ex.Message,true); }
     }
+    void ForkExample(object sender,RoutedEventArgs e) => ReadFile(Project.Asset("fork.eon"),true);
     void Example(object sender,RoutedEventArgs e) => ReadFile(Project.Asset("pulse.eon"),true);
     void Open(object sender,RoutedEventArgs e)
     {
