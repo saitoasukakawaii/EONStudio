@@ -41,6 +41,13 @@ internal static class Runner
         using var output = new StreamWriter(Path.Combine(dir,"run.log")) { AutoFlush=true };
         using var errors = new StreamWriter(Path.Combine(dir,"error.log")) { AutoFlush=true };
 
+        // Only between child processes, while neither drain owns the writer.
+        async Task Announce(string message)
+        {
+            await output.WriteLineAsync(message);
+            report(false,message);
+        }
+
         async Task<string?> Execute(string exe, params string[] args)
         {
             token.ThrowIfCancellationRequested();
@@ -93,9 +100,9 @@ internal static class Runner
             if (tools.Python==bundled.Python || tools.Compiler==bundled.Compiler || (!compileOnly && tools.Solver==bundled.Solver))
             {
                 RuntimeFiles.Verify(RuntimeFiles.Root,token);
-                report(false,"随包工具文件校验通过");
+                await Announce("随包工具文件校验通过");
             }
-            report(false,"图编译器   "+tools.Compiler);
+            await Announce("图编译器   "+tools.Compiler);
             if (!File.Exists(tools.Compiler)) throw new FileNotFoundException("请在工具设置中指定 multiscale_graph.py");
             await Execute(tools.Python,"-I",tools.Compiler,"input.eon","--out","manifest.json");
             var manifest = RunArchive.Manifest(dir,requested);
@@ -105,7 +112,7 @@ internal static class Runner
             if (settings["coupling"] is JsonObject { Count: > 0 } &&
                 await Execute(tools.Solver,"--coupling-options-version")!="EON_MULTISCALE_CONTROLS_1")
                 throw new InvalidDataException("求解器不支持当前耦合参数，请更新 eon-multiscale");
-            report(false,"启动求解器   "+tools.Solver);
+            await Announce("启动求解器   "+tools.Solver);
             await Execute(tools.Solver,"manifest.json","output");
             var result=RunArchive.ReadOutput(dir,manifest,token);
             RunArchive.Complete(dir,result,token);

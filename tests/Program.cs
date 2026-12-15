@@ -66,6 +66,8 @@ foreach (string name in new[]{"fail","missing","partial"})
     catch (InvalidDataException) when (name=="partial") {}
     string stdout=File.ReadAllText(Path.Combine(root,name,"run.log"));
     string stderr=File.ReadAllText(Path.Combine(root,name,"error.log"));
+    if (!stdout.Contains("图编译器   "+tools.Compiler) || !stdout.Contains("启动求解器   "+tools.Solver))
+        throw new Exception("Missing runner messages in the on-disk run log");
     if (!stdout.Contains("stdout marker") || stdout.Contains("stderr marker") ||
         !stderr.Contains("stderr marker") || stderr.Contains("stdout marker"))
         throw new Exception("Stream separation failed");

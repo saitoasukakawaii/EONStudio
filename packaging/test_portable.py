@@ -29,8 +29,10 @@ def test(archive, evidence):
         proc.check_returncode()
         for job in ("native", "native-periodic"):
             log = (evidence / job / "run.log").read_text(encoding="utf-8-sig")
-            if "随包工具文件校验通过" not in log or "eon_diag " not in log:
-                raise ValueError("Missing runtime verification or native diagnostics")
+            for marker in ("随包工具文件校验通过", str(root / "engine/native/multiscale_graph.py"),
+                           str(root / "engine/native/eon-multiscale.exe"), "eon_diag "):
+                if marker not in log:
+                    raise ValueError(f"{job} run log lacks {ascii(marker)}")
             if (evidence / job / "error.log").read_text(encoding="utf-8-sig").strip():
                 raise ValueError(f"Unexpected solver error stream in {job}")
         index = root / "engine/files.json"
