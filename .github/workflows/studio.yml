@@ -164,7 +164,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONWaveAnalysis
-          ref: da7a75596a96e6c2864386433e104e8ef9b6fd2b
+          ref: 3ec5a568b86026cda1b85a6f5d6386ead21c78ca
           path: wave
       # Match the dependency revisions already declared by the pinned 0D/1D sources.
       - uses: actions/checkout@v5

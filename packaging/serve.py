@@ -18,6 +18,9 @@ os.environ['EON_MULTISCALE_PYTHON'] = sys.executable
 spec = importlib.util.spec_from_file_location('workbench', root/'gui/server.py')
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
+adapter = importlib.util.spec_from_file_location('research', root/'research.py')
+server.research = importlib.util.module_from_spec(adapter)
+adapter.loader.exec_module(server.research)
 for file in sorted((root/'examples/verified/vascular').glob('*.yaml')):
     server.EXAMPLES[file.stem] = file
 

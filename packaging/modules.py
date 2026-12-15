@@ -23,7 +23,7 @@ for name, directory in sources.items():
 executables = {
     'plot-build': ['eon-plot'],
     'build-mixed-win': ['eon-transient', 'eon-cardio0d', 'HREATS-TFBLAB', 'eon-micro'],
-    'wave-build': ['eon-wave', 'eon-heart', 'eon-periodic', 'eon-track', 'eon-pwdb'],
+    'wave-build': ['eon-wave', 'eon-heart', 'eon-periodic', 'eon-track', 'eon-pwdb', 'eon-lesion'],
     'opt-build': ['eonopt_cli', 'eonopt_windkessel', 'eon-rc-fit'],
 }
 for folder, names in executables.items():
@@ -46,7 +46,7 @@ for folder, names in {
         shutil.copyfile(Path(folder)/name, cases/name)
 with (cases/'q.csv').open('wb') as out:
     subprocess.run([sys.executable, '-B', 'wave/examples/alastruey2009/inflow.py'], stdout=out, check=True)
-for directory, name in [('wave','heart'), ('wave','periodic'), ('wave','tracking'),
+for directory, name in [('wave','lesion'), ('wave','heart'), ('wave','periodic'), ('wave','tracking'),
                         ('upstream-cardio0d','cuff'), ('upstream-cardio1d','cuff'),
                         ('upstream-cardio1d','junction-riemann'), ('upstream-cardio1d','microcirculation')]:
     shutil.copyfile(Path(directory)/'docs'/(name+'.md'), cases/(directory+'-'+name+'.md'))
@@ -54,6 +54,8 @@ for license_file in Path('build-mixed-win/cardio0d/licenses').glob('*.txt'):
     shutil.copyfile(license_file, cases/license_file.name)
 shutil.copyfile('plot-build/Matplot++.txt', native/'Matplot++.txt')
 shutil.copyfile('opt/tools/calibration.py', native/'calibration.py')
+from stage_editors import stage_profiles
+stage_profiles(Path('opt'), native)
 shutil.copyfile('packaging/modules.json', native/'modules.json')
 shutil.copyfile('packaging/lab.py', native/'lab.py')
 (native/'SHA256SUMS').write_text(''.join(sha(p)+'  '+p.name+'\n' for p in sorted(native.iterdir())

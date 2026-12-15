@@ -13,6 +13,43 @@ def replace(file, old, new):
     file.write_text(source.replace(old, new), encoding='utf-8')
 
 
+def stage_profiles(opt, native):
+    # Use the pinned EONOpt implementation without pulling in its CLI job runner.
+    import ast
+    shutil.copyfile(opt/'tools/profile_contours.py', native/'profile_contours.py')
+    src = (opt/'tools/profile_regions.py').read_text(encoding='utf-8')
+    joint, = [node for node in ast.parse(src).body if isinstance(node, ast.FunctionDef) and node.name == 'joint']
+    (native/'studio_joint.py').write_text(
+        'import itertools\ndef require(ok, message):\n    if not ok: raise ValueError(message)\n'
+        + ast.get_source_segment(src, joint) + '\n', encoding='utf-8')
+
+
+def research_hooks(engine, static):
+    shutil.copyfile(BASE/'packaging/research.py', engine/'research.py')
+    replace(engine/'gui/server.py','            if self.path == "/api/plot":','''            if self.path == "/api/studio/research":
+                if not self.server.slot.acquire(blocking=False):
+                    return self.reply({"error":"本机有任务运行中，请稍后重试"},409)
+                try:
+                    return self.reply(research.run(body))
+                finally:
+                    self.server.slot.release()
+            if self.path == "/api/plot":''')
+    replace(static/'workbench_onboarding.css', 'box-shadow:0 0 0 4px #d8eafaab',
+            'box-sizing:border-box;box-shadow:0 0 0 2px #e0f4ff,0 0 0 150vmax rgba(5,20,38,.64)')
+    replace(static/'workbench_onboarding.js','"已看完 6 步引导。','"已看完 "+labels.length+" 步引导。')
+    for page, links in [('index',[('zero','0D 袖带'),('fit','RC 反演')]),
+                        ('multiscale',[('one','1D 袖带'),('fit','RC 反演'),('wave','三点波分析')])]:
+        anchor = ''.join(f'<a target="_blank" rel="noopener" href="/research.html?mode={key}">{title}</a>' for key,title in links)
+        replace(static/(page+'.html'), '</header>', anchor+'</header>')
+    file = static/'multiscale.js'
+    replace(file,'const waveWorkbench=createWaveWorkbench', '''import {bindProbes} from "./lesion_probes.js";
+const waveWorkbench=createWaveWorkbench''')
+    replace(file,'waveWorkbench.invalidate();','waveWorkbench.invalidate();bindProbes(null);')
+    for arg in ['periodic:periodicData','fields:fieldRows,lumped:lumpedRows']:
+        call = 'probeWorkbench.configure({'+arg+',id:info.id});'
+        replace(file,call,call+'\n    bindProbes(probeWorkbench.dataset());')
+
+
 def stage(source, engine):
     gui = engine/'gui'
     static = gui/'static'
@@ -30,8 +67,11 @@ def stage(source, engine):
     shutil.copyfile(source/'validation/replay/sharma-sinus/fig2a.csv', examples/'reference/fig2a.csv')
     shutil.copyfile(source/'experimental/transient-api/cases/cvsim21.json', examples/'cvsim21-transient.json')
     shutil.copyfile(BASE/'packaging/serve.py', engine/'serve.py')
+    research_hooks(engine, static)
     # Keep the original document router, tutorials and auxiliary tools accessible.
     for file in (BASE/'workbench').glob('*.*'):
+        if (static/file.name).exists():
+            raise ValueError("Conflicting editor asset "+file.name)
         shutil.copyfile(file, static/file.name)
     for name in ('index','multiscale','transient'):
         file = static/(name+'.html')

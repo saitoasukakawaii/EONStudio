@@ -13,7 +13,7 @@ h1{font-size:25px;margin:0 0 15px}h2{font-size:21px;margin:0}
 #modes svg{width:66px;height:33px;fill:none;stroke:#008476;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;margin-bottom:4px}
 #modes a:nth-child(n+4) svg{stroke:#345faf}
 #modes strong{font-size:18px}#modes span,footer,#count,.case span{color:#536b81;font-size:14px}
-section{margin:28px 0 14px}input,button{font:inherit;color:inherit;background:white;border:1px solid #d1dce5;border-radius:6px;padding:6px 12px}input{width:260px}button{cursor:pointer}
+main>section{margin:28px 0 14px}input,button{font:inherit;color:inherit;background:white;border:1px solid #d1dce5;border-radius:6px;padding:6px 12px}input{width:260px}button{cursor:pointer}
 button[aria-pressed=true]{background:#116960;color:white;border-color:#116960}
 .row{margin-bottom:12px}.row nav{gap:8px;flex-wrap:wrap}
 #examples{background:white;border-radius:10px;border:1px solid #d6e1ea;overflow:hidden}
@@ -22,3 +22,6 @@ button[aria-pressed=true]{background:#116960;color:white;border-color:#116960}
 .case b,.case em{font-size:14px;color:#00736b;font-style:normal;font-weight:500}
 .case em{text-align:right}.case.reg b{color:#3964a3}
 @media(max-width:890px){#modes{grid-template-columns:1fr 1fr}.case{grid-template-columns:80px 1fr 90px}.case span,header span{display:none}}
+#labs{margin-top:16px;padding:12px 20px;justify-content:flex-start;gap:12px 26px;flex-wrap:wrap;background:#e2f2ef;border-radius:9px}
+#labs a{font-weight:600;color:#06675f}#labs a:hover{text-decoration:underline}#labs a:after{content:" ↗"}
+header nav{flex-wrap:wrap}
