@@ -111,6 +111,14 @@ jobs:
             -DEON_CARDIO1D_SOURCE_DIR="$PWD/one" -DEON_CARDIO0D_SOURCE_DIR="$PWD/zero" \
             -DHREATS_NATIVE=OFF -DHREATS_STRICT_FP=ON -DUSE_OpenMP=OFF -DEONCARDIO1D_ALLOW_FETCH_DEPS=OFF
           cmake --build solver --target eon-multiscale --parallel 3
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run the two geometries produced by the editor
+        run: |
+          python3 packaging/stage_editors.py zero lesion-test
+          node tests/editor.mjs lesion-test
+          python3 tests/check_lesions.py lesion-test upstream/tools/multiscale_graph.py solver/eon-multiscale
       - name: Run the actual Studio process adapter and audit raw SI volume exchanges
         run: |
           export LD_LIBRARY_PATH="$PWD/build"
@@ -286,6 +294,8 @@ jobs:
       - name: Verify relocated WPF app, transient and periodic runs and raw SI exports
         shell: pwsh
         run: |
+          python upstream-cardio0d/gui/artery/check_wave.py mixed-payload/eon-multiscale.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B packaging/test_portable.py EONStudio.zip evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B coupling/tests/audit_multiscale_gui.py evidence/native/output

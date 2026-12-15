@@ -47,8 +47,11 @@ public partial class AssistantWindow : Window
 
     internal async Task Smoke()
     {
-        if(Api || Prompt.Text.Length!=0 || string.IsNullOrWhiteSpace(await selection()))
-            throw new InvalidDataException("Assistant startup or node selection failed");
+        if(Api || Prompt.Text.Length!=0) throw new InvalidDataException("Unexpected assistant defaults");
+        await InsertSelection();
+        if(string.IsNullOrWhiteSpace(Prompt.Text) || log.Count!=0)
+            throw new InvalidDataException("Assistant selection did not create a local draft");
+        Reset(this,new RoutedEventArgs());
         Mode.SelectedIndex=1;
         Key.Password="test-only";
         Mode.SelectedIndex=0;
@@ -152,9 +155,10 @@ public partial class AssistantWindow : Window
         Prompt.Focus();
     }
 
-    async void Insert(object sender,RoutedEventArgs e)
-    {
-        await Perform("正在读取当前选择…",async token=>{
+    async void Insert(object sender,RoutedEventArgs e) => await InsertSelection();
+
+    Task InsertSelection() =>
+        Perform("正在读取当前选择…",async token=>{
             var text=await selection();
             token.ThrowIfCancellationRequested();
             if(string.IsNullOrWhiteSpace(text)) return "请先选中组件页面里的文字或桌面工程节点。";
@@ -162,7 +166,6 @@ public partial class AssistantWindow : Window
             Prompt.AppendText("\n"+text+"\n");
             return "已加入草稿，请核对后再发送。";
         });
-    }
 
     void Shortcut(object s,KeyEventArgs e)
     {

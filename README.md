@@ -1,6 +1,20 @@
 # EON Studio
 
-Windows 原生 0D–1D 心血管建模工作台，研究预览版。当前示例为短瞬态合成网络，仅用于检查软件接口与守恒。未进行生理校准或临床验证。
+## 组件式工作台 · Windows x64 便携版 0.7
+
+完整解压后运行 EONStudio.exe。首页按研究方式创建工作页。切换回首页可继续打开其他模型。组件工作台需要 Microsoft Edge WebView2 运行时，页面和计算服务仅在本机使用。关闭工作页前，请显式保存工程、波形和结果。各次启动使用独立的本机端口。
+
+- **0D**　从左侧拖入四腔心、心腔、瓣膜或外周阻抗。拖动端口连接，在属性栏核对公式、参数含义和单位。支持 .eon v1 和 YAML。
+- **1D**　在纯血管画布连接端口，点击“边界波形与 1D 试算”。选择每个外端口的压力或流量边界，可导入 CSV。默认波形是等压测试。试算窗口单独保存波形和端口结果。
+- **多尺度耦合**　0D 与 1D 共同组成 .eon v2 网络。支持封装树、端口映射、分组、拓扑编译、瞬态及周期运行和收支诊断。旧版 WPF 编辑器只支持其中的平铺子集。
+- **局部病变**　双击或右键动脉，修改长度、刚度或网格。狭窄或动脉瘤的中心和长度均按原段长度百分比输入，幅度按中心参考直径计算。应用时保留端点、长度和总单元数，生成四段线性半径血管并封装为 Network1D。原段至少 8 个单元，每段至少 2 个。变径段采用平衡重构。四段可展开或分别再编辑，撤销可整体恢复。此几何近似没有额外狭窄压损、壁损伤或瘤体增长方程。
+- **3D**　从 .eon v2 选取单段动脉或输入自定义尺寸，旋转、缩放并导出以 mm 计的开放表面 STL。仅为轴对称几何，不包含三维 CFD 或 FSI 求解。
+- **参数敏感性与反演**　分别进入相应的耦合基线编辑页。运行后选择待研究参数与通道。支持局部扰动、Morris、Sobol/Jansen 和有界反演。反演须提供带不确定度的独立观测。未收敛周期不能作为研究基线。
+- **科研绘图**　从波形和 P–V 环旁进入绘图窗口，Matplot++ 生成路径，原有图形编辑器负责标注、图例和文件编码，可导出 PDF、EPS、SVG、EMF、TIF、PNG、JPG、WebP、GIF。
+
+首页算例库收录 [10 个已有验证记录的 0D 模型](https://github.com/saitoasukakawaii/EONCardio0D/tree/f7b6626fcbb5312e84d9032d8e1c4be82cd4736e/examples/verified) 和 7 个数值回归模板。验收范围限定在原始输入及记录中的观测量，修改后的工程需另行核验。软件供研究使用，未经临床验证。
+
+[打包脚本](packaging/stage_editors.py) 从锁定的 EONCardio0D 源码复制画布、绘图和后端，检查集成位置并加入本仓库的工作页。开发时可运行 `python packaging/stage_editors.py <0D源码目录> <空输出目录>`，用 `node tests/editor.mjs <输出目录>` 检查几何和端口。完整构建及测试见 [工作流](.github/workflows/studio.yml)。
 
 ## AI 助手
 
@@ -16,6 +30,10 @@ Windows 原生 0D–1D 心血管建模工作台，研究预览版。当前示例
 - 账号模式通过 [Codex App Server](https://developers.openai.com/codex/app-server/) 标准输入输出通信，使用独立的 `%LOCALAPPDATA%\EONStudio\Codex` 目录和系统密钥库。无需复制浏览器 Cookie。每次提问创建临时只读会话，禁用命令工具和网页搜索。登录失败时，检查本机回调、凭据管理器、CLI 版本及工作区权限。
 - API 模式只向 `https://api.openai.com/v1/responses` 发送请求，并设置 `store=false`。Studio 不将对话、密钥或授权链接写入工程、求解日志或运行归档。服务端数据处理仍受相应账号和组织政策约束。
 - 离线接口测试可运行 `dotnet run --project tests/RunnerTests.csproj -c Release -- --assistant`，不需要账号或密钥。
+
+## 旧版桌面编辑器和独立工具
+
+以下说明适用于“桌面曲线与旧版工程”。仅含客户端的构建也可打开这一编辑器。
 
 ## 在 Windows 上开始
 
@@ -126,7 +144,7 @@ python -B tests/audit_exports.py evidence
 
 ## 五模块便携包（0.6）
 
-主画布仍通过 eon-multiscale 运行耦合工程。顶栏“模块中心”使用随包原生程序，独立运行九组任务，输出在本机 modules 子目录。见 [快速入门](packaging/START.txt) 和 [锁定版本](packaging/modules.json)。构建会核对五个 Git 工作树，按 PE 导入表补齐运行库，并将工具与输入加入文件校验清单。
+主画布仍通过 eon-multiscale 运行耦合工程。旧版顶栏“独立工具”使用随包原生程序，独立运行九组任务，输出在本机 modules 子目录。见 [快速入门](packaging/START.txt) 和 [锁定版本](packaging/modules.json)。构建会核对五个 Git 工作树，按 PE 导入表补齐运行库，并将工具与输入加入文件校验清单。
 
 - EONWaveAnalysis 提供动态心脏与 55 段动脉联算、频域周期响应和五段树反射追踪。可切换压力容积环、流量、瓣膜开度、前后向压力与方向波强。末拍差值供判断周期稳定程度，20 拍不保证所有参数下都已收敛。
 - EONCardio0D 与 EONCardio1D 各自运行两种袖带。1D 袖带节点采用 JRS，另可查看配对动静脉微循环。与主画布的耦合算例分开保存。

@@ -28,6 +28,17 @@ def test(root):
                         expect(page.locator('#preset')).to_have_value(link.split('=')[-1])
                     else:
                         page.locator('.drawflow-node').first.wait_for()
+                page.goto(url+'/?case=shi_hose_2009')
+                page.locator('.drawflow-node').first.wait_for()
+                page.click('#new')
+                page.drag_and_drop('[data-type="Heart"]','#canvas',target_position={'x':430,'y':310})
+                expect(page.locator('.drawflow-node')).to_have_count(8)
+                page.click('#new')
+                for kind,x in [('Pressure',180),('R',440),('C',700)]:
+                    page.drag_and_drop(f'[data-type="{kind}"]','#canvas',target_position={'x':x,'y':240})
+                for i in (1,2):
+                    page.drag_and_drop(f'#node-{i} .output_1',f'#node-{i+1} .input_1')
+                expect(page.locator('#counts')).to_contain_text('2 条血流线')
                 page.goto(url+'/multiscale.html?study=tree')
                 page.locator('#solve-tree').wait_for()
                 page.locator('.node.one').first.dblclick()

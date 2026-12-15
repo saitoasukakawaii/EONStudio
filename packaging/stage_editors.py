@@ -40,7 +40,21 @@ def stage(source, engine):
   const preset=new URLSearchParams(location.search).get("case");
   if(preset && examples.includes(preset)){await example(preset,false);return;}
   let incoming=null,importError=null;''')
+    replace(static/'inspector.js','import {modelReference}', 'import {parameterNotes} from "./parameters.js";\nimport {modelReference}')
+    replace(static/'inspector.js','  el.replaceChildren(panel);','  parameterNotes(panel);\n  el.replaceChildren(panel);')
     file = static/'multiscale.js'
+    replace(file,'e.textContent=(d.dimension==="1d"?"1D · ":"")+t;', '''e.dataset.type=t;e.title=t;
+    e.textContent=({Junction:"连接节点",Pressure:"定压边界",C:"顺应性 C",Chamber:"时变弹性心腔",R:"阻力 R",
+        RL:"阻力惯性 RL",Valve:"单向瓣",RCR:"外周阻抗 RCR",Vessel1D:"等径动脉",TaperedVessel1D:"变径动脉",Vein1D:"静脉"})[t]??t;''')
+    replace(file,'let guide=createWorkbenchOnboarding(mixedGuide);','''let guide=createWorkbenchOnboarding(new URLSearchParams(location.search).get("study")==="tree"?{
+        key:"studio-tree-guide",steps:[
+          ["palette","添加血管","拖入等径动脉、变径动脉或静脉。可先新建空白画布。"],
+          ["nodes","连接外端口","从上一段出口拖到下一段入口。未连接的端口用于给定压力或流量。"],
+          ["params","编辑几何","双击或右键血管，查看管壁公式，修改半径、网格和局部几何。"],
+          ["solve-tree","设置波形并试算","为每个外端口输入覆盖整个试算时长的波形。结果中可打开科研绘图。"]
+        ].map(([target,title,description])=>({target,title,description,fallback:"status",state:"独立 1D 试算"}))
+    }:mixedGuide);''')
+
     replace(file,'function openVessel(n){','''import {initStudy,annotateFields} from "./study.js";
 function openVessel(n){''')
     replace(file,'            graph=restoreGraph({...graph,nodes:graph.nodes.map(v=>v===n?next:v)},catalog);\n            if(n.type==="Network1D")treeSelection.set(n.id,label);',
@@ -50,6 +64,8 @@ function openVessel(n){''')
             graph=restoreGraph({...graph,edges,nodes:graph.nodes.map(v=>v===n?next:v)},catalog);
             first=null;
             if(next.type==="Network1D")treeSelection.set(n.id,label);''')
+    replace(file,'            if(legacyReadOnly)return;\n            const a=ev.clientX',
+            '            if(legacyReadOnly||ev.button!==0)return;\n            const a=ev.clientX')
     replace(file,'            e.ondblclick=ev=>', '''            e.oncontextmenu=ev=>{if(!ev.target.closest("button")){ev.preventDefault();openVessel(n);}};
             e.ondblclick=ev=>''')
     replace(file,'        $("params").prepend(modelReference(n.type,true));','''        annotateFields($("params"),n);
@@ -58,7 +74,8 @@ function openVessel(n){''')
 busy(false);
 if(!handoff&&!homeError)await initStudy({loadCase,caseById,restore,fetchJson,status,
     select:id=>{selected=id;render();},getGraph:()=>graph,catalog,post,locked:editingLocked,
-    apply:next=>{graph=restoreGraph(next,catalog);invalidate("编辑独立血管网络");render();}});''')
+    apply:next=>{graph=restoreGraph(next,catalog);invalidate("编辑独立血管网络");render();}});
+graphHistory.reset(workspaceDocument(graph,layout),"初始工程");updateHistoryButtons();''')
     file = static/'vessel_details.js'
     replace(file,'    select.onchange=', '''    if(!readOnly)attachGeometry(form,node,settings,catalog,()=>current,validate,commit,dialog);
     select.onchange=''')
