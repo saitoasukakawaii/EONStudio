@@ -1,0 +1,326 @@
+using Microsoft.Win32;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace EONStudio;
+
+public partial class MainWindow : Window
+{
+    Graph graph = new();
+    byte[] baseline = [];
+    string? filename, lastRun;
+    CancellationTokenSource? active;
+    bool invalidField;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Palette.ItemsSource = Project.Catalog.Where(p=>p.Key!="Network1D").Select(p=>p.Key);
+        Palette.SelectedItem = "Vessel1D";
+        Editor.SetBinding(Nodify.NodifyEditor.SelectedItemProperty,
+            new Binding("SelectedItem") { Source=Tree, Mode=BindingMode.TwoWay });
+        LoadGraph(Graph.Load(Project.Asset("pulse.eon")),null);
+        Loaded += (_,_)=>FitLater();
+    }
+
+    void LoadGraph(Graph next, string? path)
+    {
+        var bytes = next.Export();
+        graph = next;
+        baseline = bytes;
+        filename = path;
+        Title = $"EON Studio   /   {Path.GetFileName(path) ?? "未命名工程"}";
+        Tree.ItemsSource = graph.Nodes;
+        Links.ItemsSource = graph.Edges;
+        Editor.DataContext = graph;
+        Tree.SelectedItem = graph.Nodes.FirstOrDefault(n => n.Kind=="Vessel1D") ?? graph.Nodes.FirstOrDefault();
+        Inspect(Tree.SelectedItem as Block);
+        ModelTab.IsActive = true;
+        ClearChart();
+        lastRun = null;
+        Message($"已载入 {graph.Nodes.Count} 个节点和 {graph.Edges.Count} 条连接");
+        FitLater();
+    }
+
+    void FitLater() => Dispatcher.InvokeAsync(() =>
+    {
+        if (graph.Nodes.Count>0 && Editor.IsVisible) Editor.FitToScreen();
+    },DispatcherPriority.ContextIdle);
+
+    void Fit(object sender,RoutedEventArgs e) { ModelTab.IsActive = true; FitLater(); }
+
+    void Message(string text, bool error = false)
+    {
+        Status.Text = text;
+        var box = error ? Errors : Log;
+        if (box.Text.Length > 80000) box.Text = box.Text[^50000..];
+        box.AppendText($"[{DateTime.Now:HH:mm:ss}]  {text}\n");
+        box.ScrollToEnd();
+        if (error) ErrorTab.IsActive = true;
+    }
+
+    bool Discard()
+    {
+        try { if (!invalidField && graph.Export().SequenceEqual(baseline)) return true; }
+        catch (Exception ex) { Message(ex.Message,true); }
+        var choice = MessageBox.Show(this,"保存当前工程的更改？","EON Studio",MessageBoxButton.YesNoCancel);
+        return choice==MessageBoxResult.No || (choice==MessageBoxResult.Yes && SaveProject(false));
+    }
+
+    void ClosingWindow(object? sender,CancelEventArgs e)
+    {
+        if (active!=null)
+        {
+            active.Cancel();
+            Message("正在取消任务，结束后可关闭窗口");
+            e.Cancel=true;
+        }
+        else e.Cancel = !Discard();
+    }
+
+    void New(object sender,RoutedEventArgs e)
+    {
+        if (Discard()) LoadGraph(new Graph { Settings=new JsonObject
+            { ["duration_s"]=0.02, ["macro_dt_s"]=0.0004, ["field_stride"]=10 } },null);
+    }
+
+    void ReadFile(string path,bool sample)
+    {
+        try
+        {
+            var next = Graph.Load(path);
+            if (Discard()) LoadGraph(next,sample ? null : path);
+        }
+        catch (Exception ex) { Message(ex.Message,true); }
+    }
+    void Example(object sender,RoutedEventArgs e) => ReadFile(Project.Asset("pulse.eon"),true);
+    void Open(object sender,RoutedEventArgs e)
+    {
+        OpenFileDialog dialog = new() { Filter="EON v2|*.eon" };
+        if (dialog.ShowDialog(this)==true) ReadFile(dialog.FileName,false);
+    }
+    void Save(object sender,RoutedEventArgs e) => SaveProject(false);
+    void SaveAs(object sender,RoutedEventArgs e) => SaveProject(true);
+
+    bool SaveProject(bool ask)
+    {
+        try
+        {
+            if (invalidField) throw new InvalidDataException("请先修正红色输入框");
+            var path = filename;
+            if (ask || path==null)
+            {
+                SaveFileDialog dialog = new() { Filter="EON v2|*.eon", DefaultExt=".eon" };
+                if (dialog.ShowDialog(this)!=true) return false;
+                path = dialog.FileName;
+            }
+            var bytes = graph.Export();
+            Project.Save(path,bytes);
+            baseline = bytes;
+            filename = path;
+            Title = "EON Studio   /   "+Path.GetFileName(path);
+            Message("已保存 "+path);
+            return true;
+        }
+        catch (Exception ex) { Message(ex.Message,true); return false; }
+    }
+
+    void Add(object sender,RoutedEventArgs e)
+    {
+        if (graph.Nodes.Count>=256) { Message("已达到 256 个节点上限",true); return; }
+        string kind = (string)Palette.SelectedItem;
+        int i=1;
+        while (graph.Nodes.Any(n=>n.Id==kind+i)) i++;
+        var position = Editor.ViewportLocation + (Vector)Editor.ViewportSize/2 - new Vector(74,40);
+        while (graph.Nodes.Any(n=>(n.Location-position).Length<40)) position+=new Vector(24,55);
+        var block = new Block(kind+i,kind,position);
+        graph.Nodes.Add(block);
+        Tree.SelectedItem = block;
+        ModelTab.IsActive = true;
+        FitLater();
+    }
+
+    void Remove(object sender,RoutedEventArgs e)
+    {
+        if (Tree.SelectedItem is Block item) graph.Delete(item);
+    }
+    void Unlink(object sender,RoutedEventArgs e)
+    {
+        if (Links.SelectedItem is Link line) graph.Edges.Remove(line);
+    }
+    void SelectBlock(object sender,SelectionChangedEventArgs e) => Inspect(Tree.SelectedItem as Block);
+    void Settings(object sender,RoutedEventArgs e) { Tree.SelectedItem=null; Inspect(null); }
+
+    static string Unit(string key,bool vessel) => key switch
+    {
+        "P" => "mmHg", "Pd" or "Pinit" or "P_pa" or "initial_pressure_pa" => "Pa",
+        "E" => "Pa", "R0" or "h0" => "m", "V0" or "Vinit" => "mL",
+        "L" when vessel => "m", "Rp" or "Rd" when vessel => "m",
+        "L" => "mmHg·s²/mL", "R" or "Rp" or "Rd" => "mmHg·s/mL",
+        "C" => "mL/mmHg", "Ep" or "Ea" => "mmHg/mL", "hr" => "bpm",
+        "rho" => "kg/m³", "mu" => "Pa·s", _ when key.EndsWith("_s") => "s", _ => ""
+    };
+
+    void Inspect(Block? item)
+    {
+        Fields.Children.Clear();
+        invalidField=false;
+        Heading.Text = item?.Label ?? "计算参数";
+        var values = item?.Parameters ?? graph.Settings;
+        JsonObject display = values.DeepClone().AsObject();
+        if (item==null)
+        {
+            display["macro_dt_s"] ??= 0.0004;
+            display["hr"] ??= 75;
+            if (!display.ContainsKey("periodic")) display["duration_s"] ??= 0.02;
+        }
+        foreach (var (key,value) in display)
+        {
+            string unit = Unit(key,item?.Kind.EndsWith("1D")==true);
+            Fields.Children.Add(new TextBlock { Text = key + (unit.Length>0 ? "   ["+unit+"]" : ""),
+                Margin=new Thickness(2,6,2,3) });
+            if (value is not JsonValue scalar)
+            {
+                Fields.Children.Add(new TextBlock { Text=value?.ToJsonString(),TextWrapping=TextWrapping.Wrap });
+                continue;
+            }
+            if (key is "activation" or "integrator")
+            {
+                ComboBox options = new() { ItemsSource=key=="activation" ?
+                    new[]{"liang_ventricle","liang_atrium"} : new[]{"backward_euler","rk4"}, SelectedItem=value.ToString() };
+                options.SelectionChanged+=(_,_)=>values[key]=(string)options.SelectedItem;
+                Fields.Children.Add(options);
+                continue;
+            }
+            TextBox field = new() { Text=scalar.ToString(), Padding=new Thickness(5) };
+            field.TextChanged+=(_,_) =>
+            {
+                bool ok = double.TryParse(field.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out double number)
+                    && double.IsFinite(number) && (number>0 || key is "P" or "P_pa" or "Pd" or "V0" or "initial_pressure_pa");
+                if (key is "M" or "field_stride")
+                    ok &= number==Math.Truncate(number) && (key=="M" ? number is >=2 and <=4000 : number is >=1 and <=100000);
+                if (ok)
+                {
+                    if (key is "M" or "field_stride") values[key]=(int)number;
+                    else values[key]=number;
+                    field.ClearValue(Control.BorderBrushProperty);
+                }
+                else field.BorderBrush=Brushes.Crimson;
+                field.Tag=!ok;
+                invalidField=Fields.Children.OfType<TextBox>().Any(f=>f.Tag is true);
+                Status.Text=invalidField ? "无效输入，切换节点将恢复上次有效值" : "参数已修改";
+            };
+            Fields.Children.Add(field);
+        }
+    }
+
+    void Configure(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            var tools=Tools.Load();
+            string? Pick(string title,string filter,string current)
+            {
+                OpenFileDialog picker=new() { Title=title, Filter=filter, FileName=current };
+                return picker.ShowDialog(this)==true ? picker.FileName : null;
+            }
+            var python=Pick("选择 Python 3 解释器","Python|*.exe",tools.Python);
+            if (python==null) return;
+            var compiler=Pick("选择 EONCardioCoupling 图编译器","Compiler|*.py",tools.Compiler);
+            if (compiler==null) return;
+            var solver=Pick("选择求解器（仅检查工程时可取消）","Solver|*.exe",tools.Solver);
+            new Tools(python,compiler,solver ?? tools.Solver).Save();
+            Message("已保存工具路径");
+        }
+        catch (Exception ex) { Message(ex.Message,true); }
+    }
+
+    void ShowFolder(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            string dir = lastRun ?? Path.Combine(Tools.Home,"runs");
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo(dir) { UseShellExecute=true });
+        }
+        catch (Exception ex) { Message(ex.Message,true); }
+    }
+
+    void Cancel(object sender,RoutedEventArgs e) => active?.Cancel();
+
+    async void Run(object sender,RoutedEventArgs e)
+    {
+        if (active!=null) return;
+        bool checkOnly = sender==Validate;
+        using var job = new CancellationTokenSource();
+        active=job;
+        Stop.IsEnabled=true;
+        Start.IsEnabled=Validate.IsEnabled=Toolbar.IsEnabled=Explorer.IsEnabled=Inspector.IsEnabled=Editor.IsEnabled=false;
+        LogTab.IsActive=true;
+        try
+        {
+            if (invalidField) throw new InvalidDataException("请先修正红色输入框");
+            var input=graph.Export(true);
+            var tools=Tools.Load();
+            var dir=Path.Combine(Tools.Home,"runs",DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
+            lastRun=dir;
+            ClearChart();
+            Message("编译工程   "+dir);
+            void Report(bool error,string line) => Dispatcher.InvokeAsync(()=>Message(line,error));
+            var result=await Task.Run(()=>Runner.Run(tools,input,dir,checkOnly,Report,job.Token));
+            job.Token.ThrowIfCancellationRequested();
+            if (result==null) { Message("工程已通过上游编译检查"); return; }
+            Channels.ItemsSource=result.Traces;
+            Channels.SelectedIndex=0;
+            PlotTab.IsActive=true;
+            Message(result.Status);
+        }
+        catch (OperationCanceledException) { Message("任务已取消"); }
+        catch (Exception ex) { Message(ex.Message,true); }
+        finally
+        {
+            active=null;
+            Stop.IsEnabled=false;
+            Start.IsEnabled=Validate.IsEnabled=Toolbar.IsEnabled=Explorer.IsEnabled=Inspector.IsEnabled=Editor.IsEnabled=true;
+        }
+    }
+
+    void ClearChart()
+    {
+        Channels.ItemsSource=null;
+        Chart.Plot.Clear();
+        Chart.Refresh();
+    }
+    void PlotChannel(object sender,SelectionChangedEventArgs e)
+    {
+        if (Channels.SelectedItem is not Trace trace) return;
+        Chart.Plot.Clear();
+        Chart.Plot.Add.Scatter(trace.X,trace.Y);
+        Chart.Plot.XLabel(graph.Settings.ContainsKey("periodic") ? "Phase [s]" : "Time [s]");
+        Chart.Plot.YLabel(trace.Name);
+        Chart.Plot.Axes.AutoScale();
+        Chart.Refresh();
+    }
+
+    internal async Task Smoke(string compiler)
+    {
+        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+        string dir=Path.Combine(Path.GetTempPath(),"Studio smoke "+Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        var file=Path.Combine(dir,"roundtrip.eon");
+        Project.Save(file,graph.Export(true));
+        var copy=Graph.Load(file);
+        if (copy.Nodes.Count!=5 || copy.Edges.Count!=4 || Editor.Items.Count!=5 || Fields.Children.Count<2)
+            throw new InvalidDataException("Graph view not initialized");
+        await Runner.Run(new("python.exe",compiler,""),copy.Export(true),dir,true,(_,_)=>{},default);
+        Directory.Delete(dir,true);
+    }
+}

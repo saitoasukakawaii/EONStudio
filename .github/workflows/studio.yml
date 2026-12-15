@@ -20,3 +20,32 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel 2
       - run: python3 tests/contracts.py build/libeon_studio.* upstream
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardioCoupling
+          ref: 29efeba76f05bce90e58bea61fba1a4431abd146
+          path: upstream
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release
+      - run: python tests/contracts.py build/Release/eon_studio.dll upstream
+      - run: dotnet publish windows/EONStudio.csproj -c Release -r win-x64 --self-contained true -o out
+      - name: Open the published WPF editor and compile a saved project
+        run: |
+          $compiler = (Resolve-Path upstream/tools/multiscale_graph.py).Path
+          $app = Start-Process out/EONStudio.exe -ArgumentList "--smoke `"$compiler`"" -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'UI timeout' }
+          if (Test-Path smoke-error.txt) { Get-Content smoke-error.txt }
+          if ($app.ExitCode -ne 0) { throw "Smoke exit $($app.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EONStudio-win-x64
+          path: out/
+          if-no-files-found: error
