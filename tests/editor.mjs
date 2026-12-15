@@ -1,0 +1,37 @@
+import {pathToFileURL} from 'node:url';
+import {readFileSync,writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+const root=resolve(process.argv[2],'gui/static');
+const mod=name=>import(pathToFileURL(resolve(root,name+'.js')));
+const json=name=>JSON.parse(readFileSync(resolve(root,'multiscale-'+name+'.json')));
+const {splitArtery,profile}=await mod('geometry');
+const {restoreGraph}=await mod('multiscale_model');
+const {inspectNetwork}=await mod('network_editor');
+const {asTree,updateTree}=await mod('study');
+const catalog=json("catalog");
+for(const mode of ["stenosis","aneurysm"]){
+    const g=restoreGraph(json("example"),catalog),n=g.nodes.find(v=>v.type==="Vessel1D"),p=n.params;
+    assert.throws(()=>profile(p,mode,10,25,20));
+    assert.throws(()=>profile(p,"stenosis",50,40,100));
+    const pts=profile(p,mode,50,40,40);
+    assert.equal(pts[2][1],p.R0*(mode==="stenosis"?.6:1.4));
+    const {next,parts}=splitArtery(n,n.id,p,pts);
+    assert.equal(parts.reduce((a,v)=>a+v.M,0),p.M);
+    assert.ok(Math.abs(parts.reduce((a,v)=>a+v.L,0)-p.L)<1e-12);
+    assert.deepEqual([...inspectNetwork(next,g.settings,catalog).terminals.keys()],["n1","n2"]);
+    assert.equal(n.type,"Vessel1D");
+    g.nodes[g.nodes.indexOf(n)]=next;
+    for(const edge of g.edges)for(const v of [edge.a,edge.b])if(v.node===n.id)v.port=v.port==="in"?"n1":"n2";
+    writeFileSync(resolve(process.argv[2],mode+".eon"),JSON.stringify(restoreGraph(g,catalog)));
+    const pure={...g,nodes:[next],edges:[]};
+    const tree=asTree(pure,catalog);
+    assert.equal(tree.params.config.network.length,4);
+    assert.deepEqual(updateTree(pure,tree,catalog),pure);
+    const orig=restoreGraph(json("imported_tree"),catalog);
+    const packed=orig.nodes.find(x=>x.type==="Network1D");
+    const before=inspectNetwork(packed,orig.settings,catalog);
+    const r=splitArtery(packed,"root",before.vessels[0].params,pts);
+    assert.deepEqual([...inspectNetwork(r.next,orig.settings,catalog).terminals.keys()],[...before.terminals.keys()]);
+}
+console.log("Geometry, endpoint and 1D round-trip checks passed");

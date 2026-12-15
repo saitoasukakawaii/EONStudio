@@ -41,7 +41,7 @@ def stage(source, engine):
   if(preset && examples.includes(preset)){await example(preset,false);return;}
   let incoming=null,importError=null;''')
     file = static/'multiscale.js'
-    replace(file,'function openVessel(n){','''import {initStudy,attachGeometry,annotateFields} from "./study.js";
+    replace(file,'function openVessel(n){','''import {initStudy,annotateFields} from "./study.js";
 function openVessel(n){''')
     replace(file,'            graph=restoreGraph({...graph,nodes:graph.nodes.map(v=>v===n?next:v)},catalog);\n            if(n.type==="Network1D")treeSelection.set(n.id,label);',
         '''            const edges=graph.edges.map(edge=>Object.fromEntries(Object.entries(edge).map(([end,p])=>[
@@ -57,12 +57,12 @@ function openVessel(n){''')
     replace(file,'await caseCampaign.recover();\nbusy(false);','''await caseCampaign.recover();
 busy(false);
 if(!handoff&&!homeError)await initStudy({loadCase,caseById,restore,fetchJson,status,
-    select:id=>{selected=id;render();},getGraph:()=>graph});''')
+    select:id=>{selected=id;render();},getGraph:()=>graph,catalog,post,locked:editingLocked,
+    apply:next=>{graph=restoreGraph(next,catalog);invalidate("编辑独立血管网络");render();}});''')
     file = static/'vessel_details.js'
     replace(file,'    select.onchange=', '''    if(!readOnly)attachGeometry(form,node,settings,catalog,()=>current,validate,commit,dialog);
     select.onchange=''')
     replace(file,'export function vesselDetails', 'import {attachGeometry} from "./study.js";\nexport function vesselDetails')
-    replace(static/'multiscale.js','initStudy,attachGeometry,annotateFields','initStudy,annotateFields')
 
 
 if __name__ == '__main__':

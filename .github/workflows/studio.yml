@@ -5,6 +5,33 @@ on:
 permissions:
   contents: read
 jobs:
+  editor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: saitoasukakawaii/EONCardio0D
+          ref: f7b6626fcbb5312e84d9032d8e1c4be82cd4736e
+          path: zero
+      - uses: actions/checkout@v5
+        with:
+          repository: saitoasukakawaii/EONCardioCoupling
+          ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
+          path: coupling
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: |
+          python -m pip install pyyaml playwright
+          python packaging/stage_editors.py zero engine
+          mkdir engine/native
+          cp coupling/tools/multiscale_graph.py engine/native/
+          node tests/editor.mjs engine
+          for model in stenosis aneurysm; do
+            python coupling/tools/multiscale_graph.py "engine/$model.eon" --out "$model.json"
+          done
+          CHROME=$(which google-chrome) python tests/test_workbench.py engine
   native:
     strategy:
       matrix:

@@ -11,6 +11,7 @@ import zipfile
 
 from stage_windows import sha
 from audit_modules import audit
+from check_editors import check_editors
 
 
 def test(archive, evidence):
@@ -24,6 +25,7 @@ def test(archive, evidence):
                if not key.upper().startswith(("PYTHON", "DOTNET", "MSYSTEM", "CONDA", "VIRTUAL_ENV"))}
         system = Path(os.environ["SystemRoot"])
         env["PATH"] = os.pathsep.join([str(system / "System32"), str(system)])
+        check_editors(root,env)
         proc = subprocess.run([str(root / "EONStudio.exe"), "--smoke-bundle", str(evidence)],
                               cwd=tmp, env=env, timeout=480)
         error = Path(tmp) / "smoke-error.txt"
