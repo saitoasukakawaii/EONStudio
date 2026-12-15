@@ -29,6 +29,7 @@ if (args[0]=="manifest.json")
 var root=Path.GetFullPath(args[1]);
 Directory.CreateDirectory(root);
 await SessionTests.Run(root);
+ResultTests.Export(root);
 var input=File.ReadAllBytes(Project.Asset("pulse.eon"));
 var tools=new Tools(OperatingSystem.IsWindows() ? "python.exe" : "python3",
     Path.GetFullPath(args[0]),Environment.ProcessPath!);
@@ -41,6 +42,7 @@ if (args.Length==3)
     var result=await Run("native");
     if (result?.Traces.Count!=4 || result.Traces.Any(t=>t.X.Length<20 || Math.Abs(t.X[^1]-.008)>1e-12))
         throw new Exception("Incomplete native pressure/residual response");
+    ResultTests.Replay(root,"native",result);
     Console.WriteLine("Native solver and 4 waveform channels passed");
     var doc=JsonNode.Parse(input)!;
     doc["settings"]!["periodic"]=new JsonObject { ["phases"]=16, ["max_cycles"]=2, ["consecutive"]=2 };
@@ -50,6 +52,7 @@ if (args.Length==3)
     if (beats==null || !beats.Status.Contains("未收敛") || !beats.Status.Contains("共 2 拍") ||
         !beats.Traces.Any(t=>t.Name=="p_EON_J1") || beats.Traces.Any(t=>t.X.Length!=16 || t.X[^1]!=.8))
         throw new Exception("Periodic native integration failed");
+    ResultTests.Replay(root,"native-periodic",beats);
     Console.WriteLine($"Native periodic sparse GMRES passed with {beats.Traces.Count} channels");
     return 0;
 }
@@ -67,6 +70,7 @@ foreach (string name in new[]{"fail","missing","partial"})
         throw new Exception("Stream separation failed");
 }
 
+if (RunArchive.List(root,default).Count!=0) throw new Exception("Failed task was archived");
 var custom=JsonNode.Parse(input)!;
 custom["settings"]!["coupling"]=new JsonObject { ["linear_solver"]="sparse_gmres" };
 try
@@ -98,6 +102,13 @@ void Reject()
     try { Result.Read(root,settings,default); throw new Exception("Invalid periodic evidence accepted"); }
     catch (InvalidDataException) {}
 }
+string channelsFile=Path.Combine(root,"periodic_channels.csv");
+string channelMap=File.ReadAllText(channelsFile);
+File.WriteAllText(channelsFile,channelMap.Replace("pressure_pa","bogus"));
+Reject();
+File.WriteAllText(channelsFile,channelMap.Replace("q_0","p_0"));
+Reject();
+File.WriteAllText(channelsFile,channelMap);
 metadata["converged"]=true;
 File.WriteAllText(metaFile,metadata.ToJsonString());
 Reject();

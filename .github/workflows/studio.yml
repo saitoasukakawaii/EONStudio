@@ -89,6 +89,7 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/build"
           dotnet run --project tests/RunnerTests.csproj -c Release -- upstream/tools/multiscale_graph.py "native jobs" solver/eon-multiscale
           python3 upstream/tests/audit_multiscale_gui.py "native jobs/native/output"
+          python3 tests/audit_exports.py "native jobs"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
