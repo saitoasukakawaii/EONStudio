@@ -107,7 +107,18 @@ export function display(root,result){
         choice.onchange=()=>preview(canvas,key,specs[choice.value]);choice.onchange();
         launch.onclick=()=>openFigure(specs[choice.value]);
     }
-    if(result.Files["errors.csv"])add(root,"pre",result.Files["errors.csv"]);
+    if(result.Files["errors.csv"]){
+        add(root,"h3","与参考波形的相对误差 (%)");
+        const table=add(root,"table");
+        const head=table.createTHead().insertRow(),body=table.createTBody();
+        for(const label of ["通道","均方根","最大绝对值","收缩期","舒张期"])add(head,"th",label);
+        const labels=["近端压力","中段压力","远端压力","近端流量","中段流量","远端流量"];
+        result.Files["errors.csv"].trim().split(/\r?\n/).slice(1).forEach((line,i)=>{
+            const row=body.insertRow();row.insertCell().textContent=labels[i];
+            for(const n of line.split(",").slice(1))row.insertCell().textContent=n===""?"—":+(Number(n)*100).toPrecision(4);
+        });
+        add(root,"p","压力按各时刻参考压力归一化，流量按峰值参考流量归一化。极值误差保留正负号。");
+    }
     if(result.Files["scattering.csv"])add(root,"p","频谱只绘制有效频点，空值不补零。带载反射包含远端回波。");
     add(root,"h3","原始数据与设置");
     for(const [name,content] of Object.entries(result.Files)){

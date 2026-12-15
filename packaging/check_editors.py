@@ -38,6 +38,15 @@ def check_editors(root, env):
             waves=request(api,args)['Files']
             assert abs(float(waves['summary.csv'].splitlines()[1].split(',')[0])-1000)<1e-7
             assert {'flux.csv','scattering.csv','errors.csv'}<=waves.keys()
+            control = dict(kind='periodic',rho=1060,area=28.274333882308137,speed=6.63521023013731,
+                           length=48,ratio=25,rp=1.8658,rd=14.0239,compliance=.0234,bins=20,
+                           spectrum=True,symmetric=True,floor=.000001,timing=0,period=1.1,mean=6)
+            signals=request(api,control)['Files']
+            tenth=signals['scattering.csv'].splitlines()[10].split(',')
+            assert abs(math.hypot(float(tenth[5]),float(tenth[6]))-.305)<.001
+            control['ratio']=100
+            straight=request(api,control)['Files']
+            assert straight['model.csv']==straight['reference.csv']
             for dim in ('zero','one'):
                 result=request(api,dict(kind=dim+'-wrist',peak=135,start_s=1,inflate_s=2,hold_s=.8,
                                          deflate_s=3,air_ml=70,radial=1,ulnar=.84))

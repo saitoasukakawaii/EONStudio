@@ -4,7 +4,7 @@ import {header,waveInputs,settings} from "./lesion_probes.js";
 const $=id=>document.getElementById(id);
 const mode=new URLSearchParams(location.search).get("mode")||"zero";
 const cuff=mode==="zero"||mode==="one";
-const title={zero:"袖带加压",one:"袖带加压",micro:"配对微循环",fit:"RC 联合反演",wave:"病变三点波分析"}[mode];
+const title={zero:"袖带加压",one:"袖带加压",micro:"配对微循环",fit:"RC 联合反演",periodic:"病变与正常管段对照 · 1D–0D RCR",wave:"病变三点波分析"}[mode];
 $("title").textContent=title;document.title=title+" · EON Studio";
 document.querySelector('#labs a[href="?mode='+(cuff?"zero":mode)+'"]')?.setAttribute("aria-current","page");
 
@@ -61,6 +61,52 @@ if(cuff){
 }else if(mode==="micro"){
     add(fields,"pre","动脉树 → 微循环床 → 静脉树");
     add(fields,"p","运行 1D 配对小血管树模板，检查动静脉端压力、流入与回流、血量和单步守恒残差。采用随包 pairedTree.yaml，静脉回流以返回为正。");
+}else if(mode==="periodic"){
+    const preset=choice("对照模板","preset",{cca:"颈动脉尺度 · 狭窄",aaa:"腹主动脉尺度 · 动脉瘤"});
+    const shape=add(fields,"canvas");shape.width=720;shape.height=144;shape.style.width="100%";
+    const note=add(fields,"p");
+    const ratio=numeric("中心 / 正常面积 (%)","ratio",25,10,600);
+    const length=numeric("病变长度 (mm)","length",48,5,300);
+    const rp=numeric("Rp (mmHg·s/mL)","rp",1.8658,.001,100);
+    const rd=numeric("Rd (mmHg·s/mL)","rd",14.0239,.001,200);
+    const compliance=numeric("C (mL/mmHg)","compliance",.0234,.0001,10);
+    const mean=numeric("合成平均流量 (mL/s)","mean",6,.01,1000);
+    const period=numeric("合成周期 (s)","period",1.1,.25,3);
+    file("自定义入口 CSV（可选，t,q_m3_s）","inlet");
+    $("inlet").onchange=()=>{mean.disabled=period.disabled=!!$("inlet").files.length;};
+    add(fields,"p","Rp 为近端阻力，Rd 为远端阻力，C 为顺应性。默认入口为合成脉冲，导入时需等间隔单周期，最多 1024 点。直管对照与病变模型使用相同入口、长度和 RCR 负载。");
+    add(fields,"p","线性频域模型。病变按正弦平方平滑变径，分为 41 段，假设壁厚与弹性模量之积不变。未引入非线性狭窄附加压损。");
+    waveInputs(fields);
+    const input=k=>fields.querySelector('[name="'+k+'"]');
+    input("bins").value=20;input("bins").max=64;input("floor").value=.000001;
+    input("area").min=1;input("area").max=5000;input("speed").min=.5;input("speed").max=50;
+    function draw(){
+        const g=shape.getContext("2d"),r=Math.sqrt(ratio.value/100);
+        g.clearRect(0,0,720,144);
+        if(!ratio.validity.valid||!length.validity.valid){note.textContent="请检查中心面积比和病变长度。";return;}
+        note.textContent=(r===1?"正常直管":r<1?"面积狭窄 "+(100-ratio.value).toFixed(1)+"%":"动脉瘤 · 中心直径为正常的 "+r.toFixed(2)+" 倍")+"。虚线为直管参照，圆点为测点。";
+        const a=10/(20+Number(length.value))*700;
+        g.beginPath();g.strokeStyle="#006f74";g.fillStyle="#d5f1eb";g.lineWidth=3;
+        for(const sign of [-1,1])for(let i=0;i<=700;i++){
+            const x=sign<0?i:700-i;
+            const y=x<a||x>700-a?1:1+(r-1)*Math.sin(Math.PI*(x-a)/(700-2*a))**2;
+            g.lineTo(x+10,72+sign*26*y);
+        }
+        g.closePath();g.fill();g.stroke();
+        g.setLineDash([8,6]);g.strokeStyle="#738597";g.lineWidth=1.5;
+        for(const y of [46,98]){g.beginPath();g.moveTo(10,y);g.lineTo(710,y);g.stroke();}
+        g.setLineDash([]);g.fillStyle="#b44720";
+        for(const x of [10+a/2,360,710-a/2]){g.beginPath();g.arc(x,72,5,0,2*Math.PI);g.fill();}
+    }
+    ratio.oninput=length.oninput=draw;
+    preset.onchange=()=>{
+        const arm=preset.value==="cca";
+        ratio.value=arm?25:400;length.value=arm?48:80;mean.value=arm?6:100;
+        rp.value=arm?1.8658:.0881;rd.value=arm?14.0239:.8376;compliance.value=arm ? .0234 : 1.355;
+        input("area").value=Math.PI*(arm?9:144);
+        input("speed").value=rp.value*133.322387415*input("area").value/1060;
+        input("rho").value=1060;draw();
+    };preset.onchange();
 }else if(mode==="wave"){
     file("单周期 CSV · s、Pa、m³/s","model");
     file("参考周期 CSV（可选，同网格）","reference");
@@ -90,6 +136,10 @@ $("study").onsubmit=async e=>{
             if(!body.model)throw Error("请先选择 CSV 数据");
             if(mode==="wave"){body.reference=await read("reference");body.source=demo?"demo":"csv";}
         }
+        if(mode==="periodic"){
+            body.inlet=await read("inlet");
+            if(body.inlet==="")throw Error("自定义入口文件为空");
+        }
         const kinds=cuff?(body.dim==="pair"?["zero","one"]:[body.dim]).map(d=>d+"-"+body.site):[mode];
         const curves=[];
         for(const kind of kinds){
@@ -110,5 +160,9 @@ $("study").onsubmit=async e=>{
         status.textContent=(demo?"合成波形 · ":"")+"分析完成";
     }catch(error){
         status.className="error";status.textContent=(out.childElementCount?"已保留前一项结果。":"")+error.message;
-    }finally{fields.disabled=$("submit").disabled=false;}
+    }finally{
+        fields.disabled=$("submit").disabled=false;
+        if(status.getBoundingClientRect().top<0||status.getBoundingClientRect().bottom>innerHeight)
+            $("output").scrollIntoView({block:"start"});
+    }
 };

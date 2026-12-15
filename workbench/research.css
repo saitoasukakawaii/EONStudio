@@ -14,3 +14,6 @@
 #results canvas{width:100%;display:block}#results pre{overflow:auto;background:#f5f8fa;padding:10px}
 #results h3{font-size:15px;margin:18px 0 6px}#results p{font-size:14px}
 @media(max-width:860px){.desk{grid-template-columns:1fr}}
+#results table{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse;font-size:14px}
+#results td,#results th{padding:5px 3px;border-bottom:1px solid #e3ebef;text-align:right}
+#results td:first-child,#results th:first-child{text-align:left}
