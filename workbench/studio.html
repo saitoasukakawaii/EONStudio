@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EON Studio · 研究首页</title><link rel="stylesheet" href="studio.css"><script type="module" src="studio.js"></script></head>
+<body>
+<header><div><strong>EON <b>Studio</b></strong><span>心血管建模与分析</span></div>
+<nav><a target="_blank" href="home.html">打开工程</a><a target="_blank" href="tutorials.html">操作教程</a></nav></header>
+<main>
+<h1>选择研究方式</h1>
+<div id="modes">
+<a href="/?study=zero"><svg viewBox="0 0 84 40"><path d="M4 20H14L18 11L25 29L32 11L39 29L43 20H79M59 20V30M50 30H68M50 35H68"/><circle cx="59" cy="20" r="3"/></svg><strong>0D 集总模型</strong><span>心腔、瓣膜、阻容网络与闭环反馈</span></a>
+<a href="multiscale.html?study=tree"><svg viewBox="0 0 84 40"><path d="M4 14H37L73 2M4 26H37L73 38M73 10L44 20L73 30M10 20H28M23 16L28 20L23 24"/></svg><strong>1D 血管网络</strong><span>编辑管径、局部病变与边界波形</span></a>
+<a href="surface.html"><svg viewBox="0 0 84 40"><ellipse cx="18" cy="20" rx="7" ry="15"/><ellipse cx="62" cy="20" rx="6" ry="11"/><path d="M18 5L62 9M18 35L62 31M32 6Q46 20 32 34M47 8Q60 20 47 32M25 20H68"/></svg><strong>3D 几何研究</strong><span>旋转查看血管表面，导出 STL</span></a>
+<a href="multiscale.html?study=mixed"><svg viewBox="0 0 84 40"><path d="M2 20H10L15 12L22 28L29 12L34 20H43M43 14H58L79 3M43 26H58L79 37M79 12L65 20L79 28M43 14V26"/></svg><strong>多尺度耦合</strong><span>连接 0D 与 1D 组件，检查接口守恒</span></a>
+<a href="multiscale.html?study=sensitivity"><svg viewBox="0 0 84 40"><path d="M8 3V36H78M14 29L32 24L48 10L73 4M14 29L32 28L48 22L73 21M14 29L32 30L48 32L73 32"/></svg><strong>参数敏感性</strong><span>局部扰动、Morris 与 Sobol / Jansen</span></a>
+<a href="multiscale.html?study=inverse"><svg viewBox="0 0 84 40"><path d="M7 35C30 34 33 1 75 6"/><circle cx="12" cy="30" r="2"/><circle cx="30" cy="28" r="2"/><circle cx="43" cy="12" r="2"/><circle cx="59" cy="12" r="2"/><circle cx="71" cy="4" r="2"/></svg><strong>参数反演</strong><span>导入观测，设置参数边界并拟合</span></a>
+</div>
+<section><div class="row"><h2>算例库</h2><input id="search" type="search" placeholder="搜索名称、类型或来源" aria-label="搜索算例"></div>
+<div class="row"><nav id="filters"></nav><span id="count" role="status"></span></div>
+<div id="examples"></div></section>
+<footer>验证范围限于原始算例和所列观测量。导入的是可编辑副本，修改后需重新核对。</footer>
+</main></body></html>

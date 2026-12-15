@@ -5,6 +5,33 @@ on:
 permissions:
   contents: read
 jobs:
+  editor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: saitoasukakawaii/EONCardio0D
+          ref: f7b6626fcbb5312e84d9032d8e1c4be82cd4736e
+          path: zero
+      - uses: actions/checkout@v5
+        with:
+          repository: saitoasukakawaii/EONCardioCoupling
+          ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
+          path: coupling
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: |
+          python -m pip install pyyaml playwright
+          python packaging/stage_editors.py zero engine
+          mkdir engine/native
+          cp coupling/tools/multiscale_graph.py engine/native/
+          node tests/editor.mjs engine
+          for model in stenosis aneurysm; do
+            python coupling/tools/multiscale_graph.py "engine/$model.eon" --out "$model.json"
+          done
+          CHROME=$(which google-chrome) python tests/test_workbench.py engine
   native:
     strategy:
       matrix:
@@ -84,6 +111,14 @@ jobs:
             -DEON_CARDIO1D_SOURCE_DIR="$PWD/one" -DEON_CARDIO0D_SOURCE_DIR="$PWD/zero" \
             -DHREATS_NATIVE=OFF -DHREATS_STRICT_FP=ON -DUSE_OpenMP=OFF -DEONCARDIO1D_ALLOW_FETCH_DEPS=OFF
           cmake --build solver --target eon-multiscale --parallel 3
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run the two geometries produced by the editor
+        run: |
+          python3 packaging/stage_editors.py zero lesion-test
+          node tests/editor.mjs lesion-test
+          python3 tests/check_lesions.py lesion-test upstream/tools/multiscale_graph.py solver/eon-multiscale
       - name: Run the actual Studio process adapter and audit raw SI volume exchanges
         run: |
           export LD_LIBRARY_PATH="$PWD/build"
@@ -204,9 +239,10 @@ jobs:
           # GCC 16 defaults to C++20; the pinned 0D parser uses the C++17
           # filesystem u8string contract. Set an explicit baseline, while
           # allowing 1D and mixed targets to request cxx_std_20 themselves.
-          cmake -S coupling -B build-mixed-win -G Ninja \
+          cmake -S packaging/workbench -B build-mixed-win -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
             -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DEON_COUPLING_SOURCE_DIR="$(cygpath -m "$PWD/coupling")" \
             -DEON_CARDIO1D_SOURCE_DIR="$(cygpath -m "$PWD/upstream-cardio1d")" \
             -DEON_CARDIO0D_SOURCE_DIR="$(cygpath -m "$PWD/upstream-cardio0d")" \
             -DEON_FETCH_DEPS=ON -DEON_WINDOWS_APP=OFF \
@@ -218,7 +254,9 @@ jobs:
             -DFFTW3_FORTRAN_INCLUDE_DIR="$(cygpath -m /ucrt64/include)" \
             -DHREATS_NATIVE=OFF -DHREATS_STRICT_FP=ON -DUSE_OpenMP=OFF \
             -DEONCARDIO1D_ALLOW_FETCH_DEPS=OFF
-          cmake --build build-mixed-win --target eon-multiscale eon-cardio0d HREATS-TFBLAB eon-micro --parallel 3
+          cmake --build build-mixed-win --target eon-multiscale eon-transient eon-cardio0d HREATS-TFBLAB eon-micro --parallel 3
+          cmake -S upstream-cardio0d/gui/plot -B plot-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-include cstdint"
+          cmake --build plot-build --target eon-plot --parallel 3
           cmake -S wave -B wave-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build wave-build --parallel 3
           cmake -S opt -B opt-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_CXX_STANDARD=17
@@ -256,6 +294,8 @@ jobs:
       - name: Verify relocated WPF app, transient and periodic runs and raw SI exports
         shell: pwsh
         run: |
+          python upstream-cardio0d/gui/artery/check_wave.py mixed-payload/eon-multiscale.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B packaging/test_portable.py EONStudio.zip evidence
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B coupling/tests/audit_multiscale_gui.py evidence/native/output

@@ -11,6 +11,7 @@ import zipfile
 
 from stage_windows import sha
 from audit_modules import audit
+from check_editors import check_editors
 
 
 def test(archive, evidence):
@@ -24,6 +25,15 @@ def test(archive, evidence):
                if not key.upper().startswith(("PYTHON", "DOTNET", "MSYSTEM", "CONDA", "VIRTUAL_ENV"))}
         system = Path(os.environ["SystemRoot"])
         env["PATH"] = os.pathsep.join([str(system / "System32"), str(system)])
+        check_editors(root,env)
+        host = subprocess.run([str(root / "EONStudio.exe"), "--smoke-editors"], cwd=tmp, env=env, timeout=125)
+        if host.returncode == 77:
+            print("WebView2 runtime unavailable on test host, embedded window check skipped")
+        elif host.returncode:
+            error = Path(tmp) / "smoke-error.txt"
+            if error.exists():
+                print(error.read_text(encoding="utf-8"), file=sys.stderr)
+            host.check_returncode()
         proc = subprocess.run([str(root / "EONStudio.exe"), "--smoke-bundle", str(evidence)],
                               cwd=tmp, env=env, timeout=480)
         error = Path(tmp) / "smoke-error.txt"
@@ -62,7 +72,7 @@ def test(archive, evidence):
             raise ValueError("Portable package changed while testing")
         receipt = {"zip_sha256": original, "zip_bytes": archive.stat().st_size,
                    "app_sha256": sha(root / "EONStudio.exe"), "engine_index_sha256": sha(index),
-                   "studio": os.getenv("STUDIO_HEAD"), "relocated": True, "system_path_only": True}
+                   "studio": os.getenv("STUDIO_HEAD"), "embedded_editor": host.returncode == 0, "relocated": True, "system_path_only": True}
         (evidence / "package.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
         print(json.dumps(receipt))
 

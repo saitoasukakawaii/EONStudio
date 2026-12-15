@@ -6,6 +6,10 @@ from pathlib import Path
 import shutil
 import urllib.request
 import zipfile
+from stage_editors import stage
+
+YAML_URL = "https://files.pythonhosted.org/packages/97/c9/39d5b874e8b28845e4ec2202b5da735d0199dbe5b8fb85f91398814a9a46/pyyaml-6.0.3-cp313-cp313-win_amd64.whl"
+YAML_SHA256 = "79005a0d97d5ddabfeeea4cf676af11e647e41d81c9a7722a193022accdb6b7c"
 
 PYTHON_URL = "https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-amd64.zip"
 PYTHON_SHA256 = "76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0"
@@ -34,7 +38,16 @@ def build(app, native, archive, cache):
     shutil.copytree("module-data", engine / "cases")
     with zipfile.ZipFile(cache) as python:
         python.extractall(engine / "python")
-    for relative in ("native/eon-multiscale.exe", "native/multiscale_graph.py",
+    wheel = cache.with_name("yaml.whl")
+    if not wheel.exists():
+        with urllib.request.urlopen(YAML_URL, timeout=120) as src, wheel.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+    if sha(wheel) != YAML_SHA256:
+        raise ValueError("PyYAML wheel mismatch")
+    with zipfile.ZipFile(wheel) as yaml:
+        yaml.extractall(engine / "python")
+    stage(Path("upstream-cardio0d"), engine)
+    for relative in ("native/eon-plot.exe", "native/eon-transient.exe", "native/eon-multiscale.exe", "native/multiscale_graph.py",
                      "python/python.exe", "python/python313.zip", "python/LICENSE.txt"):
         if not (engine / relative).is_file():
             raise ValueError("Missing runtime file: " + relative)
