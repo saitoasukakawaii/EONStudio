@@ -396,7 +396,7 @@ public partial class MainWindow : Window
         copy.Connect.Execute(((object)edge.B,(object)edge.A));
         if (copy.Edges.Count!=4) throw new InvalidDataException("Connection editing failed");
         copy.Export(true);
-        Channels.ItemsSource=new[] { new Trace("Smoke [Pa]",[0,0.1,0.2],[1,3,2]) };
+        Channels.ItemsSource=new[] { new Trace("Smoke",[0,0.1,0.2],[1,3,2],"Pa") };
         Channels.SelectedIndex=0;
         PlotTab.IsActive=true;
         await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);

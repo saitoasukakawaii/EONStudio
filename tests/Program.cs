@@ -85,6 +85,7 @@ stop.Cancel();
 try { await task.WaitAsync(TimeSpan.FromSeconds(5)); throw new Exception("Cancelled run accepted"); }
 catch (OperationCanceledException) {}
 File.WriteAllText(Path.Combine(root,"complete.json"),"""{"status":"completed","mode":"periodic","converged":false}""");
+File.WriteAllText(Path.Combine(root,"periodic_channels.csv"),"channel,kind,abs_tol,junction\np_0,pressure_pa,1,\nq_0,flow_m3_s,1e-9,\n");
 File.WriteAllText(Path.Combine(root,"periodic_last.csv"),"phase_s,p_0,q_0\n0.1,42,1\n0.2,56,2\n");
 var settings=JsonNode.Parse("""{"hr":300,"periodic":{"phases":2,"max_cycles":2,"consecutive":2}}""")!;
 var metadata=JsonNode.Parse("""{"period_s":0.2,"phases":2,"max_cycles":2,"required_stable_cycles":2,"cycles":2,"stable_cycles":1,"converged":false,"accepted_steps":4}""")!;
