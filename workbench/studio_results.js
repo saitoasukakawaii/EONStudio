@@ -48,6 +48,13 @@ function graphs(result){
         specs.push({title:"机械功率通量",xlabel:"Time (s)",ylabel:"Power (W)",series:["近端","远端","差值"].map(
             (name,i)=>({name,p:rows.map(r=>[r[0],r[i+1]])}))});
     }
+    if(result.Files["stenosis.csv"]){
+        const rows=csv("stenosis.csv");
+        specs.unshift({title:"狭窄压降与输入压差",xlabel:"Time (s)",ylabel:"Pressure drop (Pa)",
+            series:["黏性项","分离项","准稳态总压降","输入压差"].map((name,i)=>({name,p:rows.map(r=>[r[0],r[i+2]])}))});
+        specs.push({title:"准稳态耗散功率",xlabel:"Time (s)",ylabel:"Power (W)",
+            series:[{name:"耗散",p:rows.map(r=>[r[0],r[6]])}]});
+    }
     if(result.Files["scattering.csv"]){
         const rows=csv("scattering.csv");
         for(const [title,i] of [["带载散射幅值",1],["对称假设下的散射幅值",5]]){

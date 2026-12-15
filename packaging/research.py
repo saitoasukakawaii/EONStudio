@@ -71,12 +71,21 @@ def files(root, names):
     return {n:(root/n).read_text(encoding='utf-8') for n in names if (root/n).is_file()}
 
 
+def loss_parameters(body):
+    return (number(body,'lossLength',.1,177)*.001,number(body,'lossPercent',0,99)*.01,
+            number(body,'viscosity',.1,20)*.001,number(body,'kt',0,10))
+
+
 def lesion(root, body):
     header, rows = table(root/'model.csv',body.get('model'),[PRESSURE,FLOW])
     args = [BIN/('eon-lesion.exe' if os.name=='nt' else 'eon-lesion'), 'model.csv','analysis']
     if body.get('reference') is not None:
         table(root/'reference.csv',body['reference'],[','.join(header)])
         args.extend(['--reference','reference.csv'])
+    if body.get('loss') is True:
+        if len(header)!=7 or body.get('kind')!='wave':
+            raise ValueError('有向狭窄压降需要近端流量及三点数据')
+        args.extend(['--stenosis',*map(str,loss_parameters(body))])
     if len(header)==7:
         area = number(body,'area',.001,100000)*1e-6
         args.extend(['--rho',str(number(body,'rho',500,2000)),'--area',str(area)])
@@ -91,7 +100,7 @@ def lesion(root, body):
                 args.append('--symmetric')
     execute(root,args)
     out = root/'analysis'
-    report = files(out,['summary.csv','flux.csv','scattering.csv','errors.csv','report.md'])
+    report = files(out,['summary.csv','flux.csv','scattering.csv','errors.csv','stenosis.csv','report.md'])
     report.update(files(root,['model.csv','reference.csv']))
     summary = next(csv.DictReader(io.StringIO(report['summary.csv'])))
     message = '平均压降 %.5g Pa' % float(summary['drop_pa'])
@@ -226,6 +235,14 @@ def run(body):
             elif kind=='fit':
                 if body.get('model') is not None:
                     table(root/'observations.csv',body['model'],[OBS],2000)
+            elif kind=='branch':
+                value=number(body,'threshold',.001,100000)
+            elif kind=='heart-loss':
+                value=number(body,'scale',1,1.5)
+                with (root/'stenoses.csv').open('w',newline='') as f:
+                    writer=csv.writer(f)
+                    writer.writerow(['id','length_m','area_loss','mu_pa_s','kt'])
+                    writer.writerow([5,*loss_parameters(body)])
             elif kind!='micro':
                 raise ValueError('未知实验类型')
             execute(root,[sys.executable,'-I','-B','-X','utf8',BIN/'lab.py',kind,str(value)])
@@ -235,13 +252,21 @@ def run(body):
                 region = profile(root,body)
                 result['Region'] = region
                 result['Files']['region.json'] = json.dumps(region,allow_nan=False)
+            elif kind=='branch':
+                result['Files']=files(root,['branch.yaml','control.yaml','response.json'])
+                for case in ('branch','control'):
+                    for name,data in files(root/('results_'+case),['cuff_nodes.csv','cuff_segments.csv','junctions.csv']).items():
+                        result['Files'][case+'-'+name]=data
+            elif kind=='heart-loss':
+                result['Files']=files(root/'loop',['stenoses.csv','stenosis_parameters.csv','heart.csv','beats.csv'])
+                result['Files'].update(files(root,['actual.csv','arteries.csv']))
             elif kind=='micro':
                 result['Files'] = files(root,['trace.csv','pairedTree.yaml'])
             else:
                 site = kind.split('-')[1]
                 folder,name = ('results','cuff_'+site) if kind.startswith('zero') else ('results_'+site,'cuff')
                 result['Files'] = files(root,[p.name for p in root.glob('*.yaml')])
-                result['Files'].update(files(root/folder,[name+'.csv','junctions.csv']))
+                result['Files'].update(files(root/folder,[name+'.csv','junctions.csv','cuff_segments.csv','cuff_nodes.csv']))
         config = {k:v for k,v in body.items() if k not in ('model','reference','inlet') and type(v) in (str,float,int,bool)}
         config['modules'] = json.loads((BIN/'modules.json').read_bytes())
         result['Files']['settings.json'] = json.dumps(config,indent=2,allow_nan=False)

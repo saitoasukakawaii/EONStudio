@@ -98,7 +98,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio1D
-          ref: 4381081507b197c83f1d2dac65d65d39d9007a11
+          ref: 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
           path: one
       - uses: actions/setup-dotnet@v5
         with:
@@ -154,7 +154,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio1D
-          ref: 4381081507b197c83f1d2dac65d65d39d9007a11
+          ref: 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
           path: upstream-cardio1d
       - uses: actions/checkout@v5
         with:
@@ -164,7 +164,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONWaveAnalysis
-          ref: 3ec5a568b86026cda1b85a6f5d6386ead21c78ca
+          ref: b0f7eb72a2d1cf1ea923c6b4b00b63ded5c8b403
           path: wave
       # Match the dependency revisions already declared by the pinned 0D/1D sources.
       - uses: actions/checkout@v5
@@ -274,7 +274,7 @@ jobs:
             --objdump "$prefix/objdump.exe" --package-receipt native-dependency-packages.txt `
             --output mixed-payload --coupling-revision c223b898974ca1a7efc2667b9a3823cd633c2b24 `
             --cardio0d-revision f7b6626fcbb5312e84d9032d8e1c4be82cd4736e `
-            --cardio1d-revision 4381081507b197c83f1d2dac65d65d39d9007a11
+            --cardio1d-revision 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B packaging/modules.py "$prefix"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -55,10 +55,17 @@ def network(kind, scale):
         for row in loads:
             row['r_pa_s_m3']=float(row['r_pa_s_m3'])*scale
             writer.writerow(row)
-    if kind=='heart':
+    if kind in ('heart','heart-loss'):
         inputs('heart.csv')
         run('eon-heart','arteries.csv','actual.csv','heart.csv','loop','--resistance','total',
-            '--beats','20','--steps','8570','--stride','10')
+            '--beats','20','--steps','8570','--stride','10',
+            *(['--stenoses','stenoses.csv'] if kind=='heart-loss' else []))
+        if kind=='heart-loss':
+            local=read('loop/stenoses.csv')
+            plot('狭窄两侧压力',local,'t','upstream_pa','Time [s]','Pressure [mmHg]',1,1/MMHG,'downstream_pa','上游  /  下游')
+            plot('有向压降',local,'t','drop_pa','Time [s]','Pressure [Pa]')
+            plot('局部耗散功率',local,'t','power_w','Time [s]','Power [W]')
+            plot('局部小扰动系数',local,'t','isolated_r','Time [s]','Coefficient',1,1,'isolated_t','反射  /  透射')
         run('eon-wave','loop/tree.csv','loop/signals.csv','waves','--rho','1060',
             '--valve','0','--beat','--events','0.02')
         last=read('loop/beats.csv')[-1]
@@ -91,6 +98,46 @@ def network(kind, scale):
     plot('入口压力分离',w,'t_s','pf_pa','Time [s]','Pressure change [mmHg]',1,1/MMHG,'pb_pa','前向  /  后向')
     plot('入口方向波强度',w,'t_s','wif_W_m2_s2','Time [s]','WI [W/(m² s²)]',1,1,'wib_W_m2_s2','前向  /  后向')
     return note
+
+
+def monitor(folder):
+    segments=read(folder+'/cuff_segments.csv')
+    summaries=[]
+    for vessel in sorted({row['vessel'] for row in segments}):
+        rows=[row for row in segments if row['vessel']==vessel]
+        tag=' · 血管 '+vessel
+        plot('中心面积比'+tag,rows,'end_s','area_ratio','Time [s]','A/A0')
+        plot('中心跨壁压'+tag,rows,'end_s','ptm_mmhg','Time [s]','Pressure [mmHg]')
+        plot('中心流量'+tag,rows,'end_s','flow_m3_s','Time [s]','Flow [mL/s]',1,1e6)
+        plot('窗内径向速度峰值'+tag,rows,'peak_s','peak_radial_velocity_m_s','Time [s]','Velocity [m/s]')
+        duration=sum(float(r['compressed_s']) for r in rows)
+        summaries.append(f'血管 {vessel} 中心负跨壁压 {duration:.5g} s')
+    nodes=read(folder+'/cuff_nodes.csv')
+    for node in sorted({row['node'] for row in nodes}):
+        rows=[row for row in nodes if row['node']==node]
+        tag=' · 节点 '+node
+        plot('节点总压'+tag,rows,'last_mid_s','last_head_Pa','Time [s]','Total pressure [Pa]')
+        plot('窗内最大正压跳'+tag,rows,'end_s','peak_jump_Pa','Window end [s]','Pressure jump [Pa]')
+    return ' · '.join(summaries)
+
+
+def branch(threshold):
+    inputs('branch.yaml','pressure.txt')
+    source=Path('branch.yaml').read_text()
+    if source.count('transmission: 1')!=1:
+        raise ValueError('unexpected branch template')
+    Path('control.yaml').write_text(source.replace('transmission: 1','transmission: 0')
+                                    .replace('results_branch','results_control'))
+    for case in ['branch','control']:
+        run('HREATS-TFBLAB','-i',case+'.yaml')
+    text=subprocess.check_output([sys.executable,'-I','-B',BIN/'cuff_response.py','results_branch','results_control',
+                                  '--start','1','--stop','1.25','--threshold-pa',str(threshold)],
+                                  stdin=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=20)
+    Path('response.json').write_bytes(text)
+    first={n['node']:n['first_s'] for n in json.loads(text)['nodes']}
+    delay=('未同时达到阈值' if first[3] is None or first[4] is None else
+           f'首次响应时差 {(first[4]-first[3])*1000:.4g} ms')
+    return f'袖带出口 3 → 分叉 4 · {threshold:g} Pa · '+delay+' · '+monitor('results_branch')
 
 
 def cuff(kind, peak):
@@ -129,6 +176,8 @@ def cuff(kind, peak):
                 raise ValueError('unexpected transmission')
             lines[index]=start+'transmission: '+repr(float(settings[segment]))+tail[len(old):]
         source='\n'.join(lines)+'\n'
+        if kind=='one-arm' and 'cuffMonitor' not in source:
+            source=source.replace('solver: {','solver: {cuffMonitor: true, junctionRiemann: true, ')
     Path(name).write_text(source,encoding='utf-8')
     run(exe,*args)
     table=read(output)
@@ -141,8 +190,9 @@ def cuff(kind, peak):
             plot('跨壁压 · '+key[4:],table,'time_s',key,'Time [s]','Pressure [mmHg]')
     if kind.startswith('one'):
         j=read('results_'+site+'/junctions.csv')[0]
-        return '气压峰值 %.3f mmHg    ·    节点求解 %s 次    ·    最大流量不平衡 %.3g m³/s' % (
+        note='气压峰值 %.3f mmHg    ·    节点求解 %s 次    ·    最大流量不平衡 %.3g m³/s' % (
             max(plots[0]['Y']),j['solves'],float(j['max_mass_error_m3_s']))
+        return note+' · '+monitor('results_'+site) if config.is_file() else note
     return '实际气压峰值 %.3f mmHg    ·    %d 个采样点    ·    合成输入' % (max(plots[0]['Y']),len(table))
 
 
@@ -178,7 +228,9 @@ def fit():
 
 
 def main(kind, value):
-    if kind in ('periodic','heart'):
+    if kind=='branch':
+        return branch(value)
+    if kind in ('periodic','heart','heart-loss'):
         return network(kind,value)
     if kind in ('zero-arm','zero-wrist','one-arm','one-wrist'):
         return cuff(kind,value)
