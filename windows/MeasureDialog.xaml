@@ -1,0 +1,36 @@
+<Window x:Class="EONStudio.MeasureDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+ Title="波形测量" Background="#F3F7FA" Width="980" Height="650" MinWidth="740" MinHeight="530"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI">
+ <DockPanel Margin="22">
+  <TextBlock x:Name="Caption" DockPanel.Dock="Top" Foreground="#315E75" TextTrimming="CharacterEllipsis"/>
+  <DockPanel DockPanel.Dock="Top" Margin="0,10,0,14">
+   <Button DockPanel.Dock="Right" Content="导出统计 CSV" Click="SaveStats" Background="#00796F" Foreground="White"/>
+   <Button DockPanel.Dock="Right" Content="全段" Click="Reset"/>
+   <TextBlock Text="测量通道" VerticalAlignment="Center" Margin="0,0,14,0"/>
+   <ComboBox x:Name="Channels" DisplayMemberPath="Label" VerticalAlignment="Center" SelectionChanged="Choose"/>
+  </DockPanel>
+  <StackPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+   <DockPanel>
+    <TextBlock x:Name="ReadA" Width="280" VerticalAlignment="Center" Foreground="#006F70" FontWeight="SemiBold"/>
+    <Slider x:Name="PointA" Minimum="0" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1"
+     LargeChange="1" ValueChanged="MovePoint"/>
+   </DockPanel>
+   <DockPanel Margin="0,8,0,12">
+    <TextBlock x:Name="ReadB" Width="280" VerticalAlignment="Center" Foreground="#AA491C" FontWeight="SemiBold"/>
+    <Slider x:Name="PointB" Minimum="0" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1"
+     LargeChange="1" ValueChanged="MovePoint"/>
+   </DockPanel>
+   <Border Background="#122C47" CornerRadius="6" Padding="16,12">
+    <StackPanel>
+     <TextBlock x:Name="Difference" FontSize="16" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap"/>
+     <TextBlock x:Name="Statistics" Foreground="#D2E6F4" Margin="0,7,0,0" TextWrapping="Wrap"/>
+    </StackPanel>
+   </Border>
+   <TextBlock Text="拖动 A、B 或用方向键逐点调整。统计包含两个端点，均值按采样点等权计算。" Margin="0,8,0,0" Foreground="#526B81"/>
+  </StackPanel>
+  <plot:WpfPlot x:Name="Plot"/>
+ </DockPanel>
+</Window>

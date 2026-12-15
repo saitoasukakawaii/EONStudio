@@ -162,6 +162,17 @@ public partial class MainWindow
         return path;
     }
 
+    void MeasureWave(object sender,RoutedEventArgs e)
+    {
+        if (displayed==null || curves.Count==0) return;
+        try
+        {
+            var dialog=new MeasureDialog(VisibleCurves(),displayed.Periodic,ResultSource.Text) { Owner=this };
+            dialog.ShowDialog();
+        }
+        catch (Exception ex) { Message(ex.Message,true); }
+    }
+
     async void ShowProfiles(object sender,RoutedEventArgs e)
     {
         if (active!=null || displayed==null || lastRun is not string folder) return;

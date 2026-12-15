@@ -2,12 +2,13 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
- Title="沿程分布" Background="#F4F7FB" Width="940" Height="600" MinHeight="420" MinWidth="710"
+ Title="沿程分布" Background="#F4F7FB" Width="1020" Height="675" MinHeight="530" MinWidth="790"
  WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI">
  <DockPanel Margin="20">
   <TextBlock x:Name="SourceLabel" DockPanel.Dock="Top" Foreground="#315E75" TextTrimming="CharacterEllipsis"/>
   <DockPanel DockPanel.Dock="Top" Margin="0,12">
-   <Button DockPanel.Dock="Right" Content="导出 CSV" Click="ExportSlice" Background="#00796F" Foreground="White"/>
+   <Button DockPanel.Dock="Right" Content="导出当前帧" Click="ExportSlice" Background="#00796F" Foreground="White"/>
+   <Button DockPanel.Dock="Right" Content="测量单元波形" Click="MeasureCell"/>
    <CheckBox DockPanel.Dock="Right" x:Name="Practical" Content="常用单位" VerticalAlignment="Center" Margin="12,0"
     Checked="Redraw" Unchecked="Redraw"/>
    <ComboBox DockPanel.Dock="Right" x:Name="Quantity" Width="130" VerticalAlignment="Center" SelectionChanged="Redraw"/>
@@ -23,6 +24,53 @@
    <Slider x:Name="Frame" Minimum="0" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1"
     LargeChange="1" ValueChanged="Redraw" VerticalAlignment="Center" Margin="10,0"/>
   </DockPanel>
-  <plot:WpfPlot x:Name="Plot"/>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" x:Name="Legend">
+   <TextBlock DockPanel.Dock="Right" x:Name="ScaleMax" Width="125" TextAlignment="Right" Foreground="#284860"/>
+   <TextBlock DockPanel.Dock="Left" x:Name="ScaleMin" Width="125" Foreground="#284860"/>
+   <Border x:Name="Ramp" Height="12" CornerRadius="3"/>
+  </DockPanel>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,9,0,0">
+   <TextBlock x:Name="CellReadout" Width="410" VerticalAlignment="Center" Foreground="#154C65" FontWeight="SemiBold"/>
+   <Slider x:Name="Cell" Minimum="0" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1"
+    LargeChange="1" ValueChanged="MoveCell" VerticalAlignment="Center" Margin="10,0"/>
+  </DockPanel>
+  <TabControl x:Name="View" SelectionChanged="ChangeView" Padding="10" Background="White">
+   <TabItem Header="沿程曲线" Padding="16,7">
+    <plot:WpfPlot x:Name="Plot"/>
+   </TabItem>
+   <TabItem Header="时空云图" Padding="16,7">
+    <DockPanel Margin="5">
+     <TextBlock DockPanel.Dock="Top" x:Name="HeatTitle" Foreground="#315E75" Margin="0,0,0,10"/>
+     <Grid DockPanel.Dock="Bottom" Margin="78,6,0,0">
+      <TextBlock Text="0"/>
+      <TextBlock x:Name="AxisTitle" HorizontalAlignment="Center"/>
+      <TextBlock x:Name="Endpoint" HorizontalAlignment="Right"/>
+     </Grid>
+     <Grid Width="78" DockPanel.Dock="Left">
+      <TextBlock x:Name="StartTime" VerticalAlignment="Top"/>
+      <TextBlock x:Name="MidTime" VerticalAlignment="Center"/>
+      <TextBlock x:Name="EndTime" VerticalAlignment="Bottom"/>
+     </Grid>
+     <Grid x:Name="Heat" ClipToBounds="True" SizeChanged="ResizeMap" Cursor="Cross"
+      MouseLeftButtonDown="Pick" MouseMove="Hover" ToolTipService.InitialShowDelay="120">
+      <Image x:Name="Pixels" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+      <Canvas IsHitTestVisible="False">
+       <Line x:Name="RowMarker" Stroke="White" StrokeThickness="1.5" StrokeDashArray="5 3"/>
+       <Line x:Name="ColMarker" Stroke="White" StrokeThickness="1.5" StrokeDashArray="5 3"/>
+       <Ellipse x:Name="FocusPoint" Stroke="White" StrokeThickness="2" Fill="#122C47" Width="10" Height="10"/>
+      </Canvas>
+     </Grid>
+    </DockPanel>
+   </TabItem>
+   <TabItem Header="血管网络" Padding="16,7">
+    <DockPanel Margin="5">
+     <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="#315E75" Margin="0,0,0,10"
+      Text="1D 域内连接示意图 · 色带从起点到终点，数字为节点编号。点击血管选择单元，灰色表示缺少该物理量。"/>
+     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+      <Canvas x:Name="Network" Background="#F5F8FA"/>
+     </ScrollViewer>
+    </DockPanel>
+   </TabItem>
+  </TabControl>
  </DockPanel>
 </Window>

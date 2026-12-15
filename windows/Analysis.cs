@@ -40,13 +40,13 @@ internal static class Analysis
     }
 }
 
-internal sealed record Vessel(int Domain,string Name,int Count,double Length)
+internal sealed record Vessel(int Domain,string Name,int Count,double Length,int Start,int End)
 {
     public string Label => $"D{Domain} · {Name}";
     public double[] X { get; }=Enumerable.Range(0,Count).Select(i=>(i+0.5)*(Length/Count)).ToArray();
 }
 
-internal sealed class Profiles
+internal sealed partial class Profiles
 {
     public readonly Vessel[] Vessels;
     public readonly double[] Times;
@@ -87,7 +87,9 @@ internal sealed class Profiles
                     name.Length==0 || name.Any(c=>!char.IsAsciiLetterOrDigit(c) && c!='_'))
                     throw new InvalidDataException("血管几何参数无效");
                 total+=n;
-                vessels.Add(new Vessel(d,name,n,length));
+                int start=node["sn"]!.GetValue<int>(),end=node["tn"]!.GetValue<int>();
+                if (start<1 || end<1 || start==end) throw new InvalidDataException("血管端点无效");
+                vessels.Add(new Vessel(d,name,n,length,start,end));
             }
         }
         if (vessels.Count==0 || vessels.Select(v=>v.Label).Distinct().Count()!=vessels.Count)
