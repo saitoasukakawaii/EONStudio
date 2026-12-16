@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace EONStudio;
 
-internal enum Provider { Codex, OpenAI, Gemini, DeepSeek }
+internal enum Provider { Codex, OpenAI, GeminiCli, DeepSeek, Gemini }
 
 internal static class Providers
 {
@@ -22,21 +22,21 @@ internal static class Providers
     };
     public static string KeyName(Provider provider)=>provider switch
     {
-        Provider.OpenAI=>"OPENAI_API_KEY",Provider.Gemini=>"GEMINI_API_KEY",
+        Provider.OpenAI=>"OPENAI_API_KEY",Provider.Gemini or Provider.GeminiCli=>"GEMINI_API_KEY",
         Provider.DeepSeek=>"DEEPSEEK_API_KEY",_=>""
     };
     public static string[] Presets(Provider provider)=>provider switch
     {
         Provider.OpenAI=>["gpt-6.2-sol","gpt-6.3-astra"],
-        Provider.Gemini=>["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-3.5-flash-lite"],
+        Provider.Gemini or Provider.GeminiCli=>["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-3.5-flash-lite"],
         Provider.DeepSeek=>["deepseek-flash","deepseek-v4-pro"],
         _=>[]
     };
     public static string[] Levels(Provider provider,string model)=>provider switch
     {
         Provider.DeepSeek=>["off","low","high","max"],
-        Provider.Gemini when model is "gemini-4-hydrogen" or "gemini-4-neon"=>["low","medium","high","xhigh"],
-        Provider.Gemini=>["low","medium","high"],
+        Provider.Gemini or Provider.GeminiCli when model is "gemini-4-hydrogen" or "gemini-4-neon"=>["low","medium","high","xhigh"],
+        Provider.Gemini or Provider.GeminiCli=>["low","medium","high"],
         _=>["low","medium","high","xhigh","max"]
     };
 

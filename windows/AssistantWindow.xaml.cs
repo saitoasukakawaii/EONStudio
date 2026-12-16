@@ -12,10 +12,11 @@ public partial class AssistantWindow : Window
     readonly List<Exchange> log=[];
     Func<Task<string>> selection;
     CancellationTokenSource? active;
-    static string? chosen;
+    static string? chosen,chosenGemini;
     Provider Service => (Provider)Mode.SelectedIndex;
     bool Api => Service!=Provider.Codex;
-    string CurrentKey => UseEnv.IsChecked==true?App.EnvironmentKeys.GetValueOrDefault(Service)??"":Key.Password;
+    string? StartupKey => App.EnvironmentKeys.GetValueOrDefault(Service==Provider.GeminiCli?Provider.Gemini:Service);
+    string CurrentKey => UseEnv.IsChecked==true?StartupKey??"":Key.Password;
     Dictionary<string,string[]> accountLevels=new();
     Func<ParameterEdit,Task<bool>>? commit;
     string? target;
@@ -28,6 +29,7 @@ public partial class AssistantWindow : Window
         this.selection=selection;
         InsertButton.Content=insertTitle;
         Executable.Text=chosen??FindCli()??"未找到官方 Codex CLI";
+        GeminiExecutable.Text=chosenGemini??GeminiCli.Find()??"未找到官方 gemini-api.exe";
         Mode.SelectedIndex=0;
         Model.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>UpdateLevels(Model.Text)));
         Closed+=(_,_)=>{ active?.Cancel(); Key.Clear(); log.Clear(); };
@@ -85,6 +87,13 @@ public partial class AssistantWindow : Window
         Reset(this,new RoutedEventArgs());
         Mode.SelectedIndex=1;
         Key.Password="test-only";
+        Mode.SelectedIndex=(int)Provider.GeminiCli;
+        if(Key.Password.Length!=0||GeminiPanel.Visibility!=Visibility.Visible||!Model.Text.StartsWith("gemini-"))
+            throw new InvalidDataException("Gemini CLI settings or credential isolation failed");
+        Key.Password="test-only";
+        Mode.SelectedIndex=(int)Provider.DeepSeek;
+        if(Key.Password.Length!=0||GeminiPanel.Visibility!=Visibility.Collapsed||!Model.Text.StartsWith("deepseek-"))
+            throw new InvalidDataException("DeepSeek settings or credential isolation failed");
         Mode.SelectedIndex=0;
         if(Key.Password.Length!=0 || ApiPanel.Visibility!=Visibility.Collapsed)
             throw new InvalidDataException("Assistant retained API credentials after switching");
@@ -106,6 +115,17 @@ public partial class AssistantWindow : Window
         ClearHistory();
     }
 
+    void BrowseGemini(object sender,RoutedEventArgs e)
+    {
+        var picker=new OpenFileDialog {Title="选择 Google 官方 Gemini API CLI",Filter="Gemini API CLI|gemini-api.exe"};
+        if(picker.ShowDialog(this)!=true||
+           !Path.GetFileName(picker.FileName).Equals("gemini-api.exe",StringComparison.OrdinalIgnoreCase))return;
+        GeminiExecutable.Text=chosenGemini=picker.FileName;
+        UseEnv.IsChecked=false;
+        Key.Clear();
+        ClearHistory();
+    }
+
     static void Browser(Uri url) => Process.Start(new ProcessStartInfo(url.AbsoluteUri){UseShellExecute=true});
     void Visit(string address)
     {
@@ -113,8 +133,9 @@ public partial class AssistantWindow : Window
         catch { Status.Text="请在浏览器中访问 "+address; }
     }
     void Guide(object s,RoutedEventArgs e) => Visit("https://developers.openai.com/codex/cli/");
+    void GeminiGuide(object s,RoutedEventArgs e) => Visit("https://github.com/google-gemini/gemini-api-cli");
     void KeyPage(object s,RoutedEventArgs e) => Visit(Service switch {
-        Provider.Gemini=>"https://aistudio.google.com/apikey",
+        Provider.Gemini or Provider.GeminiCli=>"https://aistudio.google.com/apikey",
         Provider.DeepSeek=>"https://platform.deepseek.com/api_keys",
         _=>"https://platform.openai.com/api-keys"});
 
@@ -131,7 +152,8 @@ public partial class AssistantWindow : Window
         await Perform("正在读取所选服务的模型列表…",async token=>{
             var before=Model.Text;
             string[] list;
-            if(Api)list=await Providers.Models(Service,CurrentKey,token);
+            if(Service==Provider.GeminiCli)list=await GeminiCli.Models(GeminiExecutable.Text,CurrentKey,token);
+            else if(Api)list=await Providers.Models(Service,CurrentKey,token);
             else
             {
                 await Codex.Run(Executable.Text,Path.Combine(Tools.Home,"Codex"),async rpc=>{
@@ -177,11 +199,13 @@ public partial class AssistantWindow : Window
     {
         AccountPanel.Visibility=Api?Visibility.Collapsed:Visibility.Visible;
         ApiPanel.Visibility=Api?Visibility.Visible:Visibility.Collapsed;
+        GeminiPanel.Visibility=Service==Provider.GeminiCli?Visibility.Visible:Visibility.Collapsed;
         Key.Clear();
         UseEnv.IsChecked=false;
         UseEnv.Content="使用启动时的 "+Providers.KeyName(Service);
-        UseEnv.IsEnabled=!string.IsNullOrWhiteSpace(App.EnvironmentKeys.GetValueOrDefault(Service));
-        EndpointNotice.Text=Api?$"仅发往 {new Uri(Providers.Endpoint(Service)).Host}。密钥只在本窗口使用，按服务商规则计费。":"";
+        UseEnv.IsEnabled=!string.IsNullOrWhiteSpace(StartupKey);
+        EndpointNotice.Text=Service==Provider.GeminiCli?"请核对官方 CLI 路径。密钥仅传给该程序，使用 Google API 额度。":
+            Api?$"仅发往 {new Uri(Providers.Endpoint(Service)).Host}。密钥只在本窗口使用，按服务商规则计费。":"";
         accountLevels.Clear();
         Model.ItemsSource=Providers.Presets(Service);
         Model.Text=Providers.Presets(Service).FirstOrDefault()??"";
@@ -281,9 +305,12 @@ public partial class AssistantWindow : Window
             Level.SelectedIndex>0?Level.SelectedItem?.ToString():null,TaskMode.SelectedIndex==1);
         await Perform("正在等待回答…",async token=>{
             var history=Assistant.History(log);
-            var answer=Api
-                ? await Providers.Ask(Service,CurrentKey,options,history,question,token)
-                : await Codex.Run(Executable.Text,Path.Combine(Tools.Home,"Codex"),rpc=>rpc.Ask(history,question,options),token);
+            var answer=Service switch
+            {
+                Provider.GeminiCli=>await GeminiCli.Ask(GeminiExecutable.Text,CurrentKey,options,history,question,token),
+                Provider.Codex=>await Codex.Run(Executable.Text,Path.Combine(Tools.Home,"Codex"),rpc=>rpc.Ask(history,question,options),token),
+                _=>await Providers.Ask(Service,CurrentKey,options,history,question,token)
+            };
             token.ThrowIfCancellationRequested();
             log.Add(new(question,answer));
             Transcript.AppendText($"你\n{question}\n\n{Service} · {options.Model??"默认模型"} · {options.Effort??"默认"} · {(options.Execute?"执行":"Plan")}\n{answer}\n\n");

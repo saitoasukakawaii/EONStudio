@@ -68,6 +68,38 @@ internal static class AssistantTests
 
     public static async Task Run()
     {
+        var cliOptions=new AssistantOptions("gemini-4-hydrogen","high",true);
+        var payload=GeminiCli.Body(cliOptions,[new("first","second")],"血管参数");
+        Check(payload["input"]!.ToString().Contains("血管参数")&&!payload["store"]!.GetValue<bool>());
+        Check(payload["generation_config"]!["thinking_level"]!.ToString()=="high");
+        var executable=Path.GetFullPath("gemini-api.exe");
+        var launch=GeminiCli.StartInfo(executable,"private-marker",false);
+        Check(!launch.UseShellExecute&&launch.RedirectStandardInput&&launch.Environment["GEMINI_API_KEY"]=="private-marker");
+        Check(!launch.Environment.ContainsKey("OPENAI_API_KEY")&&!launch.Environment.ContainsKey("DEEPSEEK_API_KEY"));
+        Check(!launch.ArgumentList.Any(a=>a.Contains("private-marker"))&&launch.ArgumentList.Contains("@-"));
+        Check(GeminiCli.Answer(JsonNode.Parse("""
+            {"status":"completed","steps":[{"type":"thought","content":[{"type":"text","text":"hidden"}]},
+            {"type":"model_output","content":[{"type":"text","text":"输出"},{"type":"text","text":"结果"}]}]}
+            """)!)=="输出\n结果");
+        await Reject(()=>Task.FromResult(GeminiCli.Answer(JsonNode.Parse("""{"status":"incomplete"}""")!)),"未完成");
+        // Opt in to a real CLI parse, with a placeholder key and network-free dry run only.
+        if(Environment.GetEnvironmentVariable("EON_TEST_GEMINI_CLI") is {Length:>0} path)
+        {
+            foreach(var listModels in new[]{true,false})
+            {
+                var info=GeminiCli.StartInfo(path,"offline-placeholder",listModels);
+                info.ArgumentList.Add("--dry-run");
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var preview=await GeminiCli.Invoke(info,listModels?null:payload,timeout.Token);
+                var req=preview["request"]!;
+                Check(preview["dry_run"]!.GetValue<bool>()&&!preview.ToJsonString().Contains("offline-placeholder"));
+                Check(req["url"]!.ToString().StartsWith("https://generativelanguage.googleapis.com/v1beta/"+
+                    (listModels?"models":"interactions")));
+                if(!listModels)Check(req["body"]!["input"]!.ToString()==payload["input"]!.ToString() &&
+                    req["body"]!["stream"]!.GetValue<bool>()==false && req["body"]!["store"]!.GetValue<bool>()==false);
+            }
+            Console.WriteLine("Gemini API CLI generate and models list dry runs passed");
+        }
         foreach(var provider in new[]{Provider.Gemini,Provider.DeepSeek})
         {
             using var client=new HttpClient(new FakeChat(provider));

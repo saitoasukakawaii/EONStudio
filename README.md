@@ -51,7 +51,8 @@
 | --- | --- | --- |
 | ChatGPT 账号 | 安装 [官方 Codex CLI](https://developers.openai.com/codex/cli/)，确认显示的是可信的 `codex.exe`。若未找到，手动选择原生可执行文件。点击「登录 ChatGPT」，在系统浏览器完成授权。可查询账号或退出登录。 | 使用该账号的 Codex 权限和额度，留空使用 Codex 默认模型。需要可用的 Windows 凭据管理器。 |
 | OpenAI API | 选择 OpenAI API，填入[自己的密钥](https://platform.openai.com/api-keys)，或在启动前设置 `OPENAI_API_KEY` 并在窗口内勾选。填写项目有权调用的 Responses API 模型 ID。 | 独立计费。无需安装 CLI。手动输入的密钥仅在本窗口使用，切换模式或关闭窗口即清除。 |
-| Google Gemini API | 使用 [Google AI Studio 密钥](https://aistudio.google.com/apikey) 或 GEMINI_API_KEY。 | [Google 兼容接口](https://ai.google.dev/gemini-api/docs/openai)，直接向 generativelanguage.googleapis.com 提交。 |
+| Google Gemini API CLI | 安装 [Google 官方 gemini-api](https://github.com/google-gemini/gemini-api-cli)，核对 `gemini-api.exe` 的路径，填写 [Google AI Studio 密钥](https://aistudio.google.com/apikey) 或选用 GEMINI_API_KEY。 | Studio 直接调用 CLI 的 `generate` 和 `models list`。使用 Google API 额度，无需 ChatGPT 登录。 |
+| Google Gemini API · HTTPS 直连 | 使用同一种 Google 密钥，手动选择此入口。 | [Google 兼容接口](https://ai.google.dev/gemini-api/docs/openai)，直接向 generativelanguage.googleapis.com 提交。 |
 | DeepSeek API | 使用 [DeepSeek 密钥](https://platform.deepseek.com/api_keys) 或 DEEPSEEK_API_KEY。 | 直接向 api.deepseek.com 提交。支持关闭思考和选择[推理级别](https://api-docs.deepseek.com/guides/thinking_mode)。 |
 
 各接入方式独立，失败时不会自动切换。模型请求会将输入和最多最近 4 轮问答（历史合计不超过 16000 个字符）发送给选中的服务商。用「新对话」清除历史和草稿，切换接入方式会清除对话历史。不要输入患者资料、密钥或其他敏感数据。取消或超时不保证撤销已发生的用量。
@@ -59,6 +60,7 @@
 - 账号模式通过 [Codex App Server](https://developers.openai.com/codex/app-server/) 标准输入输出通信，使用独立的 `%LOCALAPPDATA%\EONStudio\Codex` 目录和系统密钥库。无需复制浏览器 Cookie。每次提问创建临时只读会话，禁用命令工具和网页搜索。登录失败时，检查本机回调、凭据管理器、CLI 版本及工作区权限。
 - OpenAI API 模式向 `https://api.openai.com/v1/responses` 发送请求，并设置 `store=false`。Studio 不将对话、密钥或授权链接写入工程、求解日志或运行归档。服务端数据处理仍受相应账号和组织政策约束。
 - 离线接口测试可运行 `dotnet run --project tests/RunnerTests.csproj -c Release -- --assistant`，不需要账号或密钥。
+- Gemini API CLI 通过标准输入接收 JSON。模型、推理级别、Plan 或执行指令随请求发送，指定 `store=false`。密钥仅放入该子进程的环境，禁用交互和系统密钥环。只解析已完成响应中的模型文本。可把 `EON_TEST_GEMINI_CLI` 设为可信的程序绝对路径再运行离线测试，用占位密钥核对真实 CLI 的 `--dry-run` 请求。
 
 ## 旧版桌面编辑器和独立工具
 

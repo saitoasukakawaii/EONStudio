@@ -13,7 +13,8 @@ EON Studio 0.8.1 | Windows x64 | 研究预览版
 三点分析使用单周期等间距数据，末端不重复。多尺度求解后可从 1D 探针直接选点。袖带与微循环使用独立模板。
 
 1D 的模型工具提供“下游分叉响应”，耦合工作台提供“心脏与狭窄闭环”。三点分析可勾选按近端流量回放狭窄压降。
-右键选中的文字或组件可选择“询问 AI”。核对草稿后按 Ctrl+Enter 发送。可选 ChatGPT、OpenAI API、Gemini API 或 DeepSeek API。
+右键选中的文字或组件可选择“询问 AI”。核对草稿后按 Ctrl+Enter 发送。可选 ChatGPT、OpenAI API、Gemini API CLI、Gemini HTTPS 或 DeepSeek API。
+Gemini API CLI 请核对 Google 官方 gemini-api.exe 路径，填写 Gemini API Key 或勾选使用启动时的 GEMINI_API_KEY。
 Plan 用于分析和规划。执行模式可在确认后应用一项数值参数建议。切换服务会清除手动输入的密钥和对话历史。
 
 旧版编辑器和独立工具在“桌面曲线与旧版工程”内。以下为该窗口说明。

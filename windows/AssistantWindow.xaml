@@ -19,8 +19,9 @@
     <ComboBox x:Name="Mode" SelectionChanged="ModeChanged" Padding="8,5">
      <ComboBoxItem Content="ChatGPT 账号  ·  Codex"/>
      <ComboBoxItem Content="OpenAI API  ·  按用量计费"/>
-     <ComboBoxItem Content="Google Gemini API"/>
+     <ComboBoxItem Content="Google Gemini API CLI · gemini-api.exe"/>
      <ComboBoxItem Content="DeepSeek API"/>
+     <ComboBoxItem Content="Google Gemini API · HTTPS 直连"/>
     </ComboBox>
    </DockPanel>
    <StackPanel x:Name="AccountPanel">
@@ -37,6 +38,11 @@
     <TextBlock Text="请核对官方 CLI 路径。授权在系统浏览器完成，使用账号的 Codex 额度。" TextWrapping="Wrap" Margin="3,4" Foreground="#395870"/>
    </StackPanel>
    <StackPanel x:Name="ApiPanel" Visibility="Collapsed">
+    <DockPanel x:Name="GeminiPanel" Visibility="Collapsed" Margin="0,6,0,0">
+     <Button DockPanel.Dock="Right" Content="选择 gemini-api.exe" Click="BrowseGemini"/>
+     <Button DockPanel.Dock="Right" Content="官方仓库" Click="GeminiGuide"/>
+     <TextBox x:Name="GeminiExecutable" IsReadOnly="True" VerticalContentAlignment="Center" Margin="3" Padding="5,2"/>
+    </DockPanel>
     <DockPanel Margin="0,7,0,0">
      <TextBlock Width="76" Text="API Key" VerticalAlignment="Center"/>
      <Button DockPanel.Dock="Right" Content="获取密钥" Click="KeyPage"/>
