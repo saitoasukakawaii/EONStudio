@@ -28,6 +28,30 @@ def check_editors(root, env):
             assert all(flags[k] for k in ('available','compiler_available','inverse_available','global_available')),flags
             graph=request('/multiscale-imported_tree.json')
             assert request('/api/multiscale/compile',{'graph':graph})['manifest']['domains']
+            # Replay the exact geometry table shipped by Studio using the same defaults.
+            static=engine/'gui/static'
+            rows=json.loads((static/'arteries55.js').read_text(encoding='utf-8').split('arteries55=',1)[1].strip().rstrip(';'))
+            defaults=request('/multiscale-catalog.json')['TaperedVessel1D']['defaults']
+            network=[dict(defaults,label=name,sn=sn,tn=tn,L=length,Rp=rp,Rd=rd,h0=.05*(rp+rd),
+                          M=max(8,math.ceil(length/.005)),wellBalancedArtery=True) for name,sn,tn,length,rp,rd in rows]
+            ends={v['tn'] for v in network}-{v['sn'] for v in network}
+            network[0]['inlet']='external'
+            for v in network:
+                if v['tn'] in ends:
+                    v['outletType']='external'
+            config=dict(network=network,blood=dict(rho=1060,mu=.004,sigma=.5),
+                        solver=dict(Period=.8,Ccfl=.5,couplingConservativeJunctions=True))
+            def wave(j,kind,value):
+                return dict(node=j,kind=kind,samples=[[0,value],[.001,value]])
+            waves=[wave(1,'velocity',.01)]+[wave(j,'pressure',10000) for j in sorted(ends)]
+            waves[1]=wave(waves[1]['node'],'velocity',-.002)
+            waves[2]=wave(waves[2]['node'],'flow',1e-8)
+            trial=request('/api/multiscale/tree-wave',dict(config=config,duration=.001,steps=10,waves=waves))
+            ports=trial['summary']['ports']
+            assert len(ports)==29 and len(trial['csv'].splitlines())==11
+            assert all(p['max_abs_imposed_mean_error_si']<1e-8 for p in ports if p['prescribed']=='velocity')
+            assert ports[0]['mean_axial_flow_m3_s']>0 and ports[1]['mean_axial_flow_m3_s']<0
+            print('Verified 55 arteries and moving-face velocity at inlet and outlet')
             assert request('/api/plot',{'limits':[0,2,0,2],'series':[[[0,0],[1,1],[2,0]]]})['engine']=='Matplot++'
             api='/api/studio/research'
             fit=request(api,dict(kind='fit',sigma=2,span=5,cutoff=5.99))['Region']

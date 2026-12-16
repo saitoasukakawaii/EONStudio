@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -71,8 +72,56 @@ internal sealed class WorkbenchWindow : Window
     {
         if(tabs.SelectedItem is not TabItem { Content: WebView2 view } ||
             view.CoreWebView2==null || view.Source==null || !Local(view.Source)) return "";
-        var json=await view.CoreWebView2.ExecuteScriptAsync("window.getSelection().toString().slice(0,12001)");
+        var json=await view.CoreWebView2.ExecuteScriptAsync("window.studioSelected()");
         return System.Text.Json.JsonSerializer.Deserialize<string>(json)??"";
+    }
+
+    async Task InstallMenu(WebView2 view)
+    {
+        var core=view.CoreWebView2;
+        using var script=new StreamReader(typeof(WorkbenchWindow).Assembly.GetManifestResourceStream("Studio.Selection.js")!);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(script.ReadToEnd());
+        core.ContextMenuRequested+=async (_,args)=>{
+            if(view.Source==null||!Local(view.Source))return;
+            var deferral=args.GetDeferral();
+            try
+            {
+                var raw=await core.ExecuteScriptAsync("""
+                    (()=>{const c=window.studioContext;return c&&{text:c.text,key:c.key,label:c.label,edit:!!c.edit};})()
+                    """);
+                using var doc=JsonDocument.Parse(raw);
+                var ctx=doc.RootElement;
+                if(ctx.ValueKind!=JsonValueKind.Object)return;
+                var text=ctx.GetProperty("text").GetString();
+                var key=JsonSerializer.Serialize(ctx.GetProperty("key").GetString());
+                var guard="window.studioContext?.key==="+key;
+                var label=ctx.TryGetProperty("label",out var value)?value.GetString():null;
+                void Add(string title,Action action)
+                {
+                    var item=core.Environment.CreateContextMenuItem(title,null,CoreWebView2ContextMenuItemKind.Command);
+                    item.CustomItemSelected+=(_,_)=>Dispatcher.InvokeAsync(action);
+                    args.MenuItems.Insert(0,item);
+                }
+                if(ctx.GetProperty("edit").GetBoolean())
+                    Add("编辑血管几何",async ()=>{
+                        try{await core.ExecuteScriptAsync(guard+" && window.studioContext.edit()");}
+                        catch(Exception){MessageBox.Show(this,"请重新选择血管。");}
+                    });
+                if(!string.IsNullOrWhiteSpace(text))
+                    Add("询问 AI · 选中内容",()=>{
+                        async Task<bool> Apply(ParameterEdit edit)
+                        {
+                            if((tabs.SelectedItem as TabItem)?.Content!=view||view.Source==null||!Local(view.Source))return false;
+                            var data=JsonSerializer.Serialize(edit,JsonSerializerOptions.Web);
+                            return await core.ExecuteScriptAsync(guard+" && window.studioContext.apply("+data+")")=="true";
+                        }
+                        AssistantWindow.Open(this,"插入页面选文",SelectedText).AskAbout(text,label,Apply);
+                    });
+            }
+            catch(Exception ex) when(ex is InvalidOperationException or JsonException or System.Runtime.InteropServices.COMException)
+            { Debug.WriteLine("Context menu unavailable during navigation"); }
+            finally{deferral.Complete();}
+        };
     }
 
     void OpenDesktop()
@@ -100,7 +149,7 @@ internal sealed class WorkbenchWindow : Window
             var detail=(tabs.SelectedItem as TabItem)?.Content as TextBlock;
             throw new InvalidDataException($"Embedded editor check failed: {condition} {detail?.Text}");
         }
-        await Check("document.querySelectorAll('#modes a').length===6 && document.querySelectorAll('.case').length===17");
+        await Check("document.querySelectorAll('#modes a').length===3 && document.querySelectorAll('.case').length===17");
         await Check("(()=>{const s=window.getSelection();s.selectAllChildren(document.querySelector('h1'));return s.toString().length>0;})()");
         var assistant=new AssistantWindow(this,"插入页面选文",SelectedText);
         assistant.Show();
@@ -109,7 +158,7 @@ internal sealed class WorkbenchWindow : Window
         await OpenPage(new Uri(origin!,"/?case=shi_hose_2009"));
         await Check("document.querySelectorAll('.drawflow-node').length===14 && !!document.querySelector('.model-equation')");
         await OpenPage(new Uri(origin!,"multiscale.html?study=tree"));
-        await Check("!!document.querySelector('#solve-tree') && !!document.querySelector('.node.network')");
+        await Check("!!document.querySelector('#solve-tree') && document.querySelectorAll('.node.network .network-port').length===29");
     }
 
     async Task StartEditors()
@@ -161,6 +210,7 @@ internal sealed class WorkbenchWindow : Window
             core.Settings.AreHostObjectsAllowed=false;
             core.Settings.IsWebMessageEnabled=false;
             core.Settings.IsZoomControlEnabled=true;
+            await InstallMenu(view);
             core.NavigationStarting+=(_,e)=>{if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out var url)||!Local(url))e.Cancel=true;};
             core.DocumentTitleChanged+=(_,_)=>tab.Header=existing==null?core.DocumentTitle:"研究首页";
             core.NewWindowRequested+=async (_,e)=>{

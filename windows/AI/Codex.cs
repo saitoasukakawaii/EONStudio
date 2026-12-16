@@ -29,7 +29,8 @@ internal static class Codex
             start.ArgumentList.Add("-c");
             start.ArgumentList.Add(setting);
         }
-        foreach(string name in start.Environment.Keys.Where(k=>k.StartsWith("OPENAI_",StringComparison.OrdinalIgnoreCase)
+        foreach(string name in start.Environment.Keys.Where(k=>k is "GEMINI_API_KEY" or "DEEPSEEK_API_KEY" or "GOOGLE_API_KEY" ||
+            k.StartsWith("OPENAI_",StringComparison.OrdinalIgnoreCase)
             || k.StartsWith("CODEX_",StringComparison.OrdinalIgnoreCase)).ToArray()) start.Environment.Remove(name);
         start.Environment["CODEX_HOME"]=home;
         return start;
@@ -153,16 +154,32 @@ internal sealed class CodexRpc(TextReader reader,TextWriter writer,CancellationT
         return "已退出本应用的 ChatGPT 账号。";
     }
 
-    public async Task<string> Ask(Exchange[] history,string question)
+    public async Task<Dictionary<string,string[]>> Models()
+    {
+        var models=new Dictionary<string,string[]>();
+        string? cursor=null;
+        do
+        {
+            var page=await Call("model/list",new {limit=100,cursor});
+            foreach(var m in page["data"]!.AsArray())
+                if(m?["hidden"]?.GetValue<bool>()!=true && m?["model"]?.ToString() is { Length: >0 } id)
+                    models[id]=m["supportedReasoningEfforts"]?.AsArray()
+                        .Select(e=>e?["reasoningEffort"]?.ToString()).OfType<string>().Distinct().ToArray()??[];
+            cursor=page["nextCursor"]?.ToString();
+        }while(!string.IsNullOrEmpty(cursor));
+        return models;
+    }
+
+    public async Task<string> Ask(Exchange[] history,string question,AssistantOptions? options=null)
     {
         if(await Account()==null) throw new AssistantError("请先登录 ChatGPT。");
-        var session=await Call("thread/start",new {modelProvider="openai",ephemeral=true,
-            approvalPolicy="never",sandbox="read-only",developerInstructions=Assistant.Instructions});
+        var session=await Call("thread/start",new {modelProvider="openai",ephemeral=true,model=options?.Model,
+            approvalPolicy="never",sandbox="read-only",developerInstructions=options?.Instructions??Assistant.Instructions});
         if(session["sandbox"]?["type"]?.ToString()!="readOnly" || session["sandbox"]?["networkAccess"]?.GetValue<bool>()!=false
             || session["approvalPolicy"]?.ToString()!="never" || session["modelProvider"]?.ToString()!="openai")
             throw new AssistantError("无法确认只读会话设置，问题未发送。");
         var threadId=session["thread"]?["id"]?.GetValue<string>() ?? throw new InvalidDataException();
-        var turn=await Call("turn/start",new {threadId,input=new[]{
+        var turn=await Call("turn/start",new {threadId,effort=options?.Effort,input=new[]{
             new {type="text",text=Assistant.CodexInput(history,question),text_elements=Array.Empty<object>()}}});
         var turnId=turn["turn"]?["id"]?.GetValue<string>() ?? throw new InvalidDataException();
         string? answer=null;

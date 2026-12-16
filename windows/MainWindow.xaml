@@ -8,6 +8,9 @@
  WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI"
  Background="#F2F5FA" Closing="ClosingWindow">
  <Window.Resources>
+  <ContextMenu x:Key="BlockMenu" x:Shared="False">
+   <MenuItem Header="询问 AI · 节点参数" Click="AskBlock"/>
+  </ContextMenu>
   <DrawingBrush x:Key="Dots" TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,20,20">
    <DrawingBrush.Drawing>
     <DrawingGroup>
@@ -71,7 +74,13 @@
           <TextBlock Text="网络节点" Style="{StaticResource Caption}"/>
          </StackPanel>
          <Button DockPanel.Dock="Bottom" Content="删除所选节点" Click="Remove"/>
-         <ListBox x:Name="Tree" DisplayMemberPath="Label" SelectionChanged="SelectBlock"/>
+         <ListBox x:Name="Tree" DisplayMemberPath="Label" SelectionChanged="SelectBlock">
+          <ListBox.ItemContainerStyle>
+           <Style TargetType="ListBoxItem">
+            <Setter Property="ContextMenu" Value="{StaticResource BlockMenu}"/>
+           </Style>
+          </ListBox.ItemContainerStyle>
+         </ListBox>
         </DockPanel>
        </ad:LayoutAnchorable>
       </ad:LayoutAnchorablePane>
@@ -96,7 +105,8 @@
           </n:NodifyEditor.ConnectionTemplate>
           <n:NodifyEditor.ItemTemplate>
            <DataTemplate>
-            <Border Background="White" CornerRadius="7" Width="148" BorderBrush="{Binding Accent}" BorderThickness="1.5">
+            <Border Background="White" CornerRadius="7" Width="148" BorderBrush="{Binding Accent}" BorderThickness="1.5"
+                    ContextMenu="{StaticResource BlockMenu}">
              <StackPanel>
               <Border Background="{Binding Accent}" CornerRadius="5,5,0,0" Padding="9,6">
                <TextBlock Text="{Binding Kind}" FontWeight="SemiBold" Foreground="White"/>

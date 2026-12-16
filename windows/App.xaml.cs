@@ -5,13 +5,17 @@ namespace EONStudio;
 
 public partial class App : Application
 {
-    internal static string? EnvironmentKey { get; private set; }
+    internal static readonly Dictionary<Provider,string?> EnvironmentKeys=new();
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         // Keep the optional API key out of WebView2, the editor service and solver children.
-        EnvironmentKey=Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-        Environment.SetEnvironmentVariable("OPENAI_API_KEY",null);
+        foreach(var provider in new[]{Provider.OpenAI,Provider.Gemini,Provider.DeepSeek})
+        {
+            var name=Providers.KeyName(provider);
+            EnvironmentKeys[provider]=Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name,null);
+        }
         base.OnStartup(e);
         try
         {

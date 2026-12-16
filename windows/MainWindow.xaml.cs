@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         InitializeEditing();
+        AddSelectionMenu(Log);
+        AddSelectionMenu(Errors);
         Palette.ItemsSource = Project.Catalog.Where(p=>p.Key!="Network1D").Select(p=>p.Key);
         Palette.SelectedItem = "Vessel1D";
         Editor.SetBinding(Nodify.NodifyEditor.SelectedItemProperty,
@@ -33,6 +35,44 @@ public partial class MainWindow : Window
 
     void OpenAssistant(object sender,RoutedEventArgs e) =>
         AssistantWindow.Open(this,"插入节点参数",SelectedParameters);
+
+    void AskAbout(string text) =>
+        AssistantWindow.Open(this,"插入节点参数",SelectedParameters).AskAbout(text);
+
+    void AskBlock(object sender,RoutedEventArgs e)
+    {
+        if(sender is not MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement { DataContext: Block node } } })return;
+        var snapshot=node.Parameters.ToJsonString();
+        bool Apply(ParameterEdit edit)
+        {
+            var key=edit.Parameter;
+            if(active!=null||invalidField||!graph.Nodes.Contains(node)||snapshot!=node.Parameters.ToJsonString()||
+                node.Parameters[key] is not JsonValue value||
+                !double.TryParse(value.ToJsonString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var before)||
+                before!=edit.Before||!ValidScalar(key,edit.After))return false;
+            Tree.SelectedItem=node;
+            if(key=="M")node.Parameters[key]=(int)edit.After;
+            else node.Parameters[key]=edit.After;
+            RecordEdit();Inspect(node);return true;
+        }
+        AssistantWindow.Open(this,"插入节点参数",SelectedParameters)
+            .AskAbout(node.Label+"  "+snapshot,node.Label,edit=>Task.FromResult(Apply(edit)));
+    }
+
+    void AddSelectionMenu(TextBox box)
+    {
+        var menu=new ContextMenu();
+        var ask=new MenuItem { Header="询问 AI · 选中文字" };
+        string snapshot="";
+        menu.Opened+=(_,_)=>{snapshot=box.SelectedText;ask.IsEnabled=!string.IsNullOrWhiteSpace(snapshot);};
+        ask.Click+=(_,_)=>AskAbout(snapshot);
+        menu.Items.Add(ask);
+        menu.Items.Add(new Separator());
+        foreach(var command in new[]{System.Windows.Input.ApplicationCommands.Cut,System.Windows.Input.ApplicationCommands.Copy,
+                System.Windows.Input.ApplicationCommands.Paste,System.Windows.Input.ApplicationCommands.SelectAll})
+            menu.Items.Add(new MenuItem {Command=command,CommandTarget=box,Header=command.Text});
+        box.ContextMenu=menu;
+    }
 
     Task<string> SelectedParameters() => Task.FromResult(Tree.SelectedItem is Block block
         ? block.Kind+"  "+block.Parameters.ToJsonString() : "");
@@ -213,6 +253,11 @@ public partial class MainWindow : Window
         "rho" => "kg/m³", "mu" => "Pa·s", _ when key.EndsWith("_s") => "s", _ => ""
     };
 
+    static bool ValidScalar(string key,double number) =>
+        double.IsFinite(number) && (number>0 || key is "P" or "P_pa" or "Pd" or "V0" or "initial_pressure_pa") &&
+        (key is not ("M" or "field_stride") || number==Math.Truncate(number) &&
+            (key=="M" ? number is >=2 and <=4000 : number is >=1 and <=100000));
+
     void Inspect(Block? item)
     {
         history.EndGroup();
@@ -255,13 +300,12 @@ public partial class MainWindow : Window
                 continue;
             }
             TextBox field = new() { Text=scalar.ToString(), Padding=new Thickness(5) };
+            AddSelectionMenu(field);
             field.LostKeyboardFocus+=(_,_)=>history.EndGroup();
             field.TextChanged+=(_,_) =>
             {
                 bool ok = double.TryParse(field.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out double number)
-                    && double.IsFinite(number) && (number>0 || key is "P" or "P_pa" or "Pd" or "V0" or "initial_pressure_pa");
-                if (key is "M" or "field_stride")
-                    ok &= number==Math.Truncate(number) && (key=="M" ? number is >=2 and <=4000 : number is >=1 and <=100000);
+                    && ValidScalar(key,number);
                 if (ok)
                 {
                     if (key is "M" or "field_stride") values[key]=(int)number;

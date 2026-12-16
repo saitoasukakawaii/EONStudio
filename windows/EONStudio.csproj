@@ -11,6 +11,7 @@
     <NativeDir Condition="'$(NativeDir)' == ''">$(MSBuildProjectDirectory)\..\build\Release</NativeDir>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../workbench/selection.js" LogicalName="Studio.Selection.js" />
     <PackageReference Include="Dirkster.AvalonDock" Version="4.74.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="Nodify" Version="7.3.0" />

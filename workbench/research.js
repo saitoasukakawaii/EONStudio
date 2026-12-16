@@ -1,12 +1,13 @@
 import {add,display,run} from "./studio_results.js";
 import {header,waveInputs,settings} from "./lesion_probes.js";
 
-const $=id=>document.getElementById(id);
-const mode=new URLSearchParams(location.search).get("mode")||"zero";
+export function mountResearch(root,mode){
+const $=id=>root.getElementById(id);
 const cuff=mode==="zero"||mode==="one";
 const title={branch:"袖带与下游分叉响应","heart-loss":"心脏与狭窄闭环 · 55 段动脉",zero:"袖带加压",one:"袖带加压",micro:"配对微循环",fit:"RC 联合反演",periodic:"病变与正常管段对照 · 1D–0D RCR",wave:"病变三点波分析"}[mode];
-$("title").textContent=title;document.title=title+" · EON Studio";
-document.querySelector('#labs a[href="?mode='+(cuff?"zero":mode)+'"]')?.setAttribute("aria-current","page");
+$("title").textContent=title;
+if(root===document)document.title=title+" · EON Studio";
+root.querySelector('#labs a[href="?mode='+(cuff?"zero":mode)+'"]')?.setAttribute("aria-current","page");
 
 const fields=$("inputs"),out=$("results"),status=$("status");
 function choice(text,name,options){
@@ -38,7 +39,8 @@ function lossInputs(){
 }
 let demo=false;
 if(cuff){
-    const dim=choice("模型","dim",{zero:"0D · 受压腔室",one:"1D · 分段血管",pair:"同一时程 · 0D 和 1D 分别运行"});
+    const models={zero:"0D · 受压腔室",one:"1D · 分段血管本构",pair:"同一时程 · 0D 和 1D 分别运行"};
+    const dim=choice("模型","dim",root===document?models:{[mode]:models[mode],pair:models.pair});
     dim.value=mode;
     const site=choice("袖带位置","site",{arm:"上臂 · 肱动脉",wrist:"腕部 · 桡、尺动脉"});
     const line=add(fields,"pre");
@@ -196,3 +198,6 @@ $("study").onsubmit=async e=>{
             $("output").scrollIntoView({block:"start"});
     }
 };
+
+}
+if(location.pathname.endsWith("/research.html"))mountResearch(document,new URLSearchParams(location.search).get("mode")||"zero");

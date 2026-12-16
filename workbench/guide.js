@@ -3,7 +3,7 @@ import {createWorkbenchOnboarding} from "./workbench_onboarding.js";
 const pages={
     studio:[
         ["modes","选择研究方式","从 0D、1D 或多尺度耦合画布开始。可以在不同标签页保留多个工程。"],
-        ["labs","进入专题研究","比较袖带加压、查看微循环、拟合 RC 参数或分析病变前后的波形。"],
+        ["examples","使用模型工具","进入工作台后打开「模型工具」。当前工程分析和独立算例分开列出。"],
         ["search","查找算例","按名称或来源搜索。单击算例，将副本载入可编辑画布。"]
     ],
     surface:[

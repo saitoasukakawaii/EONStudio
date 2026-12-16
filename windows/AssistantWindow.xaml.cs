@@ -13,7 +13,13 @@ public partial class AssistantWindow : Window
     Func<Task<string>> selection;
     CancellationTokenSource? active;
     static string? chosen;
-    bool Api => Mode.SelectedIndex==1;
+    Provider Service => (Provider)Mode.SelectedIndex;
+    bool Api => Service!=Provider.Codex;
+    string CurrentKey => UseEnv.IsChecked==true?App.EnvironmentKeys.GetValueOrDefault(Service)??"":Key.Password;
+    Dictionary<string,string[]> accountLevels=new();
+    Func<ParameterEdit,Task<bool>>? commit;
+    string? target;
+    ParameterEdit? proposal;
 
     internal AssistantWindow(Window owner,string insertTitle,Func<Task<string>> selection)
     {
@@ -22,12 +28,12 @@ public partial class AssistantWindow : Window
         this.selection=selection;
         InsertButton.Content=insertTitle;
         Executable.Text=chosen??FindCli()??"未找到官方 Codex CLI";
-        UseEnv.IsEnabled=!string.IsNullOrWhiteSpace(App.EnvironmentKey);
         Mode.SelectedIndex=0;
+        Model.AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>UpdateLevels(Model.Text)));
         Closed+=(_,_)=>{ active?.Cancel(); Key.Clear(); log.Clear(); };
     }
 
-    internal static void Open(Window owner,string title,Func<Task<string>> selection)
+    internal static AssistantWindow Open(Window owner,string title,Func<Task<string>> selection)
     {
         var previous=Application.Current.Windows.OfType<AssistantWindow>().FirstOrDefault();
         if(previous!=null)
@@ -40,9 +46,34 @@ public partial class AssistantWindow : Window
             }
             if(previous.WindowState==WindowState.Minimized) previous.WindowState=WindowState.Normal;
             previous.Activate();
+            return previous;
+        }
+        var window=new AssistantWindow(owner,title,selection);
+        window.Show();
+        return window;
+    }
+
+    internal void AskAbout(string text,string? label=null,Func<ParameterEdit,Task<bool>>? apply=null)
+    {
+        if(active!=null)
+        {
+            MessageBox.Show(this,"助手正在处理请求，请完成后重新选择。","询问 AI");
             return;
         }
-        new AssistantWindow(owner,title,selection).Show();
+        if(string.IsNullOrWhiteSpace(text))return;
+        var addition=(Prompt.Text.Length==0?"请解释以下内容，说明相关参数的意义和单位。":"")+"\n"+text+"\n";
+        if(Prompt.Text.Length+addition.Length>Prompt.MaxLength)
+        {
+            Status.Text="内容超出草稿长度，请缩小选择范围。";
+            return;
+        }
+        DropProposal();
+        target=label;
+        commit=label==null?null:apply;
+        Prompt.AppendText(addition);
+        Prompt.CaretIndex=Prompt.Text.Length;
+        Prompt.Focus();
+        Status.Text="已加入草稿，核对选中内容后按 Ctrl+Enter 发送。";
     }
 
     internal async Task Smoke()
@@ -82,7 +113,65 @@ public partial class AssistantWindow : Window
         catch { Status.Text="请在浏览器中访问 "+address; }
     }
     void Guide(object s,RoutedEventArgs e) => Visit("https://developers.openai.com/codex/cli/");
-    void KeyPage(object s,RoutedEventArgs e) => Visit("https://platform.openai.com/api-keys");
+    void KeyPage(object s,RoutedEventArgs e) => Visit(Service switch {
+        Provider.Gemini=>"https://aistudio.google.com/apikey",
+        Provider.DeepSeek=>"https://platform.deepseek.com/api_keys",
+        _=>"https://platform.openai.com/api-keys"});
+
+    void UpdateLevels(string model)
+    {
+        var levels=accountLevels.GetValueOrDefault(model)??Providers.Levels(Service,model);
+        Level.ItemsSource=new[]{"默认"}.Concat(levels).ToArray();
+        Level.SelectedIndex=0;
+    }
+    void ModelChanged(object s,SelectionChangedEventArgs e)=>UpdateLevels(Model.SelectedItem?.ToString()??"");
+
+    async void RefreshModels(object sender,RoutedEventArgs e)
+    {
+        await Perform("正在读取所选服务的模型列表…",async token=>{
+            var before=Model.Text;
+            string[] list;
+            if(Api)list=await Providers.Models(Service,CurrentKey,token);
+            else
+            {
+                await Codex.Run(Executable.Text,Path.Combine(Tools.Home,"Codex"),async rpc=>{
+                    accountLevels=await rpc.Models();return "";
+                },token);
+                list=accountLevels.Keys.ToArray();
+            }
+            if(list.Length==0)return "未发现可选模型。可手动输入模型 ID。";
+            Model.ItemsSource=list;
+            Model.Text=list.Contains(before)?before:list[0];
+            UpdateLevels(Model.Text);
+            return $"已获取 {list.Length} 个模型，请选择支持文本问答的模型。";
+        });
+    }
+
+    void DropProposal()
+    {
+        proposal=null;
+        ApplyButton.Visibility=Visibility.Collapsed;
+    }
+
+    void TaskModeChanged(object s,SelectionChangedEventArgs e)
+    {
+        if(!IsInitialized)return;
+        DropProposal();
+        ModeHint.Text=TaskMode.SelectedIndex==0?"Plan 仅生成解释和验证步骤。":
+            "执行模式可完成文本计算。右键指定组件后，可核对并应用单个数值参数。不会自动运行仿真。";
+    }
+
+    async void ApplyEdit(object sender,RoutedEventArgs e)
+    {
+        if(active!=null||TaskMode.SelectedIndex!=1||proposal is not {} edit||commit is not {} apply)return;
+        var message=$"{target}\n{edit.Parameter}    {edit.Before:R} → {edit.After:R}\n\n使用工程原始单位，修改后原结果将失效。应用到画布？";
+        if(MessageBox.Show(this,message,"核对 AI 参数建议",MessageBoxButton.YesNo,MessageBoxImage.Question,
+            MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        DropProposal();
+        await Perform("正在检查原参数…",async _=>await apply(edit)
+            ?"已修改一个参数。可在画布撤销，请重新检查和求解。":"原组件已变化、参数不合法或当前页面无法编辑。请重新右键选择。");
+        target=null;commit=null;
+    }
 
     void ModeChanged(object sender,SelectionChangedEventArgs e)
     {
@@ -90,6 +179,13 @@ public partial class AssistantWindow : Window
         ApiPanel.Visibility=Api?Visibility.Visible:Visibility.Collapsed;
         Key.Clear();
         UseEnv.IsChecked=false;
+        UseEnv.Content="使用启动时的 "+Providers.KeyName(Service);
+        UseEnv.IsEnabled=!string.IsNullOrWhiteSpace(App.EnvironmentKeys.GetValueOrDefault(Service));
+        EndpointNotice.Text=Api?$"仅发往 {new Uri(Providers.Endpoint(Service)).Host}。密钥只在本窗口使用，按服务商规则计费。":"";
+        accountLevels.Clear();
+        Model.ItemsSource=Providers.Presets(Service);
+        Model.Text=Providers.Presets(Service).FirstOrDefault()??"";
+        UpdateLevels(Model.Text);
         ClearHistory();
     }
 
@@ -103,13 +199,14 @@ public partial class AssistantWindow : Window
     void KeyChanged(object s,RoutedEventArgs e) => ClearHistory();
     void ClearHistory()
     {
+        DropProposal();
         log.Clear();
         Transcript.Clear();
         Notice.Text="只发送输入框内容。请勿提交个人、患者或密钥信息。";
         Status.Text=Api?"输入问题，选择可用的模型 ID。":"登录或查询已保存的账号，即可开始提问。";
     }
 
-    void Reset(object s,RoutedEventArgs e) { ClearHistory(); Prompt.Clear(); }
+    void Reset(object s,RoutedEventArgs e) { ClearHistory(); Prompt.Clear(); target=null;commit=null; }
     void Cancel(object s,RoutedEventArgs e) => active?.Cancel();
 
     async Task Perform(string status,Func<CancellationToken,Task<string>> work)
@@ -178,14 +275,23 @@ public partial class AssistantWindow : Window
     {
         string question=Prompt.Text.Trim();
         if(question.Length==0 || question.Length>Prompt.MaxLength) { Status.Text="请输入 1 到 12000 个字符。"; return; }
+        if(active!=null)return;
+        DropProposal();
+        var options=new AssistantOptions(string.IsNullOrWhiteSpace(Model.Text)?null:Model.Text.Trim(),
+            Level.SelectedIndex>0?Level.SelectedItem?.ToString():null,TaskMode.SelectedIndex==1);
         await Perform("正在等待回答…",async token=>{
             var history=Assistant.History(log);
             var answer=Api
-                ? await Responses.Ask(UseEnv.IsChecked==true?App.EnvironmentKey??"":Key.Password,Model.Text,history,question,token)
-                : await Codex.Run(Executable.Text,Path.Combine(Tools.Home,"Codex"),rpc=>rpc.Ask(history,question),token);
+                ? await Providers.Ask(Service,CurrentKey,options,history,question,token)
+                : await Codex.Run(Executable.Text,Path.Combine(Tools.Home,"Codex"),rpc=>rpc.Ask(history,question,options),token);
             token.ThrowIfCancellationRequested();
             log.Add(new(question,answer));
-            Transcript.AppendText($"你\n{question}\n\n{(Api?"OpenAI API":"ChatGPT · Codex")}\n{answer}\n\n");
+            Transcript.AppendText($"你\n{question}\n\n{Service} · {options.Model??"默认模型"} · {options.Effort??"默认"} · {(options.Execute?"执行":"Plan")}\n{answer}\n\n");
+            if(options.Execute&&commit!=null&&ParameterEdit.Parse(answer) is {} edit)
+            {
+                proposal=edit;
+                ApplyButton.Visibility=Visibility.Visible;
+            }
             Transcript.ScrollToEnd();
             Prompt.Clear();
             Notice.Text=$"下次附带最近 {Assistant.History(log).Length} 轮对话。新对话可清除上下文。请勿提交敏感信息。";

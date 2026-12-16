@@ -1,6 +1,7 @@
 import {profile,splitArtery} from "./geometry.js";
 import {inspectNetwork,expandNetwork} from "./network_editor.js";
-import {treeLab} from "./tree_lab.js";
+import {treeLab} from "./tree_editor.js";
+import {arterialTree,replaceTree} from "./tree_model.js";
 import {vesselHelp} from "./model_reference.js";
 const $=id=>document.getElementById(id);
 const descriptions={
@@ -113,9 +114,8 @@ export async function initStudy({loadCase,caseById,restore,fetchJson,status,sele
     document.querySelector(".workbench-brand").textContent=title;
     if(q.has("case")){const entry=caseById(q.get("case"));if(entry?.file)await loadCase(entry);return;}
     if(mode==="tree"){
-        const d=await fetchJson("multiscale-imported_tree.json");
-        const tree=d.nodes.find(n=>n.type==="Network1D");
-        restore({...d,nodes:[{...tree,x:160,y:105}],edges:[]},"1D 血管树");
+        const tree=arterialTree("Tree55_1",160,32,getGraph().settings,catalog);
+        restore({version:2,nodes:[tree],edges:[]},"1D 血管树");
         select(tree.id);
         const run=document.createElement("button");
         run.textContent="边界波形与 1D 试算";run.id="solve-tree";run.className="primary";
@@ -126,13 +126,15 @@ export async function initStudy({loadCase,caseById,restore,fetchJson,status,sele
             if(locked())return;
             try{
                 const source=getGraph();
-                treeLab(asTree(source,catalog),source.settings,catalog,post,t=>{
+                const packed=source.nodes.length===1&&source.nodes[0].type==="Network1D"?source.nodes[0]:null;
+                treeLab(packed||asTree(source,catalog),source.settings,catalog,post,t=>{
                     if(locked()||getGraph()!==source)throw Error("工程已变化，请重新打开");
-                    apply(updateTree(source,t,catalog));
-                });
+                    apply(packed?replaceTree(source,packed,t,catalog):updateTree(source,t,catalog));
+                    if(packed)return getGraph().nodes[0];
+                },!!packed);
             }catch(e){status(e.message);}
         };
-        status("拖入血管并连接端口，双击编辑几何。使用「边界波形与 1D 试算」为各外端口指定压力或流量。");
+        status("双击 55 段动脉树编辑连接和参数。各外端口可给定压力、流量或速度。新建后可拖入其他模块。");
     }else if(["inverse","sensitivity"].includes(mode)){
         const panel=$("study-workbench"),choice=$("study-mode");
         status(title+" · 先编辑或导入模型，运行原生求解获得基线，再选择参数与观测。");

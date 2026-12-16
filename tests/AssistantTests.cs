@@ -36,6 +36,30 @@ internal static class AssistantTests
         }
     }
 
+    sealed class FakeChat(Provider provider):HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            var host=provider==Provider.Gemini?"https://generativelanguage.googleapis.com/v1beta/openai/":"https://api.deepseek.com/";
+            Check(request.Headers.Authorization?.ToString()=="Bearer private-marker");
+            if(request.Method==HttpMethod.Get)
+            {
+                Check(request.RequestUri?.AbsoluteUri==host+"models");
+                return new(HttpStatusCode.OK){Content=new StringContent("""{"data":[{"id":"models/demo"}]}""")};
+            }
+            Check(request.RequestUri?.AbsoluteUri==host+"chat/completions");
+            var raw=await request.Content!.ReadAsStringAsync(token);
+            var body=JsonNode.Parse(raw)!;
+            Check(!raw.Contains("private-marker") && body["reasoning_effort"]?.ToString()=="high");
+            Check(body["messages"]![0]!["content"]!.ToString().Contains("执行模式"));
+            Check(body["messages"]!.AsArray().Count==4 && body["model"]!.ToString()=="demo");
+            Check((body["thinking"]?["type"]?.ToString()=="enabled")==(provider==Provider.DeepSeek));
+            return new(HttpStatusCode.OK){Content=new StringContent("""
+                {"choices":[{"finish_reason":"stop","message":{"content":"answer","reasoning_content":"private"}}]}
+                """)};
+        }
+    }
+
     static async Task<string> Request(HttpStatusCode status,string reply,CancellationToken token=default)
     {
         using var client=new HttpClient(new FakeOpenAI(status,reply));
@@ -44,6 +68,16 @@ internal static class AssistantTests
 
     public static async Task Run()
     {
+        foreach(var provider in new[]{Provider.Gemini,Provider.DeepSeek})
+        {
+            using var client=new HttpClient(new FakeChat(provider));
+            Check((await Providers.Models(provider,"private-marker",default,client)).Single()=="demo");
+            Check(await Providers.Ask(provider,"private-marker",new("demo","high",true),
+                [new("first","second")],"task",default,client)=="answer");
+        }
+        Check(ParameterEdit.Parse("建议\nEON_EDIT {\"parameter\":\"L\",\"before\":0.1,\"after\":0.2}")==new ParameterEdit("L",.1,.2));
+        Check(ParameterEdit.Parse("EON_EDIT {\"parameter\":\"L\",\"before\":0.1,\"after\":0.2,\"run\":true}")==null);
+        Check(ParameterEdit.Parse("EON_EDIT malformed")==null);
         Check(Assistant.History(Enumerable.Repeat(new Exchange("q","a"),6).ToArray()).Length==4);
         Check(Assistant.History([new("q",new string('a',16000))]).Length==0);
         const string ok="""
@@ -65,6 +99,10 @@ internal static class AssistantTests
               && start.ArgumentList.Contains("cli_auth_credentials_store=\"keyring\""));
         var sent=new StringWriter();
         CodexRpc Server(string data) => new(new StringReader(data),sent,default);
+        var list=await Server("""
+        {"id":1,"result":{"data":[{"model":"demo","supportedReasoningEfforts":[{"reasoningEffort":"medium"}]}]}}
+        """).Models();
+        Check(list["demo"].Single()=="medium");
         const string login="""
         {"id":1,"result":{}}
         {"id":2,"result":{"account":null}}
@@ -101,6 +139,12 @@ internal static class AssistantTests
         var calls=sent.ToString().Trim().Split('\n').Select(x=>JsonNode.Parse(x)!).ToArray();
         Check(calls[1]["params"]!["ephemeral"]!.GetValue<bool>() && calls[1]["params"]!["sandbox"]!.ToString()=="read-only");
         Check(calls[2]["params"]!["input"]![0]!["text"]!.ToString()=="question");
+        sent.GetStringBuilder().Clear();
+        await Server(reply).Ask([],"task",new("demo","medium"));
+        calls=sent.ToString().Trim().Split('\n').Select(x=>JsonNode.Parse(x)!).ToArray();
+        Check(calls[1]["params"]!["model"]!.ToString()=="demo" &&
+              calls[1]["params"]!["developerInstructions"]!.ToString().Contains("Plan") &&
+              calls[2]["params"]!["effort"]!.ToString()=="medium");
         sent.GetStringBuilder().Clear();
         await Reject(()=>Server(reply.Replace("readOnly","workspaceWrite")).Ask([],"private-marker"),"只读");
         Check(!sent.ToString().Contains("private-marker"));
