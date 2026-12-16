@@ -51,6 +51,7 @@
     <Button x:Name="UndoButton" Content="撤销" Click="UndoEdit" ToolTip="撤销 (Ctrl+Z)"/>
     <Button x:Name="RedoButton" Content="重做" Click="RedoEdit" ToolTip="重做 (Ctrl+Y)"/>
     <Button Content="示例" Click="Example"/><Button Content="分叉示例" Click="ForkExample"/><Button Content="适应画布" Click="Fit"/>
+    <Button Content="网格检查" Click="InspectMesh"/>
     <Button Content="运行历史" Click="History"/>
     <Button Content="计算参数" Click="Settings"/><Button Content="工具设置" Click="Configure"/>
    </WrapPanel>
