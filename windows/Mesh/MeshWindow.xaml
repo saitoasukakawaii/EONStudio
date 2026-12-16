@@ -1,0 +1,19 @@
+<Window x:Class="EONStudio.MeshWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="EONMesh · 四面体检查"
+ Height="462" Width="620" MinWidth="510" MinHeight="420" WindowStartupLocation="CenterOwner" Background="#F4F7FA">
+ <DockPanel Margin="22">
+  <StackPanel DockPanel.Dock="Top">
+   <TextBlock Text="四面体网格检查" FontSize="23" FontWeight="SemiBold" Foreground="#122C47"/>
+   <TextBlock Margin="0,6,0,12" Text="选择米制 Gmsh 2.2 ASCII 文件。外表面由体单元重建，不核验边界标签。" TextWrapping="Wrap"/>
+   <DockPanel>
+    <Button Name="LoadMesh" Content="打开 .msh" Click="OpenFile" Background="#07766D" Foreground="White"/>
+    <Button Name="SaveReport" DockPanel.Dock="Right" Content="导出 JSON" Click="Export" IsEnabled="False"/>
+    <TextBlock Name="SourceName" VerticalAlignment="Center" Margin="12,0" TextTrimming="CharacterEllipsis"/>
+   </DockPanel>
+  </StackPanel>
+  <TextBlock DockPanel.Dock="Bottom" Name="Message" Margin="0,8,0,0" TextWrapping="Wrap" Text="可打开 EONMesh 生成的 fluid.msh 或 solid.msh。"/>
+  <Border Background="White" Margin="0,12,0,0" Padding="16">
+   <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock Name="Metrics" FontSize="16" LineHeight="27" Foreground="#213F58"/></ScrollViewer>
+  </Border>
+ </DockPanel>
+</Window>

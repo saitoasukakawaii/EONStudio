@@ -14,6 +14,7 @@ namespace EONStudio;
 
 public partial class MainWindow : Window
 {
+    void InspectMesh(object sender, RoutedEventArgs e) => new MeshWindow { Owner=this }.Show();
     Graph graph = new();
     string? filename, lastRun;
     CancellationTokenSource? active;
