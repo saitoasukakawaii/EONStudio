@@ -114,6 +114,7 @@ export async function initStudy({loadCase,caseById,restore,fetchJson,status,sele
     document.querySelector(".workbench-brand").textContent=title;
     if(q.has("case")){const entry=caseById(q.get("case"));if(entry?.file)await loadCase(entry);return;}
     if(mode==="tree"){
+        document.body.classList.add("studio-pure-tree");
         const tree=arterialTree("Tree55_1",160,32,getGraph().settings,catalog);
         restore({version:2,nodes:[tree],edges:[]},"1D 血管树");
         select(tree.id);

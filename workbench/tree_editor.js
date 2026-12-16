@@ -73,11 +73,15 @@ export function treeLab(node,settings,catalog,post,apply,editable=true){
             if(!Object.hasOwn(v,key)){cell.textContent="—";continue;}
             const e=inputs[key]=document.createElement("input");
             e.type="number";e.step=["sn","tn","M"].includes(key)?"1":"any";
-            e.value=e.defaultValue=v[key];e.setAttribute("aria-label",v.label+" "+key);
+            // Suppress binary roundoff in the table without rounding a saved
+            // parameter, including when another row is edited.
+            const short=Number(v[key].toPrecision(12));
+            const clean=Math.abs(short-v[key])<=2*Number.EPSILON*Math.abs(v[key])?short:v[key];
+            e.value=e.defaultValue=clean;e.setAttribute("aria-label",v.label+" "+key);
             if(key==="sn"||key==="tn"){e.readOnly=!editable;e.className="endpoint";}
             cell.append(e);
         }
-        const read=()=>Object.fromEntries(Object.entries(inputs).map(([k,e])=>[k,e.valueAsNumber]));
+        const read=()=>Object.fromEntries(Object.entries(inputs).map(([k,e])=>[k,e.value===e.defaultValue?v[k]:e.valueAsNumber]));
         const describe=()=>{
             $("tr.current")?.classList.remove("current");tr.classList.add("current");
             const kind=v.vesselType==="vein"?"Vein1D":"Rp" in v?"TaperedVessel1D":"Vessel1D";

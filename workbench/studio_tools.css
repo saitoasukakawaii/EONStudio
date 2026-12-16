@@ -1,5 +1,13 @@
 body #studio-tools,body .studio-example{box-sizing:border-box;border:1px solid #c3d3df;border-radius:12px;color:#173850;background:#f8fbfe;padding:22px;max-height:92vh;overflow:auto;font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif}
-#studio-tools{width:min(560px,94vw)}body .studio-example{width:min(1180px,94vw)}
+#studio-tools{width:min(560px,94vw);max-width:94vw}
+body .studio-example{width:min(1180px,94vw);max-width:94vw}
+body #studio-tools button{float:none}
+body.studio-pure-tree #plot:empty{display:none}
+@media(min-width:601px){body.studio-pure-tree main{height:calc(100vh - 148px)}}
+.flat-workbench .node.network .network-port-label{max-width:162px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:11px}
+.flat-workbench .node.network .network-port-label.inlet{color:#087469;font-weight:600}
+.flat-workbench .node.network .network-port-label.outlet{color:#3c5670}
+.flat-workbench .node.network .network-port.inlet{background:#bdf3e0;border-color:#127b72}
 #studio-tools::backdrop,.studio-example::backdrop{background:#0a263f66}
 #studio-tools .tool-head,#studio-tools .tool-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #studio-tools .tool-head{justify-content:space-between;font-size:17px}
@@ -11,6 +19,7 @@ body #studio-tools,body .studio-example{box-sizing:border-box;border:1px solid #
 body .research-dialog.studio-tree{width:min(1220px,97vw);padding:12px 20px 18px}
 .studio-tree .tree-title{position:sticky;top:-12px;background:white;z-index:3;justify-content:space-between;border-bottom:1px solid #deeaef;padding:8px 0;font-size:16px}
 .studio-tree [role=status]:not(:empty){background:#edf8f7;border-radius:6px;padding:8px}
+.studio-tree [role=status]:empty{display:none}
 .studio-tree [role=status][data-error]{background:#fff0ea;color:#983912}
 .studio-tree .artery-description{font-size:13px;color:#326877;margin:6px 0 14px}
 .studio-tree small{display:block;font-size:13px;color:#526b81}

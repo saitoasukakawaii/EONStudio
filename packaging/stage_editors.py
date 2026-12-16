@@ -74,7 +74,9 @@ window.studioParameter=(id,vessel,snapshot,{parameter:k,before,after})=>{
 };''')
     file = static/'multiscale.js'
     replace(file, 'import {treeLab} from "./tree_lab.js";', '''import {treeLab} from "./tree_editor.js";
-import {arterialTree,replaceTree} from "./tree_model.js";''')
+import {arterialTree,replaceTree,labelPort} from "./tree_model.js";''')
+    replace(file, 't.style.top=(34+idx*22)+"px";t.textContent=p;e.append(t);',
+            't.style.top=(34+idx*22)+"px";labelPort(n,p,btn,t);e.append(t);')
     replace(file, 'function openVessel(n){', '''window.studioParameter=(id,vessel,snapshot,{parameter:k,before,after})=>{
     const n=lookup(id);
     if(editingLocked()||!n||JSON.stringify(n)!==snapshot||document.querySelector("dialog[open]"))return false;

@@ -40,6 +40,14 @@ export function terminalList(node,settings,catalog){
             baseline:v.params.Pinit??v.params.Pd};
     });
 }
+export function labelPort(node,name,button,label){
+    const number=Number(name.slice(1));
+    const v=node.params.config.network.find(v=>v.sn===number||v.tn===number);
+    const inlet=v.sn===number,side=inlet?"inlet":"outlet";
+    button.classList.add(side);label.classList.add(side);
+    const text=name+(inlet?" 入口 · ":" 出口 · ")+v.label;
+    button.title=node.id+" · "+text;label.textContent=text;
+}
 export function replaceTree(graph,node,next,catalog){
     const oldPorts=new Map(terminalList(node,graph.settings,catalog).map(p=>[p.name,p.key]));
     const names=new Map(terminalList(next,graph.settings,catalog).map(p=>[p.key,p.name]));
