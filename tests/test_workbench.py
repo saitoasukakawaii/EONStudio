@@ -6,6 +6,64 @@ import sys
 from playwright.sync_api import sync_playwright, expect
 
 
+def study_windows(page, errors):
+    # This browser job has the graph compiler only. Numerical tests use the
+    # actual native solver separately in the relocated Windows runtime.
+    def solve(route):
+        body=route.request.post_data_json
+        config=body['config']
+        r=next(m for m in config['modules'] if m['name']=='SA')['R']
+        route.fulfill(json={'summary':{'converged':True},'channels':['P_AO'],
+                            'series':{'phase_s':[0,.5,1],'P_AO':[r,2*r,r]},'defaults':[]})
+
+    page.context.route('**/api/run',solve)
+    page.context.on('page',lambda p:p.on('pageerror',lambda e:errors.append(str(e))))
+    try:
+        for inverse in (False,True):
+            page.click('#model-tools')
+            with page.expect_popup() as opened:
+                page.get_by_text('参数反演' if inverse else '参数敏感性',exact=True).click()
+            child=opened.value
+            child.set_default_timeout(8000)
+            child.locator('[aria-label="SA.R"]').check()
+            if inverse:
+                child.fill('.value','1.6')
+                child.click('#add')
+                child.locator('.kind').last.select_option('wave')
+                child.locator('.weight').last.fill('3')
+                child.locator('textarea').last.fill('time_s,value\n0,1.2\n.5,2.4\n1,1.2')
+                child.fill('#budget','15')
+            child.click('#start')
+            expect(child.locator('#report')).to_be_visible()
+            expect(child.locator('#result')).to_contain_text('SA.R')
+            if inverse:
+                with child.expect_popup() as fig:
+                    child.dblclick('.quick-plot canvas')
+                view=fig.value
+                view.set_default_timeout(8000)
+                view.get_by_label('图题',exact=True).fill('Custom plot')
+                view.get_by_label('图题',exact=True).blur()
+                view.get_by_label('X 下限').fill('0.1')
+                view.get_by_text('应用范围',exact=True).click()
+                view.locator('.research-preview text').first.dblclick()
+                view.get_by_label('水平位置',exact=True).fill('180')
+                view.get_by_label('水平位置',exact=True).blur()
+                with view.expect_download() as saved:
+                    view.click('.research-save')
+                data=saved.value.path().read_text(encoding='utf-8')
+                assert 'Custom plot' in data and 'x="180"' in data
+                view.close()
+                # A stale candidate must never overwrite the changed source.
+                page.click('#new')
+                child.once('dialog',lambda d:d.accept())
+                child.click('#apply')
+                expect(child.locator('#state')).to_contain_text('画布已变化')
+                page.click('#undo')
+            child.close()
+    finally:
+        page.context.unroute('**/api/run',solve)
+
+
 def test(root):
     with subprocess.Popen([sys.executable,'-I','-B',str(root/'serve.py')],
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as server:
@@ -52,6 +110,7 @@ def test(root):
                         page.locator('.drawflow-node').first.wait_for()
                 page.goto(url+'/?case=shi_hose_2009')
                 page.locator('.drawflow-node').first.wait_for()
+                study_windows(page, errors)
                 page.add_init_script(path=root/'gui/static/selection.js')
                 page.click('#model-tools')
                 page.get_by_text('袖带加压',exact=True).click()
@@ -127,6 +186,14 @@ def test(root):
                 page.keyboard.press("Escape")
                 page.goto(url+'/multiscale.html?study=mixed')
                 page.locator('.node.one').first.wait_for()
+                for label,element in [('参数敏感性','study-workbench'),('前后向波与波强','wave-workbench')]:
+                    page.click('#model-tools')
+                    with page.expect_popup() as opened:
+                        page.get_by_text(label,exact=True).click()
+                    expect(opened.value.locator('#'+element)).to_have_count(1)
+                    expect(page.locator('#'+element)).to_have_count(0)
+                    opened.value.close()
+                    expect(page.locator('#'+element)).to_have_count(1)
                 page.click('#model-tools')
                 page.get_by_text('1D 袖带 · 血管本构',exact=True).click()
                 expect(page.locator('.studio-example [name=dim]')).to_have_value('one')

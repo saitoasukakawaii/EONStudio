@@ -19,7 +19,8 @@ export function settings(root){
         .map(e=>[e.name,e.type==="checkbox"?e.checked:e.type==="number"?e.valueAsNumber:e.value]));
 }
 export function bindProbes(data){
-    document.getElementById("lesion-workbench")?.remove();
+    const get=id=>document.getElementById(id)??window.studioStudyElement?.(id);
+    get("lesion-workbench")?.remove();
     if(!data)return;
     const points=[];
     for(const g of data.groups.values())if(g.source==="1d")for(const loc of g.locations.values()){
@@ -28,7 +29,7 @@ export function bindProbes(data){
     }
     if(points.length<3)return;
     const panel=document.createElement("details");panel.id="lesion-workbench";
-    document.getElementById("wave-workbench").before(panel);
+    get("wave-workbench").before(panel);
     add(panel,"summary","病变三点波分析 · 原生 1D 探针");
     if(data.converged===false){add(panel,"p","周期未收敛，仅可诊断，暂不进行三点分析。");return;}
     add(panel,"p","按血流方向选择同一路径上三个不同测点。只取一个均匀采样的完整周期，右端点不计入。不插值、不平移。");

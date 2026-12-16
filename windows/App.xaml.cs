@@ -17,6 +17,7 @@ public partial class App : Application
             Environment.SetEnvironmentVariable(name,null);
         }
         base.OnStartup(e);
+        DesktopPlot.Register();
         try
         {
             if(e.Args is ["--smoke-editors"])

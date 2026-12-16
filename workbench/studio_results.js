@@ -67,7 +67,10 @@ function graphs(result){
     }
     return specs;
 }
-function preview(canvas,legend,spec){
+export function preview(canvas,legend,spec){
+    canvas.title="双击打开后处理绘图";
+    canvas.style.cursor="zoom-in";
+    canvas.ondblclick=()=>openFigure(spec);
     const g=canvas.getContext("2d"),colors=["#006d72","#bd521d","#3266ba","#764392","#907220","#942e54"];
     g.clearRect(0,0,900,400);
     let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
@@ -89,7 +92,7 @@ function preview(canvas,legend,spec){
         add(legend,"span"," ● "+name+"　").style.color=g.fillStyle;
         for(const [x,y] of p){
             const u=115+730*(x-xmin)/(xmax-xmin),v=330-280*(y-ymin)/(ymax-ymin);
-            if(discrete)g.fillRect(u-3,v-3,6,6);else g.lineTo(u,v);
+            if(discrete||p.length===1)g.fillRect(u-3,v-3,6,6);else g.lineTo(u,v);
         }
         g.stroke();
     });

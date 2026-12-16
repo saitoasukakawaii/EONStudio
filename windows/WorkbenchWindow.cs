@@ -195,6 +195,49 @@ internal sealed class WorkbenchWindow : Window
 
     bool Local(Uri uri)=>origin!=null && uri.Scheme==origin.Scheme && uri.Authority==origin.Authority;
 
+    async Task OpenToolWindow(WebView2 source,CoreWebView2NewWindowRequestedEventArgs request)
+    {
+        using var deferral=request.GetDeferral();
+        var view=new WebView2();
+        var tool=new Window { Owner=this,Title="EONStudio",Content=view,
+            Width=System.Math.Min(1240,SystemParameters.WorkArea.Width),
+            Height=System.Math.Min(840,SystemParameters.WorkArea.Height),
+            MinWidth=660,MinHeight=460,WindowStartupLocation=WindowStartupLocation.CenterOwner };
+        var parent=source.CoreWebView2;
+        void ParentNavigated(object? sender,CoreWebView2NavigationStartingEventArgs args)=>tool.Close();
+        tool.Closed+=(_,_)=>{
+            if(source.CoreWebView2!=null)parent.NavigationStarting-=ParentNavigated;
+            view.Dispose();
+        };
+        try
+        {
+            tool.Show();
+            await view.EnsureCoreWebView2Async(browser);
+            var core=view.CoreWebView2;
+            core.Settings.AreHostObjectsAllowed=false;
+            core.Settings.IsWebMessageEnabled=false;
+            core.NavigationStarting+=(_,e)=>{
+                if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out var url)||!Local(url)||url.AbsolutePath!="/studio_window.html")e.Cancel=true;
+            };
+            core.DocumentTitleChanged+=(_,_)=>tool.Title=core.DocumentTitle;
+            core.WindowCloseRequested+=(_,_)=>tool.Close();
+            core.NewWindowRequested+=async (_,e)=>{
+                if(Uri.TryCreate(e.Uri,UriKind.Absolute,out var url)&&Local(url)&&url.AbsolutePath=="/studio_window.html")
+                    await OpenToolWindow(view,e);
+                else e.Handled=true;
+            };
+            parent.NavigationStarting+=ParentNavigated;
+            await InstallMenu(view);
+            request.NewWindow=core;
+        }
+        catch(Exception ex)
+        {
+            request.Handled=true;
+            tool.Close();
+            if(!lifetime.IsCancellationRequested)MessageBox.Show(this,ex.Message,"无法打开工作窗口");
+        }
+    }
+
     async Task OpenPage(Uri address,TabItem? existing=null)
     {
         if(!Local(address)||lifetime.IsCancellationRequested)return;
@@ -214,6 +257,10 @@ internal sealed class WorkbenchWindow : Window
             core.NavigationStarting+=(_,e)=>{if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out var url)||!Local(url))e.Cancel=true;};
             core.DocumentTitleChanged+=(_,_)=>tab.Header=existing==null?core.DocumentTitle:"研究首页";
             core.NewWindowRequested+=async (_,e)=>{
+                if(Uri.TryCreate(e.Uri,UriKind.Absolute,out var tool)&&Local(tool)&&tool.AbsolutePath=="/studio_window.html"){
+                    await OpenToolWindow(view,e);
+                    return;
+                }
                 e.Handled=true;
                 if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out var url))return;
                 if(Local(url))

@@ -73,3 +73,37 @@ assert.throws(()=>signal("quadratic","0,1\n1,2"));
 assert.throws(()=>signal("fourier","0,1\n.5,2\n1,1"));
 assert.throws(()=>signal("linear","0,1\n0,2\n1,3"));
 console.log("55-vessel topology, wire remapping, units, interpolation and irregular Fourier fit passed");
+
+{
+    const {parameters,candidate,parseWave,observe,score,sensitivity,fit}=await mod("zero_math");
+    const {parseTargets}=await mod("parameter_study");
+    const {clipped}=await mod("plot_scene");
+    const config={hr:75,steps_per_cycle:100,modules:[{name:"load",type:"R",R:2,from:"A",to:"B"}]};
+    const fields=parameters(config,[["K"]]);
+    assert.deepEqual(fields.map(p=>p.name),["全局.hr","load.R","load.K"]);
+    const params=[{...fields[1],low:1,high:3}];
+    const model=candidate(config,params,[2.25]);
+    assert.equal(model.modules[0].R,2.25);
+    assert.equal(config.modules[0].R,2);
+    assert.throws(()=>candidate(config,params,[7]));
+    const wave=parseWave("time_s,value\n0,2\n.5,3\n1,4");
+    assert.throws(()=>parseWave("0,0\n0,2"));
+    const data={phase_s:[0,1],p:[2,4]};
+    assert.deepEqual(observe(data,[{kind:"wave",channel:"p",...wave},{kind:"mean",channel:"p"}]),[[2,3,4],[3]]);
+    assert.throws(()=>observe(data,[{kind:"point",channel:"p",times:[-1]}]));
+    const s=await sensitivity(params,.01,async ([r])=>[[r*r],[r,-r]]);
+    assert.ok(Math.abs(s.rows.find(r=>r.target===0).derivative-4)<1e-10);
+    assert.ok(Math.abs(s.rows.find(r=>r.target===1).derivative-1)<1e-10);
+    const targets=[{values:[1],weight:1,scale:1},{values:[3,3,3],weight:3,scale:1}];
+    assert.equal(score([[1],[2,2,2]],targets).loss,.75);
+    const result=await fit(params,targets,60,async ([x])=>[[x],[x,x,x]]);
+    assert.equal(result.best.x[0],2.5);
+    assert.ok(result.evaluations<=60);
+    const header="channel,time_s,observed_si,sigma_si,weight\n";
+    const obs=parseTargets(header+"1,0,5,2,4\n2,0,2,1,2\n2,1,4,1,2",[{channel:"A"},{channel:"B"}]);
+    assert.deepEqual(obs.map(x=>x.samples),[[[0,5,1]],[[0,2,1],[1,4,1]]]);
+    assert.throws(()=>parseTargets(header+"1,0,1,1,0",[{channel:"A"}]));
+    assert.throws(()=>parseTargets(header+"1,0,1,1,1\n1,1,1,1,2",[{channel:"A"}]));
+    assert.deepEqual(clipped([[15,100],[1015,100],[15,100]]),[[[115,100],[915,100]],[[915,100],[115,100]]]);
+    console.log("0D parameter selection, finite differences, weighted inversion, interpolation and plot clipping passed");
+}

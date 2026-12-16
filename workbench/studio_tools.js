@@ -1,4 +1,5 @@
 import {mountResearch} from "./research.js";
+import {popout} from "./popout.js";
 
 const $=id=>document.getElementById(id);
 const mode=!location.pathname.endsWith("multiscale.html")?"zero":
@@ -21,25 +22,88 @@ const [actions,other]=menu.querySelectorAll(".tool-actions"),message=menu.queryS
 function button(parent,label,action){
     const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=action;parent.append(b);
 }
-function focusPanel(id,study){
-    const panel=$(id);
-    if(!panel||panel.hidden){message.textContent="请先在当前工程运行基线，确认结果包含所需通道。";return;}
-    if(study){
-        const choice=$("study-mode");
-        if(!choice.querySelector('[value="'+study+'"]:enabled')){message.textContent="该分析不可用，请核对求解结果与 EONOpt。";return;}
-        choice.value=study;choice.dispatchEvent(new Event("change"));
+function mixedStudy(){
+    const panel=$("study-workbench"),dock=$("study-dock"),choice=$("study-mode");
+    const waves=$("wave-panels"),waveDock=$("wave-dock"),wave=$("wave-workbench");
+    let active;
+    const nodes=new Map([panel,...panel.querySelectorAll("[id]")].map(e=>[e.id,e]));
+    window.studioStudyElement=id=>nodes.get(id)??waves.querySelector("#"+CSS.escape(id));
+    let waveWindow;
+    function openWaves(three){
+        const select=()=>{
+            const lesion=waves.querySelector("#lesion-workbench");
+            if(lesion)lesion.open=three;
+            waveWindow.document.getElementById("note").textContent=wave.hidden?"请在原画布完成原生求解并输出血管探针。":
+                three&&!lesion?"三点分析需要至少三个带压力和流量的 1D 测点。":"双击预览曲线打开后处理绘图。";
+        };
+        if(waveWindow&&!waveWindow.closed){waveWindow.three=three;select();waveWindow.focus();return;}
+        popout("mixed",child=>()=>{
+            waveWindow=child;child.three=three;
+            const doc=child.document;
+            doc.title="波分析 · 1D 原生探针";
+            doc.body.innerHTML='<div class="study-title"><h1>波分析</h1><p id="note"></p><button>关闭</button></div>';
+            doc.querySelector("button").onclick=()=>child.close();
+            doc.body.append(waves);
+            const observer=new MutationObserver(()=>{three=child.three;select();});
+            observer.observe(wave,{attributes:true,attributeFilter:["hidden"]});
+            observer.observe(waves,{childList:true});
+            child.addEventListener("pagehide",()=>{observer.disconnect();waveDock.append(waves);waveWindow=null;},{once:true});
+            select();
+        });
     }
-    menu.close();panel.open=true;panel.scrollIntoView({block:"start"});
+    for(const [label,three] of [["前后向波与波强",false],["三点波分析",true]])
+        button(actions,label,()=>{menu.close();openWaves(three);});
+    function show(child,mode){
+        const doc=child.document,note=doc.getElementById("note");
+        const available=!choice.querySelector('[value="'+mode+'"]').disabled;
+        doc.title=(mode==="inverse"?"参数反演":"参数敏感性")+" · 0D–1D";
+        doc.querySelector("h1").textContent=doc.title;
+        note.textContent=panel.hidden?"请在原画布运行基线。求解完成后将自动载入参数与观测通道。":
+            !available?"当前求解器缺少 EONOpt，无法运行所选分析。":"结果可与原画布联动。编辑模型后需重算基线。";
+        if(available&&choice.value!==mode){
+            choice.value=mode;choice.dispatchEvent(new Event("change"));
+        }
+    }
+    return mode=>{
+        if(active&&!active.closed){active.requested=mode;show(active,mode);active.focus();return;}
+        popout("mixed",child=>()=>{
+            active=child;child.requested=mode;
+            const doc=child.document;
+            doc.body.innerHTML='<div class="study-title"><h1></h1><p id="note"></p><button>关闭</button></div><div id="guide" hidden></div>';
+            doc.querySelector("button").onclick=()=>child.close();
+            doc.body.append(panel);
+            const guide=doc.getElementById("guide");
+            for(const step of window.studioStudyGuide.steps){
+                const p=doc.createElement("p");p.textContent=step.title+" · "+step.description;guide.append(p);
+            }
+            nodes.get("study-guide").onclick=()=>{guide.hidden=!guide.hidden;};
+            const sync=()=>show(child,child.requested);
+            const selected=()=>{
+                child.requested=choice.value;
+                doc.querySelector("h1").textContent=doc.title=(choice.value==="inverse"?"参数反演":"参数敏感性")+" · 0D–1D";
+            };
+            choice.addEventListener("change",selected);
+            const observer=new MutationObserver(sync);
+            observer.observe(panel,{attributes:true,attributeFilter:["hidden"]});
+            child.addEventListener("pagehide",()=>{
+                observer.disconnect();choice.removeEventListener("change",selected);
+                dock.append(panel);active=null;
+            },{once:true});
+            sync();
+        });
+    };
+}
+if(mode!=="tree"){
+    const open=mode==="zero"?kind=>window.studioZeroStudy(kind):mixedStudy();
+    for(const [key,label] of [["sensitivity","参数敏感性"],["inverse","参数反演"]]){
+        button(actions,label,()=>{menu.close();open(key);});
+    }
 }
 if(mode==="zero"){
     message.textContent="在画布连接心腔、瓣膜和外周负载，运行后可查看波形和压力–容积环。";
     button(actions,"查看选中组件",()=>{menu.close();$("fields").scrollIntoView({block:"nearest"});});
 }else if(mode==="tree"){
     button(actions,"边界波形与 1D 试算",()=>{menu.close();$("solve-tree")?.click();});
-}else{
-    button(actions,"参数敏感性",()=>focusPanel("study-workbench","sensitivity"));
-    button(actions,"参数反演",()=>focusPanel("study-workbench","inverse"));
-    button(actions,"三点波分析",()=>focusPanel("lesion-workbench"));
 }
 if(mode!=="zero"){
     const a=document.createElement("a");a.href="surface.html";a.target="_blank";

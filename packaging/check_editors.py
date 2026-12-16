@@ -21,6 +21,18 @@ def check_editors(root, env):
                 except urllib.error.HTTPError as error:
                     raise RuntimeError(f'{path} HTTP {error.code} {error.read(3000)!r}') from error
             assert request('/api/examples')['solver']
+            # The study path retains all solver steps and does not replace the
+            # interactive run's CSV while exploring parameter candidates.
+            model=dict(hr=60,steps_per_cycle=4000,modules=[
+                dict(type='Pressure',name='A',P=100),dict(type='Pressure',name='B',P=20),
+                {'type':'R','name':'testR','R':2,'from':'A','to':'B'}])
+            saved=request('/api/run',{'config':model})['csv']
+            model['modules'][2]['R']=2.5
+            trial=request('/api/run',{'config':model,'study_channels':['Q_testR']})
+            assert trial['summary']['converged'] and len(trial['series']['Q_testR'])==4000
+            assert abs(trial['series']['Q_testR'][-1]-32)<1e-8
+            rows=request('/api/studio/curves',{'csv':saved,'keys':['phase_s','Q_testR']})['rows']
+            assert len(rows)==4000 and abs(rows[-1][1]-40)<1e-8
             assert request('/api/transient')['available']
             for name in ('shi_hose_2009','regazzoni','cvsim6','stenosis_R'):
                 assert request('/api/examples/'+name)['config']['modules']

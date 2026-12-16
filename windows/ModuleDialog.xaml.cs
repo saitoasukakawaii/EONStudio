@@ -206,6 +206,7 @@ public partial class ModuleDialog : Window
         void Add(double[] y,string color)
         {
             var line=plot.Add.Scatter(curve.X,y);
+            line.LegendText=legend[ReferenceEquals(y,curve.Y)?0:1];
             line.Color=ScottPlot.Color.FromHex(color);
             line.LineWidth=Current.Id=="paths" ? 0 : 2;
             line.MarkerSize=Current.Id=="paths" ? 5 : 0;

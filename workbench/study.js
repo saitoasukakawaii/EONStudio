@@ -137,14 +137,6 @@ export async function initStudy({loadCase,caseById,restore,fetchJson,status,sele
         };
         status("双击 55 段动脉树编辑连接和参数。各外端口可给定压力、流量或速度。新建后可拖入其他模块。");
     }else if(["inverse","sensitivity"].includes(mode)){
-        const panel=$("study-workbench"),choice=$("study-mode");
-        status(title+" · 先编辑或导入模型，运行原生求解获得基线，再选择参数与观测。");
-        new MutationObserver(()=>{
-            if(panel.hidden)return;
-            panel.open=true;
-            if(choice.querySelector('[value="'+mode+'"]').disabled){status("研究工具不可用，请检查随包 EONOpt。");return;}
-            choice.value=mode;choice.dispatchEvent(new Event("change"));
-            panel.scrollIntoView({block:"start"});
-        }).observe(panel,{attributes:true,attributeFilter:["hidden"]});
+        status(title+" · 运行原生基线后，通过模型工具打开独立分析窗口。");
     }
 }

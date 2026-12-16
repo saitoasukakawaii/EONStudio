@@ -1,6 +1,7 @@
 import {beginRun} from "./run_logs.js";
 import {parameterLabels,geometrySummary} from "./network_editor.js";
 import {openFigure} from "./research_plot.js";
+import {quickPlot} from "./quick_plot.js";
 import {download,showSummary} from "./tree_lab.js";
 import {rebuildTree,terminalList} from "./tree_model.js";
 import {units,quantity,methods,boundary} from "./boundary.js";
@@ -255,14 +256,18 @@ export function treeLab(node,settings,catalog,post,apply,editable=true){
             msg.textContent="完成 "+values.length+" 个区间 · 最大区间容积余差 "+summary.peak_abs_interval_residual_m3.toExponential(3)+" m³";
             trace.finish(msg.textContent);
             const save=document.createElement("button");save.textContent="端口 CSV";save.onclick=()=>download(csv,node.id+"-ports.csv");out.append(save);
+            const charts=[];
             ["压力 (Pa)","流量 (m³/s)","速度 (m/s)"].slice(0,stride).forEach((title,i)=>{
                 const series=[];
                 for(let j=3+i;j<cols.length;j+=stride)series.push({name:cols[j].split("_")[0],p:values.map(r=>[(r[0]+r[1])/2,r[j]])});
                 for(let k=0;k<series.length;k+=32){
                     const b=document.createElement("button");b.textContent=title+(series.length>32?" · "+(k/32+1):"");
-                    b.onclick=()=>openFigure({title:node.id+" · 区间均值",xlabel:"时间 (s)",ylabel:title,series:series.slice(k,k+32)});out.append(b);
+                    const spec={title:node.id+" · 区间均值",xlabel:"时间 (s)",ylabel:title,series:series.slice(k,k+32)};
+                    charts.push(spec);
+                    b.onclick=()=>openFigure(spec);out.append(b);
                 }
             });
+            quickPlot(out,...charts);
             showSummary(out,node.id,body,csv,summary);out.scrollIntoView({block:"nearest"});
         }catch(e){out.replaceChildren();trace.error(e);error(e);}finally{controls.forEach(e=>e.disabled=false);}
     };
