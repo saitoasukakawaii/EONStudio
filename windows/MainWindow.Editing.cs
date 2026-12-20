@@ -17,9 +17,10 @@ public partial class MainWindow
     void InitializeEditing()
     {
         draftTimer.Tick+=(_,_)=>PersistDraft();
-        Editor.ItemsMoved+=(_,_)=>RecordEdit();
+        Editor.ItemsMoved+=(_,_)=>{graph.Orient();RecordEdit();};
         PreviewKeyDown+=(_,e)=>
         {
+            if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase)return;
             if (Keyboard.Modifiers!=ModifierKeys.Control || e.Key is not (Key.Z or Key.Y)) return;
             e.Handled=true;
             if (!e.IsRepeat) NavigateHistory(e.Key==Key.Y);
@@ -28,13 +29,14 @@ public partial class MainWindow
 
     void RefreshEditing()
     {
+        RefreshWorkbench();
         bool dirty=history.Dirty || invalidField || invalidSnapshot;
         Title=$"EON Studio   /   {Path.GetFileName(filename) ?? "未命名工程"}{(dirty ? " *" : "")}";
         UndoButton.IsEnabled=invalidField || invalidSnapshot || history.CanUndo;
         RedoButton.IsEnabled=!invalidField && !invalidSnapshot && history.CanRedo;
     }
 
-    void RecordConnections() => RecordEdit();
+    void RecordConnections(){graph.Orient();RecordEdit();Inspect(Tree.SelectedItem as Block);}
 
     void RecordEdit(string? field=null)
     {
@@ -196,6 +198,17 @@ public partial class MainWindow
             Expect(!history.CanRedo && graph.Nodes.Count==4 && graph.Edges.Count==2,"delete node and links");
             NavigateHistory(false);
             Expect(edited.SequenceEqual(graph.Export(true)),"undo node deletion");
+            var target=graph.Nodes.Single(n=>n.Id=="aorta");
+            Tree.SelectedItem=graph.Nodes.First(n=>n!=target);
+            var menu=(ContextMenu)FindResource("BlockMenu");
+            menu.PlacementTarget=new Border { DataContext=target };
+            var delete=menu.Items.OfType<MenuItem>().Single(m=>m.Header?.ToString()=="删除模块");
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(!graph.Nodes.Contains(target) && graph.Nodes.Count==4 && graph.Edges.Count==2,"context target and links");
+            NavigateHistory(false);
+            Expect(edited.SequenceEqual(graph.Export(true)),"undo context deletion");
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(edited.SequenceEqual(graph.Export(true)),"ignore detached menu target");
             for (int i=0; i<100 && draftTimer.IsEnabled; i++) await Task.Delay(50);
             Expect(!draftTimer.IsEnabled && draft!=null,"automatic draft timer");
             var candidatePath=RecoveryDraft.Candidates(draftFolder).Single();

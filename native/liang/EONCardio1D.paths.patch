@@ -1,0 +1,25 @@
+diff --git a/main.cpp b/main.cpp
+--- a/main.cpp
++++ b/main.cpp
+@@ -212,7 +212,11 @@
+             throw std::invalid_argument("Inlet times must start at zero and lie within solver.Period");
+     }
+     RunFiles files;
+-    const auto logs = files.stage(".");
++    // Legacy output streams still use narrow file names. Do not embed
++    // a Unicode working directory in their otherwise ASCII file names.
++    // RunFiles keeps its canonical stage paths for publish and rollback.
++    const auto working = std::filesystem::canonical(".");
++    const auto logs = files.stage(".").lexically_proximate(working);
+     if (!checkVessels(config, NetNodeLists, (logs / "vesselInfo.log").string()))
+         throw std::invalid_argument("Invalid vessel configuration");
+ 
+@@ -234,7 +238,7 @@
+     if (junctions.enabled() && (option.parameterModel || option.tuneWK || testCase!="default"))
+         throw std::invalid_argument("JRS requires ordinary network stepping");
+ #ifndef USE_ADIOS2
+-    const auto results = files.stage(dirName);
++    const auto results = files.stage(dirName).lexically_proximate(working);
+     VesselOutput output(config, view, results);
+     for (auto* v : view) v->dirName = results.string() + "/";
+ #else

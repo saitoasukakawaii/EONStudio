@@ -19,17 +19,24 @@ jobs:
           repository: saitoasukakawaii/EONCardioCoupling
           ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
           path: coupling
+      - uses: actions/checkout@v5
+        with:
+          repository: saitoasukakawaii/EONCardio1D
+          ref: 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
+          path: one
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: |
           python -m pip install pyyaml playwright
-          python packaging/stage_editors.py zero engine
-          mkdir engine/native
+          mkdir -p engine/native
           cp coupling/tools/multiscale_graph.py engine/native/
+          python packaging/stage_editors.py zero engine one
+          python tests/reflect_inputs.py zero one coupling/tools/multiscale_graph.py
           node tests/editor.mjs engine
+          node tests/result_reader.mjs
           for model in stenosis aneurysm; do
-            python coupling/tools/multiscale_graph.py "engine/$model.eon" --out "$model.json"
+            python engine/native/multiscale_graph.py "engine/$model.eon" --out "$model.json"
           done
           CHROME=$(which google-chrome) python tests/test_workbench.py engine
   native:
@@ -103,22 +110,40 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - run: sudo apt-get update && sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev libyaml-cpp-dev libjsoncpp-dev pkg-config
+      - run: sudo apt-get update && sudo apt-get install -y libyaml-cpp-dev libjsoncpp-dev pkg-config
       - run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 2
+          python3 -B native/liang/install.py zero one upstream
+          python3 -B packaging/smalltree.py one upstream
+          g++ -std=c++20 -O2 -fno-fast-math -ffp-contract=off -Inative/smalltree tests/sst_fft.cpp -o build/sst-fft-test
+          ./build/sst-fft-test
+          g++ -std=c++20 -O2 -fno-fast-math -ffp-contract=off -Inative/smalltree -Ione/include tests/smalltree.cpp native/smalltree/periodic.cpp -o build/smalltree-test
+          ./build/smalltree-test
+          g++ -std=c++20 -O3 -pthread -fno-fast-math -ffp-contract=off -Inative/smalltree tests/periodic_history.cpp -o build/periodic-history-test
+          ./build/periodic-history-test
+          g++ -std=c++20 -Ione/include native/liang/law_test.cpp -o build/liang-law
+          ./build/liang-law
+          g++ -std=c++20 -O2 -fno-fast-math -ffp-contract=off -Ione/include one/tests/coupling_junction_root.cpp -o build/junction-root
+          ./build/junction-root
+          python3 -B one/tests/audit_junction_jacobians.py
           cmake -S upstream -B solver -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=ON \
             -DEON_CARDIO1D_SOURCE_DIR="$PWD/one" -DEON_CARDIO0D_SOURCE_DIR="$PWD/zero" \
             -DHREATS_NATIVE=OFF -DHREATS_STRICT_FP=ON -DUSE_OpenMP=OFF -DEONCARDIO1D_ALLOW_FETCH_DEPS=OFF
           cmake --build solver --target eon-multiscale --parallel 3
+          python3 -B tests/check_solver_headers.py solver
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Run the two geometries produced by the editor
         run: |
-          python3 packaging/stage_editors.py zero lesion-test
+          python3 -m pip install pyyaml
+          mkdir -p lesion-test/native
+          cp upstream/tools/multiscale_graph.py lesion-test/native/
+          python3 packaging/stage_editors.py zero lesion-test one
           node tests/editor.mjs lesion-test
-          python3 tests/check_lesions.py lesion-test upstream/tools/multiscale_graph.py solver/eon-multiscale
+          python3 tests/check_lesions.py lesion-test lesion-test/native/multiscale_graph.py solver/eon-multiscale
       - name: Run the actual Studio process adapter and audit raw SI volume exchanges
         run: |
           export LD_LIBRARY_PATH="$PWD/build"
@@ -177,19 +202,10 @@ jobs:
           repository: open-source-parsers/jsoncpp
           ref: 89e2973c754a9c02a49974d839779b151e95afd6
           path: deps-jsoncpp
-      - name: Stage exact Eigen 3.4 headers
+      - name: Verify pinned yaml-cpp and JsonCpp revisions
         shell: pwsh
         run: |
-          $revision = "3147391d946bb4b6c68edd901f2add6ac1f31f8c"
-          git init deps-eigen
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git -C deps-eigen fetch --depth 1 https://gitlab.com/libeigen/eigen.git $revision
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git -C deps-eigen checkout --detach FETCH_HEAD
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ((git -C deps-eigen rev-parse HEAD) -ne $revision) { throw "Eigen source revision mismatch" }
           $pins = @{
-            "eigen" = $revision
             "yaml" = "f7320141120f720aecc4c32be25586e7da9eb978"
             "jsoncpp" = "89e2973c754a9c02a49974d839779b151e95afd6"
           }
@@ -214,24 +230,21 @@ jobs:
           update: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-gcc-fortran
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-fftw
             mingw-w64-ucrt-x86_64-openssl
+      - run: python -B native/liang/install.py upstream-cardio0d upstream-cardio1d coupling
+      - run: python -B packaging/zero_boundaries.py upstream-cardio0d
+      - run: python -B packaging/mixed_boundaries.py coupling upstream-cardio1d
+      - run: python -B packaging/smalltree.py upstream-cardio1d coupling
       - name: Build pinned native 0D/1D/Coupling executable
         shell: msys2 {0}
         run: |
           set -euo pipefail
           # The hosted Python environment exports an unrelated pkg-config path.
-          # Resolve native FFTW and its real Fortran include from UCRT64 only.
           unset PKG_CONFIG_PATH
           export PKG_CONFIG_LIBDIR="$(cygpath -m /ucrt64/lib/pkgconfig);$(cygpath -m /ucrt64/share/pkgconfig)"
-          # UCRT64 native pkgconf uses Windows path-list separators.
-          # Explicitly provide the real FFTW Fortran include.
-          pkg-config --modversion fftw3
-          test -f /ucrt64/include/fftw3.f
           # yaml-cpp 0.8.0 emitterutils.cpp relies on an implicit cstdint
           # include that current UCRT64 GCC no longer provides. Force-include
           # the standard header for this native C++ build, without changing
@@ -250,13 +263,10 @@ jobs:
             -DCMAKE_CXX_FLAGS="-include cstdint" \
             -DFETCHCONTENT_SOURCE_DIR_EON_YAML="$(cygpath -m "$PWD/deps-yaml")" \
             -DFETCHCONTENT_SOURCE_DIR_EON_JSON="$(cygpath -m "$PWD/deps-jsoncpp")" \
-            -DEONCARDIO1D_EIGEN_INCLUDE_DIR="$(cygpath -m "$PWD/deps-eigen")" \
-            -DFFTW3_FORTRAN_INCLUDE_DIR="$(cygpath -m /ucrt64/include)" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Eigen3=ON \
             -DHREATS_NATIVE=OFF -DHREATS_STRICT_FP=ON -DUSE_OpenMP=OFF \
             -DEONCARDIO1D_ALLOW_FETCH_DEPS=OFF
-          cmake --build build-mixed-win --target eon-multiscale eon-transient eon-cardio0d HREATS-TFBLAB eon-micro --parallel 3
-          cmake -S upstream-cardio0d/gui/plot -B plot-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_FLAGS="-include cstdint"
-          cmake --build plot-build --target eon-plot --parallel 3
+          cmake --build build-mixed-win --target eon-multiscale eon-transient eon-cardio0d HREATS-TFBLAB eon-micro eon-outlets --parallel 3
           cmake -S wave -B wave-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build wave-build --parallel 3
           cmake -S opt -B opt-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_CXX_STANDARD=17
@@ -264,11 +274,23 @@ jobs:
           g++ -std=c++17 -O2 -Iopt/include packaging/fit.cpp opt-build/libeonopt.a -o opt-build/eon-rc-fit.exe
           { pacman -Q; printf "\nPinned source dependencies\n"; cat native-source-dependencies.txt; printf "\nNative C++ compatibility flags\n-include cstdint\nCMAKE_CXX_STANDARD=17\nCMAKE_CXX_STANDARD_REQUIRED=ON\n1D targets request C++20\n"; } > native-dependency-packages.txt
           cygpath -w /ucrt64/bin > ucrt-bin.txt
+          ninja -C build-mixed-win -t deps > studio-native-headers.txt
           ./build-mixed-win/eon-multiscale.exe --coupling-options-version
+          ./build-mixed-win/eon-multiscale.exe --studio-variable-version
+          g++ -O2 -std=c++20 -fno-fast-math -ffp-contract=off -include cstdint -DYAML_CPP_STATIC_DEFINE -Inative -Icoupling/include -Iupstream-cardio1d/include -Ideps-yaml/include tests/bed_history.cpp -o build-mixed-win/bed-history-test.exe
+          ./build-mixed-win/bed-history-test.exe
+          g++ -std=c++20 -O2 -fno-fast-math -ffp-contract=off -Inative/smalltree tests/sst_fft.cpp -o build-mixed-win/sst-fft-test.exe
+          ./build-mixed-win/sst-fft-test.exe
+          g++ -std=c++20 -O2 -fno-fast-math -ffp-contract=off -Inative/smalltree -Iupstream-cardio1d/include tests/smalltree.cpp native/smalltree/periodic.cpp -o build-mixed-win/smalltree-test.exe
+          ./build-mixed-win/smalltree-test.exe
+          g++ -std=c++20 -O3 -pthread -fno-fast-math -ffp-contract=off -Inative/smalltree tests/periodic_history.cpp -o build-mixed-win/periodic-history-test.exe
+          ./build-mixed-win/periodic-history-test.exe
       - name: Stage actual native PE dependencies
         shell: pwsh
         run: |
           $prefix = (Get-Content ucrt-bin.txt -Raw).Trim()
+          python -B tests/check_solver_headers.py studio-native-headers.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python staging/tools/windows/stage_native_candidate.py --runner build-mixed-win/eon-multiscale.exe `
             --compiler coupling/tools/multiscale_graph.py --prefix-bin "$prefix" `
             --objdump "$prefix/objdump.exe" --package-receipt native-dependency-packages.txt `
@@ -277,6 +299,10 @@ jobs:
             --cardio1d-revision 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B packaging/modules.py "$prefix"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B native/liang/verify.py mixed-payload
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B native/liang/verify_mixed.py mixed-payload coupling/examples/multiscale/closed_loop.eon
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/setup-dotnet@v5
         with:
@@ -290,7 +316,35 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet publish windows/EONStudio.csproj -c Release -r win-x64 --self-contained true -o portable
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $prefix = (Get-Content ucrt-bin.txt -Raw).Trim()
+          python -m pip install pyyaml playwright
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:EON_REFLECT_CXX = Join-Path $prefix "g++.exe"
+          $env:PATH = "$prefix;$env:PATH"
           python -B packaging/stage_windows.py --app portable --native mixed-payload --archive EONStudio.zip --cache python.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B native/liang/verify_mixed.py portable/engine/native coupling/examples/multiscale/closed_loop.eon
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/check_reflected_mixed.py portable/engine
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/check_outlets.py portable/engine
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/check_periodic_sst.py portable/engine/native/HREATS-TFBLAB.exe upstream-cardio1d/input/cca_ST
+      - name: Exercise the packaged workbench with real solvers
+        shell: pwsh
+        run: |
+          $env:WAVE_CAPTURES = Join-Path $env:RUNNER_TEMP "studio-captures"
+          New-Item -ItemType Directory -Force -Path $env:WAVE_CAPTURES | Out-Null
+          foreach ($case in "native_wpf","workbench_ux","units","large_results") {
+            python -B -X utf8 "tests/check_$case.py" portable
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: workbench-failure
+          path: ${{ runner.temp }}/studio-captures/
+          if-no-files-found: ignore
       - name: Verify relocated WPF app, transient and periodic runs and raw SI exports
         shell: pwsh
         run: |

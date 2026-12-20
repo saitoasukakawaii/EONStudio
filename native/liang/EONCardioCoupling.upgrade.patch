@@ -1,0 +1,10 @@
+--- a/src/cardio0d_adapter.cpp
++++ b/src/cardio0d_adapter.cpp
+@@ -39,6 +39,7 @@
+         for(const auto& n:c.nodes){
+             s<<bool(n.cuff_wall)<<' ';
+             if(n.cuff_wall){
++                if(n.cuff_volume_weight){str("segmented");nums({*n.cuff_volume_weight});}
+                 const auto& w=*n.cuff_wall;
+                 nums({w.a,w.b,w.transmission,w.liang.join,w.liang.scale});
+                 s<<w.liang.level<<' '<<w.liang.relax<<' ';

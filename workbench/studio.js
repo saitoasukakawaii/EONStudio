@@ -4,11 +4,11 @@ const verified=[
     ["shi_hose_2009","Shi & Hose","Physiome · 第 36 拍 24 条曲线及四瓣净搏出量"],
     ["regazzoni","Regazzoni 四腔心","svZeroDSolver · 第 3 拍 24 条曲线"],
     ["cvsim6","CVSim 六分室","静息 70 bpm · 第 24 拍 18 条曲线及 6 个积分"],
-    ["R_R","串联阻力"],["R_RCR","三元 Windkessel"],["R_steadyPressure","末端定压"],
+    ["R_R","串联阻力"],["R_RCR","三元 Windkessel"],["R_steadyPressure","压力边界 · 定值"],
     ["stenosis_R","狭窄与末端阻力"],["bifurcationR_R1","分叉网络 R1"],
     ["bifurcationR_R2","分叉网络 R2"],["confluenceR_R","汇流网络"]
 ];
-const rows=verified.map(([key,title,scope])=>["已验证 0D",title,scope||"svZeroDSolver · 恒流下的端口压力和流量","/?case="+key,key]);
+const rows=verified.map(([key,title,scope])=>["已验证 0D",title,scope||"svZeroDSolver · 恒流下的端口压力和流量","multiscale.html?study=zero&zeroCase="+key,key]);
 for(const c of caseLibrary.filter(c=>c.file))rows.push(["耦合回归",c.title,c.description,"multiscale.html?case="+c.id,c.id]);
 const $=id=>document.getElementById(id);
 let filter="全部";

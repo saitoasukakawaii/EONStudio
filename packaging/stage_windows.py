@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import urllib.request
 import zipfile
-from stage_editors import stage
+from stage_editors import BROWSER_FIGURE_FILES, stage
 
 YAML_URL = "https://files.pythonhosted.org/packages/97/c9/39d5b874e8b28845e4ec2202b5da735d0199dbe5b8fb85f91398814a9a46/pyyaml-6.0.3-cp313-cp313-win_amd64.whl"
 YAML_SHA256 = "79005a0d97d5ddabfeeea4cf676af11e647e41d81c9a7722a193022accdb6b7c"
@@ -46,8 +46,17 @@ def build(app, native, archive, cache):
         raise ValueError("PyYAML wheel mismatch")
     with zipfile.ZipFile(wheel) as yaml:
         yaml.extractall(engine / "python")
-    stage(Path("upstream-cardio0d"), engine)
-    for relative in ("native/eon-plot.exe", "native/eon-transient.exe", "native/eon-multiscale.exe", "native/multiscale_graph.py",
+    stage(Path("upstream-cardio0d"), engine, desktop=True)
+    from mixed_boundaries import compiler
+    compiler(engine/"native/multiscale_graph.py")
+    import subprocess
+    subprocess.run(["node",str(Path(__file__).with_name("native_trees.mjs")),str(engine)],check=True)
+    shutil.copyfile(engine/"gui/static/multiscale-catalog.json",app/"catalog.json")
+    obsolete = {"eon-plot.exe", "Matplot++.txt", "plot_bridge.py", *BROWSER_FIGURE_FILES}
+    for file in app.rglob("*"):
+        if file.name in obsolete or file.name.lower().startswith(("libgfortran", "libquadmath", "libfftw")):
+            raise ValueError("Unexpected legacy runtime asset: " + str(file))
+    for relative in ("native/eon-transient.exe", "native/eon-multiscale.exe", "native/multiscale_graph.py",
                      "python/python.exe", "python/python313.zip", "python/LICENSE.txt"):
         if not (engine / relative).is_file():
             raise ValueError("Missing runtime file: " + relative)
@@ -55,6 +64,27 @@ def build(app, native, archive, cache):
     hashes = {p.relative_to(engine).as_posix(): sha(p) for p in sorted(engine.rglob("*")) if p.is_file()}
     (engine / "files.json").write_text(json.dumps(hashes, indent=2), encoding="utf-8")
     shutil.copyfile(Path(__file__).with_name("START.txt"), app / "START.txt")
+    from third_party import collect
+    collect(app, Path("upstream-cardio1d"))
+    if (engine/"cases/loop_tree_cycle.json").is_file():
+        (app/"Liang-Cuff.cmd").write_bytes(b'@echo off\r\nstart "" "%~dp0EONStudio.exe" --liang\r\n')
+    if (engine/"cases/loop_tree_joint0_nl.json").is_file():
+        for suffix,level in (('',b''),('-5',b'set "EON_LIANG_LEVEL=5"\r\n')):
+            (app/('Liang-Joint'+suffix+'.cmd')).write_bytes(
+                b'@echo off\r\nsetlocal\r\nset "EON_LIANG_CALIBRATED=5"\r\n'+level+
+                b'start "" "%~dp0EONStudio.exe" --liang\r\n')
+    if (engine/"cases/loop_tree_reflect0_nl.json").is_file():
+        for suffix,level in (('',b''),('-5',b'set "EON_LIANG_LEVEL=5"\r\n')):
+            (app/('Liang-Reflect'+suffix+'.cmd')).write_bytes(
+                b'@echo off\r\nsetlocal\r\nset "EON_LIANG_CALIBRATED=4"\r\n'+level+
+                b'start "" "%~dp0EONStudio.exe" --liang\r\n')
+    if (engine/"cases/loop_tree_sb0_nl.json").is_file():
+        for suffix,level in (('',b''),('-5',b'set "EON_LIANG_LEVEL=5"\r\n')):
+            (app/('Liang-Wave'+suffix+'.cmd')).write_bytes(
+                b'@echo off\r\nsetlocal\r\nset "EON_LIANG_CALIBRATED=3"\r\n'+level+
+                b'start "" "%~dp0EONStudio.exe" --liang\r\n')
+    # A second apphost uses the same managed assembly and bundled runtimes.
+    shutil.copyfile(app / "EONStudio.exe", app / "EONStudio.Native.exe")
     with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as package:
         for path in sorted(app.rglob("*")):
             if path.is_file():

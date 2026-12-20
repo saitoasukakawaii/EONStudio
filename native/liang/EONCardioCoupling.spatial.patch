@@ -1,0 +1,53 @@
+--- a/tools/multiscale_graph.py
++++ b/tools/multiscale_graph.py
+@@ -152,7 +152,7 @@
+     '''Transform exactly one eligible component after topology compilation.'''
+     require(isinstance(spec,dict) and "periodic" not in settings,"cuff requires transient settings")
+     keys={"label","peak_mmhg","start_s","inflate_s","hold_s","deflate_s","level","transmission",
+-          "radius_m","pinit_mmhg","cells","contact_ratio","open_ratio"}
++          "radius_m","pinit_mmhg","cells","contact_ratio","open_ratio","edge_cells","cuff_scheme"}
+     require(not set(spec)-keys,"unknown cuff parameter")
+     label=spec.get("label")
+     require(isinstance(label,str) and label,"cuff.label required")
+@@ -178,12 +178,32 @@
+     require(0<radius<.05,"invalid cuff radius in m")
+     if d["dimension"]=="1d":
+         require("cells" not in spec and "inlet" not in v and "outletType" not in v and "vesselType" not in v
+-                and "R0" in v and v["L"]>=.205-1e-12 and v["L"]/v["M"]<=.0225,
++                and "R0" in v and v["L"]>=.205-1e-12 and ("edge_cells" in spec or v["L"]/v["M"]<=.0225),
+                 "cuff requires a resolved uniform internal artery spanning both edges")
+         init=value("pinit_mmhg",v["Pd"]/133.322)
+         for key in ("E","Pd","h0"):v.pop(key,None)
+         v.update(vesselType="cuff",Pinit=init*133.322,R0=radius,liang_level=level,gamma_profile=2,
+                  cuff_length_m=.16,delta_m=.0225,cuff_offset_m=(.16-v["L"])/2,transmission=eta)
++        if "edge_cells" in spec or "cuff_scheme" in spec:
++            n=value("edge_cells",4)
++            scheme=spec.get("cuff_scheme","balanced")
++            require(type(n) is int and 1<=n<=64 and scheme in ("balanced","balanced_hll"),
++                    "invalid cuff_scheme or edge_cells")
++            L=v["L"]
++            left=(L-.16)/2
++            outer=0 if L<=.205+1e-12 else math.ceil((left-.0225)/.014)
++            count=2*outer+4*n+12
++            total=sum(x["M"] for domain in domains if domain["dimension"]=="1d"
++                      for x in domain["config"]["network"])
++            require(total-v["M"]+count<=MAX_CELLS,"fitted cuff exceeds cell budget")
++            borders=(0.,left-.0225,left,left+.0225,L-left-.0225,L-left,L-left+.0225,L)
++            faces=[0.]
++            for x,y,cells in zip(borders,borders[1:],(outer,n,n,12,n,n,outer)):
++                if cells:
++                    faces.extend(x+(y-x)*i/cells for i in range(1,cells))
++                    faces.append(y)
++            faces[-1]=L
++            v.update(cuff_scheme=scheme,cuff_faces_m=faces,M=count)
+         if "contact_ratio" in spec or "open_ratio" in spec:
+             lo=value("contact_ratio",0);hi=value("open_ratio",0)
+             require(0<lo<hi<1,"need both contact thresholds")
+@@ -191,6 +211,7 @@
+         c["Cuff"]=p
+         c["solver"].update(cuffMonitor=True,cuffIterate=True)
+     else:
++        require("edge_cells" not in spec and "cuff_scheme" not in spec,"edge_cells requires a 1D target")
+         require(c["integrator"]=="rk4" and v["type"]=="R" and "contact_ratio" not in spec and
+                 "open_ratio" not in spec and "pinit_mmhg" in spec,"0D cuff needs RK4, a resistor and pinit_mmhg")
+         count=value("cells",1)

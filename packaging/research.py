@@ -217,6 +217,11 @@ def run(body):
     with tempfile.TemporaryDirectory(prefix='studio-') as tmp:
         root = Path(tmp)
         value = 1.
+        if kind in ('wave-beat', 'wave-track'):
+            spec = importlib.util.spec_from_file_location('wave_bridge', Path(__file__).with_name('wave_bridge.py'))
+            bridge = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(bridge)
+            return bridge.analyze(root, body, BIN, execute)
         if kind=='periodic':
             result = periodic(root,body)
         elif kind=='wave':

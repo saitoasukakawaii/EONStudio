@@ -2,7 +2,7 @@ import {createWorkbenchOnboarding} from "./workbench_onboarding.js";
 
 const pages={
     studio:[
-        ["modes","选择研究方式","从 0D、1D 或多尺度耦合画布开始。可以在不同标签页保留多个工程。"],
+        ["modes","选择研究方式","在同一张画布搭建 0D、1D 或耦合模型。可新建空白模型或从算例开始。"],
         ["examples","使用模型工具","进入工作台后打开「模型工具」。当前工程分析和独立算例分开列出。"],
         ["search","查找算例","按名称或来源搜索。单击算例，将副本载入可编辑画布。"]
     ],

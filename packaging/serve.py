@@ -11,8 +11,7 @@ for key in list(os.environ):
     if key.startswith('EON_'):
         del os.environ[key]
 for key, name in {'MULTISCALE_COMPILER':'multiscale_graph.py', 'MULTISCALE_EXE':'eon-multiscale.exe',
-                  'OPT_CALIBRATION':'calibration.py', 'OPT_DESIGN_CLI':'eonopt_cli.exe',
-                  'PLOT_EXE':'eon-plot.exe'}.items():
+                  'OPT_CALIBRATION':'calibration.py', 'OPT_DESIGN_CLI':'eonopt_cli.exe'}.items():
     os.environ['EON_'+key] = str(native/name)
 os.environ['EON_MULTISCALE_PYTHON'] = sys.executable
 spec = importlib.util.spec_from_file_location('workbench', root/'gui/server.py')
@@ -21,6 +20,9 @@ spec.loader.exec_module(server)
 adapter = importlib.util.spec_from_file_location('research', root/'research.py')
 server.research = importlib.util.module_from_spec(adapter)
 adapter.loader.exec_module(server.research)
+waves = importlib.util.spec_from_file_location('waves', root/'waves.py')
+server.waves = importlib.util.module_from_spec(waves)
+waves.loader.exec_module(server.waves)
 for file in sorted((root/'examples/verified/vascular').glob('*.yaml')):
     server.EXAMPLES[file.stem] = file
 

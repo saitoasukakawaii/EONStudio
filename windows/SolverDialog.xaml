@@ -4,7 +4,8 @@
  Title="计算参数" Width="700" Height="650" MinWidth="610" MinHeight="430"
  WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F4F7FB"
  FontFamily="Segoe UI, Microsoft YaHei UI">
- <DockPanel Margin="20">
+ <Window.Resources><ResourceDictionary Source="NativeTheme.xaml"/></Window.Resources>
+ <Border Background="#F4F7FB"><DockPanel Margin="20">
   <StackPanel DockPanel.Dock="Top">
    <DockPanel>
     <ComboBox DockPanel.Dock="Right" x:Name="Mode" Width="154">
@@ -17,7 +18,7 @@
   <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button Content="取消" IsCancel="True"/>
-    <Button Content="应用" IsDefault="True" Click="Apply" Background="#00796F" Foreground="White"/>
+    <Button Content="应用" IsDefault="True" Click="Apply" Style="{StaticResource Primary}"/>
    </StackPanel>
    <TextBlock x:Name="Error" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#B43336"/>
   </DockPanel>
@@ -30,11 +31,21 @@
      <TextBlock Text="首拍提供比较基准。达到连续稳定拍数才判定收敛，达到最大拍数后停止。" TextWrapping="Wrap" Margin="4,0,4,8" Foreground="#455F7A"/>
     </StackPanel></ScrollViewer>
    </TabItem>
+   <TabItem Header="自适应步长" x:Name="AdaptiveTab">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="15">
+     <CheckBox x:Name="EnableAdaptive" FontSize="14" Foreground="#16499B" FontWeight="SemiBold" Content="根据接口压力与交换体积误差调整步长" Margin="4,7,4,12"/>
+     <TextBlock Text="以常规页的耦合时间步为上限。每次比较一整步和两个半步，超差时缩小步长重试，达标后保留两个半步的结果。自适应计算会增加试算次数。" TextWrapping="Wrap" Foreground="#455F7A" LineHeight="22" Margin="4,0,4,12"/>
+     <StackPanel x:Name="AdaptiveFields" IsEnabled="{Binding IsChecked,ElementName=EnableAdaptive}"/>
+     <Border Background="#F1F6FF" CornerRadius="7" Margin="2,18,2,0" Padding="14">
+      <TextBlock Text="步长误差与周期收敛分别判断。最多连续减半 5 次。若仍超差，请减小常规页的耦合时间步。接受步和拒绝次数可在任务目录的 adaptive.csv 中查看。" TextWrapping="Wrap" Foreground="#32547C" LineHeight="21"/>
+     </Border>
+    </StackPanel></ScrollViewer>
+   </TabItem>
    <TabItem Header="界面耦合">
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Coupling" Margin="12">
      <TextBlock Text="流量容差默认值随计算模式变化。仅稀疏 GMRES 使用下方三项 GMRES 参数。" TextWrapping="Wrap" Margin="4,0,4,8" Foreground="#455F7A"/>
     </StackPanel></ScrollViewer>
    </TabItem>
   </TabControl>
- </DockPanel>
+ </DockPanel></Border>
 </Window>

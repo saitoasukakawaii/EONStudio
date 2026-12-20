@@ -49,6 +49,10 @@ public partial class SolverDialog : Window
         Field("coupling.gmres_max_iterations", "GMRES 迭代上限 (1–2000)", "300", true);
         Field("coupling.gmres_relative_tol", "GMRES 相对容差", "1e-10");
 
+        EnableAdaptive.IsChecked=original["adaptive"]!=null;
+        Field("adaptive.pressure_abs_pa","压力绝对容差 (Pa)","1");
+        Field("adaptive.volume_abs_m3","交换体积绝对容差 (m³)","1e-11");
+        Field("adaptive.relative","相对容差 [0, 0.1]","0.001");
         Mode.SelectionChanged += (_,_) => UpdateMode();
         Mode.SelectedIndex = settings.ContainsKey("periodic") ? 1 : 0;
     }
@@ -68,7 +72,7 @@ public partial class SolverDialog : Window
         var parts = path.Split('.');
         string group = parts.Length == 2 ? parts[0] : "";
         string key = parts[^1];
-        var panel = group switch { "periodic" => Periodic, "coupling" => Coupling, _ => General };
+        var panel = group switch { "periodic" => Periodic, "coupling" => Coupling, "adaptive" => AdaptiveFields, _ => General };
         var source = group == "" ? original : original[group];
         string initial = source?[key]?.ToString() ?? "";
         var row = new DockPanel { Margin = new Thickness(4,4,4,4) };
@@ -92,7 +96,7 @@ public partial class SolverDialog : Window
 
         changes.Add(settings =>
         {
-            if (group=="periodic" && Mode.SelectedIndex!=1) return;
+            if (group=="periodic" && Mode.SelectedIndex!=1||group=="adaptive"&&EnableAdaptive.IsChecked!=true) return;
             string raw = input is TextBox box ? box.Text.Trim()
                 : ((ComboBox)input).SelectedItem as string ?? "";
             if (raw=="默认" && choices!=null) raw="";
@@ -115,7 +119,14 @@ public partial class SolverDialog : Window
         var candidate = original.DeepClone().AsObject();
         if (Mode.SelectedIndex==1) candidate["periodic"] ??= new JsonObject();
         else candidate.Remove("periodic");
+        if(EnableAdaptive.IsChecked==true){
+            candidate.Remove("study_substeps");
+            candidate["adaptive"]??=VariableStep.Defaults();
+        }
+        else candidate.Remove("adaptive");
         foreach (var change in changes) change(candidate);
+        if(candidate["adaptive"] is JsonObject adaptive)
+            foreach(var (key,value) in VariableStep.Defaults())adaptive[key]??=value!.DeepClone();
         if (candidate["coupling"] is JsonObject { Count: 0 } && original["coupling"] is not JsonObject { Count: 0 })
             candidate.Remove("coupling");
         Project.Check(JsonSerializer.SerializeToUtf8Bytes(new {
@@ -136,10 +147,15 @@ public partial class SolverDialog : Window
             Error.Text=ex.Message;
             var path=ex.Message.Split(':').Last().Trim().Split(' ')[0];
             if (!inputs.TryGetValue(path,out var input)) return;
-            Tabs.SelectedIndex=path.StartsWith("periodic.") ? 1 : path.StartsWith("coupling.") ? 2 : 0;
+            Tabs.SelectedIndex=path.StartsWith("periodic.") ? 1 : path.StartsWith("coupling.") ? 3 : path.StartsWith("adaptive.") ? 2 : 0;
             input.Focus();
             input.BringIntoView();
         }
+    }
+
+    internal JsonObject TestAdaptive(){
+        AdaptiveTab.IsSelected=true;EnableAdaptive.IsChecked=true;
+        return BuildSettings();
     }
 
     internal void SmokeEdit()

@@ -1,11 +1,17 @@
+import {outlets} from "./outlets.js";
+import {globalFields,bloodFields,mixedFields,zeroFields,physicalFields,validValue} from "./parameter_model.js";
 // The native 0D solver supplies uniform samples of the last complete beat.
 export function parameters(config,defaults=[]){
-    const list=[{name:"全局.hr",key:"hr",initial:config.hr}];
+    const specs=config.dimension==="1d"?bloodFields:globalFields;
+    const list=physicalFields(config,specs).filter(p=>p.spec.study).map(p=>({...p,name:"全局."+p.key}));
     config.modules.forEach((m,index)=>{
-        for(const [key,initial] of Object.entries(m))
-            if(Number.isFinite(initial))list.push({name:m.name+"."+key,type:m.type,index,key,initial});
-        for(const key of defaults[index]||[])
-            if(!Object.hasOwn(m,key))list.push({name:m.name+"."+key,type:m.type,index,key,initial:0,implicit:true});
+        const fields=m.loadField&&config.dimension==="1d"?outlets[m.type][m.loadField]:
+            config.dimension==="1d"?mixedFields(m.type):zeroFields(m);
+        for(const item of physicalFields(m,fields)){
+            if(!item.spec.study)continue;
+            if(item.implicit&&config.dimension!=="1d"&&!defaults[index]?.includes(item.key))continue;
+            list.push({name:m.name+"."+item.key,type:m.type,index,loadField:m.loadField,...item});
+        }
     });
     return list;
 }
@@ -16,6 +22,7 @@ export function candidate(config,params,values){
         const obj=index===undefined?copy:copy.modules[index];
         if((implicit?Object.hasOwn(obj,key):obj[key]!==initial)||!Number.isFinite(values[i])||values[i]<low||values[i]>high)
             throw Error("参数或边界与基线不符");
+        if(params[i].spec&&!validValue(params[i].spec,values[i]))throw Error(key+" 取值超过求解器范围");
         if(!implicit||values[i]!==initial)obj[key]=values[i];
     });
     return copy;
@@ -80,8 +87,8 @@ export function score(predicted,targets){
 
 export function validate(params){
     if(!params.length)throw Error("请勾选至少一个模型参数");
-    for(const {name,initial,low,high} of params)
-        if(!(Number.isFinite(high-low)&&low<high&&low<=initial&&initial<=high))
+    for(const {name,initial,low,high,spec} of params)
+        if((spec&&(!validValue(spec,low)||!validValue(spec,high)))||!(Number.isFinite(high-low)&&low<high&&low<=initial&&initial<=high))
             throw Error(name+" 需要有限且包含基线的有效区间");
 }
 

@@ -1,0 +1,25 @@
+--- a/src/cardio0d_adapter.cpp
++++ b/src/cardio0d_adapter.cpp
+@@ -31,6 +31,22 @@
+     s<<c.diaphragms.size()<<' ';for(const auto& d:c.diaphragms){str(d.name);str(d.atrium);str(d.ventricle);nums({d.mass,d.area,d.ke,d.kf,d.ksta,d.kstv});}
+     s<<c.hearts.size()<<' ';for(const auto& h:c.hearts){str(h.name);str(h.la);str(h.lv);str(h.ra);str(h.rv);nums({h.kpc,h.vpc0,h.phi,h.vextra});}
+     s<<c.coronary.size()<<' ';for(const auto& l:c.coronary){str(l.name);str(l.from);str(l.to);str(l.heart);str(l.wall);nums({l.depth,l.alpha,l.c1,l.c2,l.v1,l.v2,l.ptm1,l.ptm2,l.r1,l.rm,l.r2});}
++    if(c.cuff_protocol){
++        const auto& p=*c.cuff_protocol;
++        str("Cuff-v2");
++        nums({p.start_s,p.inflate_s,p.hold_s,p.deflate_s,p.peak_mmhg,p.air_ml,c.cuff_rtol});
++        s<<p.liang<<' ';
++        for(const auto& n:c.nodes){
++            s<<bool(n.cuff_wall)<<' ';
++            if(n.cuff_wall){
++                if(n.cuff_volume_weight){str("segmented");nums({*n.cuff_volume_weight});}
++                const auto& w=*n.cuff_wall;
++                nums({w.a,w.b,w.transmission,w.liang.join,w.liang.scale});
++                s<<w.liang.level<<' '<<w.liang.relax<<' ';
++            }
++        }
++        for(const auto& b:c.branches)s<<b.cuff_resistor<<' ';
++    }
+     return s.str();
+ }
+ // Shared primal/tangent grid, including long-clock rounding. No difference

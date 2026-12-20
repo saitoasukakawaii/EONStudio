@@ -1,0 +1,58 @@
+--- a/tools/multiscale_graph.py
++++ b/tools/multiscale_graph.py
+@@ -151,7 +151,8 @@
+ def attach_cuff(domains,settings,spec):
+     '''Transform exactly one eligible component after topology compilation.'''
+     require(isinstance(spec,dict) and "periodic" not in settings,"cuff requires transient settings")
+-    keys={"label","peak_mmhg","start_s","inflate_s","hold_s","deflate_s","level","transmission",
++    advanced={"radius_factors","transmission_high","transmission_knee_mmhg"}
++    keys=advanced|{"label","peak_mmhg","start_s","inflate_s","hold_s","deflate_s","level","transmission",
+           "radius_m","pinit_mmhg","cells","contact_ratio","open_ratio","edge_cells","cuff_scheme","sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg","tissue_half_pressure_mmhg","tissue_width_mmhg"}
+     require(not set(spec)-keys,"unknown cuff parameter")
+     label=spec.get("label")
+@@ -189,13 +190,18 @@
+     require(0<radius<.05,"invalid cuff radius in m")
+     if d["dimension"]=="1d":
+         require("cells" not in spec and "inlet" not in v and "outletType" not in v and "vesselType" not in v
+-                and "R0" in v and v["L"]>=.205-1e-12 and ("edge_cells" in spec or v["L"]/v["M"]<=.0225),
++                and "R0" in v and v["L"]>=.205-1e-12 and ("edge_cells" in spec or advanced & set(spec) or v["L"]/v["M"]<=.0225),
+                 "cuff requires a resolved uniform internal artery spanning both edges")
+         init=value("pinit_mmhg",v["Pd"]/133.322)
+         for key in ("E","Pd","h0"):v.pop(key,None)
+         v.update(vesselType="cuff",Pinit=init*133.322,R0=radius,liang_level=level,gamma_profile=2,
+                  cuff_length_m=.16,delta_m=.0225,cuff_offset_m=(.16-v["L"])/2,transmission=eta)
+-        if "edge_cells" in spec or "cuff_scheme" in spec:
++        if {"transmission_high","transmission_knee_mmhg"} & set(spec):
++            hi=value("transmission_high",0)
++            knee=value("transmission_knee_mmhg",0)
++            require(0<hi<=1 and knee>0 and eta>0 and "sheath_exponent" in p,"need both tissue transfer scales and fitted gas law")
++            p.update(transmission_high=hi,transmission_knee_mmhg=knee)
++        if "edge_cells" in spec or "cuff_scheme" in spec or advanced & set(spec):
+             n=value("edge_cells",4)
+             scheme=spec.get("cuff_scheme","balanced")
+             require(type(n) is int and 1<=n<=64 and scheme in ("balanced","balanced_hll"),
+@@ -215,6 +221,16 @@
+                     faces.append(y)
+             faces[-1]=L
+             v.update(cuff_scheme=scheme,cuff_faces_m=faces,M=count)
++            if "radius_factors" in spec:
++                factors=spec["radius_factors"]
++                require(isinstance(factors,list) and len(factors)>=2 and all(
++                    type(r) in (int,float) and math.isfinite(r) and 0<r*radius<.05 for r in factors),
++                    "need positive radius factors at equally spaced landmarks")
++                def factor(x):
++                    t=x/L*(len(factors)-1)
++                    i=min(int(t),len(factors)-2)
++                    return factors[i]+(t-i)*(factors[i+1]-factors[i])
++                v["cuff_radius_factors"]=[factor(x) for x in faces]
+         if "contact_ratio" in spec or "open_ratio" in spec:
+             lo=value("contact_ratio",0);hi=value("open_ratio",0)
+             require(0<lo<hi<1,"need both contact thresholds")
+@@ -222,6 +238,7 @@
+         c["Cuff"]=p
+         c["solver"].update(cuffMonitor=True,cuffIterate=True)
+     else:
++        require(not advanced & set(spec),"taper and tissue transfer require a 1D target")
+         require("edge_cells" not in spec and "cuff_scheme" not in spec,"edge_cells requires a 1D target")
+         require(c["integrator"]=="rk4" and v["type"]=="R" and "contact_ratio" not in spec and
+                 "open_ratio" not in spec and "pinit_mmhg" in spec,"0D cuff needs RK4, a resistor and pinit_mmhg")

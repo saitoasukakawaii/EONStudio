@@ -1,0 +1,181 @@
+"""Real drag selection and clipboard tests, with and without the WebView2 selection script."""
+import json
+import os
+import sys
+from pathlib import Path
+from playwright.sync_api import expect
+from workbench_session import workbench
+
+engine=Path(sys.argv[1]).resolve()/"engine"
+with workbench(engine) as (page,enter,errors):
+    def node(key):return page.locator('.node[data-node-id="'+key+'"]')
+    picked=page.locator("#nodes .batch-selected")
+    def drag(x,y,X,Y):
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(X,Y,steps=10)
+        page.mouse.up()
+    def area():
+        a=node("Source").bounding_box()
+        b=node("R1").bounding_box()
+        vx,vy=canvas(8,8)
+        drag(b["x"]+b["width"]+18,b["y"]+b["height"]+20,max(vx,a["x"]-14),max(vy,a["y"]-19))
+        expect(picked).to_have_count(2)
+    def menu(text):
+        page.locator("#module-menu").get_by_text(text,exact=True).click()
+    def menuAt(key):
+        node(key).locator("b").click(button="right")
+    def saved():
+        with page.expect_download() as dl:page.click("#save-workspace")
+        data=json.loads(dl.value.path().read_text(encoding="utf8"))
+        return data["canvas"]
+    def key(k):page.keyboard.press(k)
+    def canvas(x,y):
+        pos=page.locator("#workspace").bounding_box()
+        return pos["x"]+x,pos["y"]+y
+    enter("/multiscale.html?study=zero")
+    area()
+    menuAt("Source")
+    if os.environ.get("WAVE_CAPTURES"):page.screenshot(path=str(Path(os.environ["WAVE_CAPTURES"])/"selection.png"))
+    menu("复制 2 个模块")
+    page.mouse.click(*canvas(100,265),button="right")
+    menu("粘贴模块")
+    expect(page.locator(".node")).to_have_count(5)
+    expect(picked).to_have_count(2)
+    doc=saved()["workspace"]["graph"]
+    assert len(doc["edges"])==3
+    edge=doc["edges"][-1]
+    assert {edge["a"]["node"],edge["b"]["node"]}=={"Source2","R2"}
+    print("copy complete")
+    p=node("R2").bounding_box()
+    q=node("Source2").bounding_box()
+    drag(p["x"]+35,p["y"]+20,p["x"]+90,p["y"]+85)
+    assert abs(node("Source2").bounding_box()["x"]-q["x"]-55)<1
+    assert abs(node("R2").bounding_box()["y"]-p["y"]-65)<1
+    menuAt("R2")
+    menu("剪切 2 个模块")
+    expect(page.locator(".node")).to_have_count(3)
+    key("Control+v")
+    expect(page.locator(".node")).to_have_count(5)
+    expect(picked).to_have_count(2)
+    menuAt("R2")
+    menu("删除 2 个模块")
+    expect(page.locator(".node")).to_have_count(3)
+    key("Control+z")
+    expect(page.locator(".node")).to_have_count(5)
+    key("Control+y")
+    expect(page.locator(".node")).to_have_count(3)
+    print("cut/paste/move/delete/undo complete")
+    page.click("#canvas-zoom-in")
+    area()
+    node("Sink").locator("b").click(modifiers=["Shift"])
+    expect(picked).to_have_count(3)
+    key("Control+c")
+    key("Control+v")
+    expect(page.locator(".node")).to_have_count(6)
+    key("Delete")
+    expect(page.locator(".node")).to_have_count(3)
+    page.mouse.click(*canvas(75,280))
+    expect(picked).to_have_count(0)
+    page.check("#canvas-pan")
+    drag(*canvas(10,10),*canvas(500,170))
+    expect(picked).to_have_count(0)
+    page.uncheck("#canvas-pan")
+    page.click("#canvas-reset")
+    print("zoom, additive selection, pan complete")
+    enter("/multiscale.html?study=zero")
+    area()
+    key("Escape")
+    expect(picked).to_have_count(0)
+    page.mouse.move(*canvas(8,10))
+    page.mouse.down()
+    page.mouse.move(*canvas(420,155))
+    expect(picked).to_have_count(2)
+    key("Escape")
+    page.mouse.up()
+    expect(picked).to_have_count(0)
+    expect(page.locator("#canvas-marquee")).to_be_hidden()
+    area()
+    page.get_by_text("画布分组与布线",exact=True).click()
+    page.fill("#group-name","outlet")
+    key("Control+a")
+    key("Delete")
+    expect(page.locator("#group-name")).to_have_value("")
+    expect(picked).to_have_count(2)
+    page.fill("#group-name","outlet")
+    page.select_option("#group-members",["Source","R1"])
+    page.click("#group-create")
+    page.click("#group-collapse")
+    menuAt("@group_1")
+    menu("复制 2 个模块")
+    page.mouse.click(*canvas(120,260),button="right")
+    menu("粘贴模块")
+    expect(page.locator(".subsystem-proxy")).to_have_count(2)
+    doc=saved()["workspace"]
+    assert len(doc["graph"]["nodes"])==5 and len(doc["layout"]["groups"])==2
+    assert doc["layout"]["groups"][1]["collapsed"]
+    menuAt("@group_2")
+    menu("删除 2 个模块")
+    expect(page.locator(".subsystem-proxy")).to_have_count(1)
+    print("escape, input focus and collapsed groups passed")
+    page.add_init_script(path=engine/"gui/static/selection.js")
+    enter("/multiscale.html?study=zero")
+    area()
+    menuAt("Source")
+    assert page.evaluate('studioContext.count===2 && studioContext.copy()')
+    assert page.evaluate('studioContext.remove()')
+    assert not page.evaluate('studioContext.remove()')
+    expect(page.locator(".node")).to_have_count(1)
+    expect(page.locator("#edge-list button")).to_have_count(0)
+    key("Control+z")
+    expect(page.locator("#edge-list button")).to_have_count(2)
+    page.mouse.click(*canvas(75,300),button="right")
+    assert page.evaluate('studioContext.paste()')
+    expect(page.locator(".node")).to_have_count(5)
+    print("Windows context actions passed")
+    enter("/multiscale.html?study=tree")
+    key("Control+a")
+    key("Control+x")
+    expect(page.locator(".node")).to_have_count(0)
+    key("Control+z")
+    expect(page.locator(".network-port")).to_have_count(29)
+    key("Control+y")
+    key("Control+v")
+    page.click("#solve-tree")
+    expect(page.locator("#tree-port option").filter(has_text="RCR")).to_have_count(28)
+    page.click("#tree-close")
+    key("Control+a")
+    key("Control+c")
+    key("Control+v")
+    data=saved()
+    assert len(data["trials"])==2
+    for t in data["trials"]:
+        assert sum("load" in s for k,s in t["states"])==28
+    print("55-tree presets copied")
+
+    enter("/multiscale.html?study=mixed")
+    page.click("#new")
+    for name in ["ADAN77","RCR"]:
+        page.click('.palette-item[data-type="'+name+'"]')
+    for name,port in [("ADAN77_1","n38"),("RCR1","in")]:
+        page.click('button.port[data-node="'+name+'"][data-port="'+port+'"]')
+    key("Control+a")
+    expect(picked).to_have_count(2)
+    key("Control+c")
+    page.mouse.click(*canvas(570,65),button="right")
+    assert page.evaluate('studioContext.paste()')
+    expect(picked).to_have_count(2)
+    expect(page.locator("#edge-list button")).to_have_count(2)
+    node("RCR2").locator("b").click()
+    expect(picked).to_have_count(1)
+    page.fill('#params input[data-setting=Rp]',"0.12")
+    key("Tab")
+    for name,rp in [("ADAN77_2","0.12"),("ADAN77_1","0.08")]:
+        node(name).locator("b").dblclick()
+        expect(page.locator("#tree-port")).to_have_value("posterior_intercostal_T7_R.out")
+        expect(page.locator("#tree-condition")).to_have_value("RCR")
+        expect(page.locator('[data-linked-key="Rp"]')).to_have_value(rp)
+        page.click("#tree-close")
+    print("ADAN77 n38 and RCR copies independent")
+    assert not errors,errors
+    print("PASS")

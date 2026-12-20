@@ -42,13 +42,36 @@ def velocity_hooks(server, lab):
     replace(lab,'pressure?" Pa":" m³/s"', 'pressure?" Pa":p.prescribed==="velocity"?" m/s":" m³/s"')
 
 
-def plot_hooks(static):
+BROWSER_FIGURE_FILES = ('figure_editor.js','figure_formats.js','plot_scene.js','plot_window.js')
+
+
+def remove_plot_service(server):
+    replace(server, '''_plot_spec = importlib.util.spec_from_file_location("eon_plot_bridge", Path(__file__).with_name("plot_bridge.py"))
+plot_bridge = importlib.util.module_from_spec(_plot_spec)
+_plot_spec.loader.exec_module(plot_bridge)
+''', '')
+    replace(server, '''        if path == "/api/plot":
+            return self.reply({"available": plot_bridge.executable(ROOT) is not None})
+''', '')
+    replace(server, '''            if self.path == "/api/plot":
+                return self.reply(plot_bridge.render(ROOT, body))
+''', '')
+
+
+def plot_hooks(static, desktop):
     plot = static/'research_plot.js'
     source = plot.read_text(encoding='utf-8')
-    # Keep native Matplot++ projection, formats and plot bindings. Only launch
-    # the detailed renderer on user request, in its own document.
-    replace(plot, source[source.index('function compose('):source.index('const bindings=')], '''import {popout} from "./popout.js";
-export {range,ticks,project,colors};
+    if desktop:
+        # The Windows runtime only sends data to the WPF figure window.
+        bridge = (BASE/'packaging/wpf_figure.js').read_text(encoding='utf-8')
+        replace(plot, source[:source.index('const bindings=')], bridge+'\n')
+    else:
+        # Standalone browser tests run without a desktop process.
+        replace(plot, source[source.index('async function project('):source.index('const bindings=')], '''import {popout} from "./popout.js";
+export {range,ticks,colors};
+export async function project(series,[a,b,c,d]){
+    return {engine:"浏览器本地绘图",paths:series.map(s=>s.p.map(([x,y])=>[800*(x-a)/(b-a),400*(d-y)/(d-c)]))};
+}
 const settings=new WeakMap();
 export function openFigure(spec){
     popout("figure",()=>({
@@ -65,6 +88,16 @@ export function openFigure(spec){
     svg.addEventListener("dblclick",edit);
     function clear(){svg.removeEventListener("dblclick",edit);observer.disconnect();button.remove();bindings.delete(owner);}''')
     replace(plot, 'button.textContent="科研绘图与导出"', 'button.textContent="双击图形 · 后处理与导出"')
+    zero = static/'results.js'
+    replace(zero, 'closure = null, paper = []) {', 'closure = null, paper = [], csv = null) {')
+    replace(zero, 'series:traces},container.previousElementSibling',
+            'series:traces,source:csv?{csv,xKey}:null},container.previousElementSibling')
+    replace(zero, " : 'phase_s',keys);", " : 'phase_s',keys,null,[],csv);")
+    replace(static/'multiscale.js','ylabel:y==="p"&&x==="v"?"压力 (mmHg)":y,',
+            '''ylabel:target==="wave-pressure-plot"?"压力扰动 (mmHg)":target==="wave-intensity-plot"?
+            title.split(" · ").at(-1):y==="p"&&x==="v"?"压力 (mmHg)":y,''')
+    if desktop:
+        return
     editor = static/'figure_editor.js'
     replace(editor,'if(!s.discrete)control(row,prefix+', '''control(row,prefix+" 显示",s,"visible","checkbox");
         control(row,prefix+" 数据点",s,"discrete","checkbox");
@@ -119,14 +152,6 @@ export function openFigure(spec){
         if(color!==textColor){flush();release();pen(color,1);textColor=color;}
         segments.push(x,y,x+n,y);if(segments.length>=8192)flush();
     });''')
-    zero = static/'results.js'
-    replace(zero, 'closure = null, paper = []) {', 'closure = null, paper = [], csv = null) {')
-    replace(zero, 'series:traces},container.previousElementSibling',
-            'series:traces,source:csv?{csv,xKey}:null},container.previousElementSibling')
-    replace(zero, " : 'phase_s',keys);", " : 'phase_s',keys,null,[],csv);")
-    replace(static/'multiscale.js','ylabel:y==="p"&&x==="v"?"压力 (mmHg)":y,',
-            '''ylabel:target==="wave-pressure-plot"?"压力扰动 (mmHg)":target==="wave-intensity-plot"?
-            title.split(" · ").at(-1):y==="p"&&x==="v"?"压力 (mmHg)":y,''')
 
 
 def study_hooks(engine, static):
@@ -241,14 +266,18 @@ bindZeroStudy({
 def research_hooks(engine, static):
     velocity_hooks(engine/'gui/server.py', static/'tree_lab.js')
     shutil.copyfile(BASE/'packaging/research.py', engine/'research.py')
-    replace(engine/'gui/server.py','            if self.path == "/api/plot":','''            if self.path == "/api/studio/research":
+    shutil.copyfile(BASE/'packaging/wave_bridge.py', engine/'wave_bridge.py')
+    shutil.copyfile(BASE/'packaging/waves.py', engine/'waves.py')
+    replace(engine/'gui/server.py','            if self.path == "/api/suite/medical-mesh":','''            if self.path == "/api/studio/waves":
+                return self.reply(waves.library(body))
+            if self.path == "/api/studio/research":
                 if not self.server.slot.acquire(blocking=False):
                     return self.reply({"error":"本机有任务运行中，请稍后重试"},409)
                 try:
                     return self.reply(research.run(body))
                 finally:
                     self.server.slot.release()
-            if self.path == "/api/plot":''')
+            if self.path == "/api/suite/medical-mesh":''')
     replace(static/'workbench_onboarding.css', 'box-shadow:0 0 0 4px #d8eafaab',
             'box-sizing:border-box;box-shadow:0 0 0 2px #e0f4ff,0 0 0 150vmax rgba(5,20,38,.64)')
     replace(static/'workbench_onboarding.js','"已看完 6 步引导。','"已看完 "+labels.length+" 步引导。')
@@ -258,6 +287,17 @@ def research_hooks(engine, static):
         replace(static/(page+'.html'), '</header>', '<button type="button" id="model-tools">模型工具</button></header>')
     replace(static/'app.js', 'const fields = $(\'fields\');', '''const fields = $('fields');
 window.studioZeroNode=id=>visualById(graph,Number(id))?.data;
+window.studioDeleteFor=el=>{
+    const id=Number(el.id.slice(5)),node=visualById(graph,id);
+    if(!node||running||!el.matches(".drawflow-node"))return;
+    return ()=>{
+        if(!el.isConnected||running||visualById(graph,id)!==node||document.querySelector("dialog[open]"))return false;
+        selected=id;edge=null;
+        remove();
+        toast("已删除模块及相关连接，可按 Ctrl+Z 撤销");
+        return true;
+    };
+};
 window.studioParameter=(id,vessel,snapshot,{parameter:k,before,after})=>{
     const node=byId(graph,Number(id));
     if(running||!node||isController(node)||JSON.stringify(node.data)!==snapshot||
@@ -270,7 +310,12 @@ window.studioParameter=(id,vessel,snapshot,{parameter:k,before,after})=>{
 };''')
     file = static/'multiscale.js'
     replace(file, 'import {treeLab} from "./tree_lab.js";', '''import {treeLab} from "./tree_editor.js";
-import {arterialTree,replaceTree,labelPort} from "./tree_model.js";''')
+import {arterialTree,replaceTree,labelPort,modules,treeNote} from "./tree_model.js";
+import {junctionNetwork,configureJunction} from "./junction.js";''')
+    replace(static/'network_editor.js','(outs===1&&ins>=1&&ins<=3)||(outs===2&&ins===1)',
+            'outs>=1&&ins>=1&&outs+ins<=4')
+    replace(file,'treeLab(n,graph.settings,catalog,post,next=>{',
+            'treeLab(n,graph.settings,catalog,post,(next,aliases)=>{')
     replace(file, 't.style.top=(34+idx*22)+"px";t.textContent=p;e.append(t);',
             't.style.top=(34+idx*22)+"px";labelPort(n,p,btn,t);e.append(t);')
     replace(file, 'function openVessel(n){', '''window.studioParameter=(id,vessel,snapshot,{parameter:k,before,after})=>{
@@ -290,25 +335,41 @@ import {arterialTree,replaceTree,labelPort} from "./tree_model.js";''')
 };
 function openVessel(n){''')
     replace(file,'import {renderNetworkEditor,','import {inspectNetwork,renderNetworkEditor,')
-    replace(file, 'function add(t,x=40,y=40){', '''function add(t,x=40,y=40){
-    if(t==="Tree55"){
+    replace(file, 'function add(t,x=40,y=40){', '''function add(t,x=40,y=40,junction){
+    if(Object.hasOwn(modules,t)){
         if(editingLocked()||graph.nodes.length>=256)return;
-        let k=1;while(lookup("Tree55_"+k))k++;
+        if(t==="CustomNM"&&!junction)return configureJunction(catalog,v=>add(t,x,y,v));
+        if(t==="Branch")junction=junctionNetwork(catalog,1,2);
+        if(t==="Merge")junction=junctionNetwork(catalog,2,1);
+        let k=1;while(lookup(t+"_"+k))k++;
         const clamp=v=>Math.min(10000,Math.max(8,v));
         try{
-            const n=arterialTree("Tree55_"+k,clamp(x),clamp(y),graph.settings,catalog);
+            const n=arterialTree(t+"_"+k,clamp(x),clamp(y),graph.settings,catalog,t,junction);
             graph=restoreGraph({...graph,nodes:[...graph.nodes,n]},catalog);
-            selected=n.id;first=null;selectedEdge=null;invalidate("添加 55 段动脉树");render();
-            status("双击动脉树编辑连接、血管和边界波形。右键可修改局部几何。");
+            selected=n.id;first=null;selectedEdge=null;invalidate("添加 "+modules[t]);render();
+            status("双击编辑连接、参数和边界波形。"+treeNote(n.id));
         }catch(e){status(e.message);}
         return;
     }''')
     replace(file, 'for(const [t,d] of Object.entries(catalog)){',
-            'for(const [t,d] of Object.entries({...catalog,Tree55:{dimension:"1d"}})){')
-    replace(file, 'const style=t=>', 'const style=t=>t==="Tree55"?"one":')
-    replace(file, 'e.prepend(moduleGlyph(t))', 'e.prepend(moduleGlyph(t==="Tree55"?"Network1D":t))')
+            'for(const [t,d] of Object.entries({...catalog,...Object.fromEntries(Object.keys(modules).map(k=>[k,{dimension:"1d"}]))})){')
+    replace(file, 'const style=t=>', 'const style=t=>Object.hasOwn(modules,t)?"one":')
+    replace(file, 'e.prepend(moduleGlyph(t))', 'e.prepend(moduleGlyph(Object.hasOwn(modules,t)?"Network1D":t))')
     replace(file, 's.textContent=n.type;', '''s.textContent=n.type==="Network1D"?n.params.config.network.length+" 段血管":n.type;
         e.studioNode=()=>n;''')
+    replace(file,'$("remove").onclick=()=>{if(editingLocked()||!selected)return;const id=selected;',
+            '''window.studioDeleteFor=el=>{
+    const node=el.studioNode?.();
+    if(!node||editingLocked())return;
+    return ()=>{
+        if(!el.isConnected||editingLocked()||lookup(node.id)!==node||document.querySelector("dialog[open]"))return false;
+        removeModule(node.id);
+        status("已删除 "+node.id+" 及相关连接，可按 Ctrl+Z 撤销");
+        return true;
+    };
+};
+$("remove").onclick=()=>{if(!editingLocked()&&selected)removeModule(selected);};
+function removeModule(id){treeSelection.delete(id);''')
     replace(file, 'e.ondblclick=ev=>{if(!ev.target.closest("button"))openVessel(n);};',
             '''e.studioEdit=()=>openVessel(n);
             const details=()=>{if(n.type==="Network1D"&&!legacyReadOnly){
@@ -317,7 +378,7 @@ function openVessel(n){''')
             e.ondblclick=ev=>{if(!ev.target.closest("button"))details();};''')
     replace(file, 'ev.preventDefault();openVessel(n);}};', 'ev.preventDefault();details();}};')
     replace(file,'graph=restoreGraph({...graph,nodes:graph.nodes.map(v=>v===n?next:v)},catalog);\n                            invalidate',
-            'graph=restoreGraph(replaceTree(graph,n,next,catalog),catalog);first=null;\n                            invalidate')
+            'graph=restoreGraph(replaceTree(graph,n,next,catalog,aliases),catalog);first=null;\n                            invalidate')
     replace(file,'status("血管树已更新，请重新检查拓扑。");','status("血管树已更新，请重新检查拓扑。");return lookup(n.id);')
     replace(file,'const waveWorkbench=createWaveWorkbench', '''import {bindProbes} from "./lesion_probes.js";
 const waveWorkbench=createWaveWorkbench''')
@@ -327,11 +388,40 @@ const waveWorkbench=createWaveWorkbench''')
         replace(file,call,call+'\n    bindProbes(probeWorkbench.dataset());')
 
 
-def stage(source, engine):
+def junction_compiler(native):
+    # CoupledNetwork supports 2→2 and 3→1. Keep both compiler validation
+    # paths in sync with the staged network editor and the native checks.
+    import hashlib
+    compiler = native/'multiscale_graph.py'
+    if not compiler.exists():
+        return
+    before = hashlib.sha256(compiler.read_bytes()).hexdigest()
+    for reason in ('branch topology', '1D junction degree'):
+        suffix = ',"unsupported native '+reason+'")'
+        replace(compiler, '(outs==1 and 1<=ins<=3) or (outs==2 and ins==1)'+suffix,
+                'outs>=1 and ins>=1 and outs+ins<=4'+suffix)
+    if (native/'SHA256SUMS').exists():
+        replace(native/'SHA256SUMS', before+'  '+compiler.name,
+                hashlib.sha256(compiler.read_bytes()).hexdigest()+'  '+compiler.name)
+
+
+def stage(source, engine, one=None, compiler=None, *, desktop=False):
+    from parameter_hooks import bind
+    source=Path(source).resolve()
+    engine=Path(engine).resolve()
+    parent=source.parent
+    if one is None:
+        one=next((p for p in (parent/'upstream-cardio1d',parent/'one',parent/'EONCardio1D') if (p/'Artery.cpp').is_file()),None)
+    if compiler is None:
+        compiler=next((p for p in (engine/'native/multiscale_graph.py',parent/'coupling/tools/multiscale_graph.py',
+                                   parent/'upstream/tools/multiscale_graph.py',parent/'EONCardioCoupling/tools/multiscale_graph.py') if p.is_file()),None)
+    if one is None or compiler is None:
+        raise ValueError("Compile-time reflection requires Cardio1D and the solver graph compiler")
+    junction_compiler(engine/'native')
     gui = engine/'gui'
     static = gui/'static'
-    shutil.copytree(source/'gui/static', static)
-    for mod in 'server plot_bridge transient_bridge native_process multiscale_bridge parameter_study suite_inverse suite_medical'.split():
+    shutil.copytree(source/'gui/static', static, ignore=shutil.ignore_patterns(*BROWSER_FIGURE_FILES) if desktop else None)
+    for mod in 'server transient_bridge native_process multiscale_bridge parameter_study suite_inverse suite_medical'.split():
         shutil.copyfile(source/'gui'/(mod+'.py'), gui/(mod+'.py'))
     examples = engine/'examples'
     (examples/'verified/vascular').mkdir(parents=True)
@@ -344,14 +434,22 @@ def stage(source, engine):
     shutil.copyfile(source/'validation/replay/sharma-sinus/fig2a.csv', examples/'reference/fig2a.csv')
     shutil.copyfile(source/'experimental/transient-api/cases/cvsim21.json', examples/'cvsim21-transient.json')
     shutil.copyfile(BASE/'packaging/serve.py', engine/'serve.py')
+    remove_plot_service(gui/'server.py')
     research_hooks(engine, static)
     study_hooks(engine, static)
-    plot_hooks(static)
+    plot_hooks(static, desktop)
     # Keep the original document router, tutorials and auxiliary tools accessible.
     for file in (BASE/'workbench').glob('*.*'):
+        if desktop and file.name in BROWSER_FIGURE_FILES:
+            continue
         if (static/file.name).exists():
             raise ValueError("Conflicting editor asset "+file.name)
         shutil.copyfile(file, static/file.name)
+    if desktop:
+        replace(static/'studio_window.js', '''    if(kind==="figure"){
+        const {editFigure}=await import("./plot_window.js");
+        await editFigure(payload);
+    }else if(kind==="tree-waves"){''', '    if(kind==="tree-waves"){')
     for name in ('index','multiscale','transient'):
         file = static/(name+'.html')
         replace(file,'href="/home.html" target="_blank"','href="/studio.html" target="_blank"')
@@ -363,14 +461,14 @@ def stage(source, engine):
     replace(static/'inspector.js','  el.replaceChildren(panel);','  parameterNotes(panel);\n  el.replaceChildren(panel);')
     file = static/'multiscale.js'
     replace(file,'e.textContent=(d.dimension==="1d"?"1D · ":"")+t;', '''e.dataset.type=t;e.title=t;
-    e.textContent=({Tree55:"55 段动脉树",Junction:"连接节点",Pressure:"定压边界",C:"顺应性 C",Chamber:"时变弹性心腔",R:"阻力 R",
+    e.textContent=({...modules,Junction:"连接节点",Pressure:"0D 参考压力",C:"顺应性 C",Chamber:"时变弹性心腔",R:"阻力 R",
         RL:"阻力惯性 RL",Valve:"单向瓣",RCR:"外周阻抗 RCR",Vessel1D:"等径动脉",TaperedVessel1D:"变径动脉",Vein1D:"静脉"})[t]??t;''')
     replace(file,'let guide=createWorkbenchOnboarding(mixedGuide);','''let guide=createWorkbenchOnboarding(new URLSearchParams(location.search).get("study")==="tree"?{
         key:"studio-tree-guide",steps:[
           ["palette","添加血管","新建空白画布，拖入 55 段动脉树、等径动脉、变径动脉或静脉。"],
           ["nodes","连接外端口","双击树模块编辑起止节点和血管参数。外端口可连接其他模块或指定压力、流量、速度。"],
           ["params","编辑几何","打开血管详细参数，修改半径、网格和局部几何。"],
-          ["solve-tree","设置波形并试算","为每个外端口输入覆盖整个试算时长的波形。结果中可打开科研绘图。"]
+          ["solve-tree","设置波形并试算","入口可设波形，出口可选 Windkessel 或小血管树。双端负载需要静脉入口。"]
         ].map(([target,title,description])=>({target,title,description,fallback:"status",state:"独立 1D 试算"}))
     }:mixedGuide);''')
 
@@ -399,7 +497,8 @@ graphHistory.reset(workspaceDocument(graph,layout),"初始工程");updateHistory
     replace(file,'    select.onchange=', '''    if(!readOnly)attachGeometry(form,node,settings,catalog,()=>current,validate,commit,dialog);
     select.onchange=''')
     replace(file,'export function vesselDetails', 'import {attachGeometry} from "./study.js";\nexport function vesselDetails')
+    bind(engine,source,one,compiler)
 
 
 if __name__ == '__main__':
-    stage(Path(sys.argv[1]), Path(sys.argv[2]))
+    stage(*map(Path,sys.argv[1:]))

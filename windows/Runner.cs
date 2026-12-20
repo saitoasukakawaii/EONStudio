@@ -31,10 +31,14 @@ internal record Tools(string Python, string Compiler, string Solver)
 internal static class Runner
 {
     public static async Task<Result?> Run(Tools tools, byte[] input, string dir, bool compileOnly,
-        Action<bool,string> report, CancellationToken token)
+        Action<bool,string> report, CancellationToken token,JsonArray? drivers=null,byte[]? editor=null)
     {
+        var timer=Stopwatch.StartNew();
         Project.Check(input, true);
-        var requested = JsonNode.Parse(input)!["settings"];
+        var graph=JsonNode.Parse(input)!;
+        var requested=graph["settings"];
+        var beds=graph["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString() is "BC_pairedTree" or "BC_pairedMultiWK")
+            .ToDictionary(n=>n!["id"]!.ToString(),n=>n!["type"]!.ToString()[3..]);
         Directory.CreateDirectory(dir);
         RunArchive.Begin(dir);
         await File.WriteAllBytesAsync(Path.Combine(dir,"input.eon"),input,token);
@@ -74,7 +78,8 @@ internal static class Runner
                     {
                         if (!error) firstLine ??= line;
                         await log.WriteLineAsync(line).ConfigureAwait(false);
-                        if (++count<=100 || timer.ElapsedMilliseconds>=100)
+                        bool update=line.StartsWith("progress ",StringComparison.Ordinal)||line.StartsWith("eon_diag ",StringComparison.Ordinal);
+                        if (++count==1||(!update&&count<=100)||timer.ElapsedMilliseconds>=100)
                         {
                             report(error,line);
                             timer.Restart();
@@ -104,18 +109,51 @@ internal static class Runner
             }
             await Announce("图编译器   "+tools.Compiler);
             if (!File.Exists(tools.Compiler)) throw new FileNotFoundException("请在工具设置中指定 multiscale_graph.py");
-            await Execute(tools.Python,"-I",tools.Compiler,"input.eon","--out","manifest.json");
+            var solver=tools.Solver;
+            if(editor!=null)await File.WriteAllBytesAsync(Path.Combine(dir,"editor.eon"),editor,token);
+            bool variable=requested?["adaptive"]!=null||requested?["study_substeps"]!=null;
+            if(variable||beds.Count!=0||drivers is {Count:>0}){
+                if(tools.Solver==bundled.Solver){
+                    var dedicated=Path.Combine(RuntimeFiles.Root,"native","eon-driven.exe");
+                    if(File.Exists(dedicated)){
+                        var index=JsonNode.Parse(File.ReadAllBytes(Path.Combine(RuntimeFiles.Root,"files.json")))!;
+                        if(index["native/eon-driven.exe"]==null)throw new InvalidDataException("时变求解器未列入校验清单");
+                        solver=dedicated;
+                    }
+                }
+                if(variable&&await Execute(solver,"--studio-variable-version")!="STUDIO_VARIABLE_1")
+                    throw new InvalidDataException("求解器不支持自适应时间步或指定子步，请使用当前随包版本");
+                if(beds.Count!=0&&await Execute(solver,"--studio-bed-version")!="STUDIO_BEDS_1")
+                    throw new InvalidDataException("耦合求解器不支持成对动静脉负载，请切换到当前随包内核");
+            }
+            if(drivers is {Count:>0}){
+                if(await Execute(solver,"--studio-drive-version")!="STUDIO_DRIVES_1")
+                    throw new InvalidDataException("耦合内核不支持时变驱动，请切换到匹配的随包工具");
+                await File.WriteAllTextAsync(Path.Combine(dir,"drives.json"),drivers.ToJsonString(),token);
+                await Execute(tools.Python,"-I",tools.Compiler,"input.eon","--out","manifest.json","--studio-drives","drives.json");
+            }else await Execute(tools.Python,"-I",tools.Compiler,"input.eon","--out","manifest.json");
             var manifest = RunArchive.Manifest(dir,requested);
+            if(drivers is {Count:>0}&&manifest["domains"]!.AsArray().Sum(d=>d!["drives"]?.AsArray().Count??0)!=drivers.Count)
+                throw new InvalidDataException("编译后的边界数量不匹配");
+            foreach(var domain in manifest["domains"]!.AsArray().Where(d=>d!["dimension"]!.ToString()=="bed")){
+                var cfg=domain!["config"]!;
+                if(!beds.Remove(cfg["name"]!.ToString(),out var type)||type!=cfg["type"]!.ToString()||domain["ports"]!.AsArray().Count!=2)
+                    throw new InvalidDataException("成对负载的名称、类型或端口不匹配");
+            }
+            if(beds.Count!=0)throw new InvalidDataException("编译后的网络丢失了动静脉负载");
             var settings=manifest["settings"]!;
             if (compileOnly) return null;
             if (!File.Exists(tools.Solver)) throw new FileNotFoundException("请在工具设置中指定 eon-multiscale.exe");
             if (settings["coupling"] is JsonObject { Count: > 0 } &&
-                await Execute(tools.Solver,"--coupling-options-version")!="EON_MULTISCALE_CONTROLS_1")
+                await Execute(solver,"--coupling-options-version")!="EON_MULTISCALE_CONTROLS_1")
                 throw new InvalidDataException("求解器不支持当前耦合参数，请更新 eon-multiscale");
-            await Announce("启动求解器   "+tools.Solver);
-            await Execute(tools.Solver,"manifest.json","output");
+            await Announce("启动求解器   "+solver);
+            double ready=timer.Elapsed.TotalSeconds;
+            await Execute(solver,"manifest.json","output");
+            double solved=timer.Elapsed.TotalSeconds;
             var result=RunArchive.ReadOutput(dir,manifest,token);
             RunArchive.Complete(dir,result,token);
+            await Announce($"用时   校验及编译 {ready:F3} s   求解进程 {solved-ready:F3} s   结果读取与归档 {timer.Elapsed.TotalSeconds-solved:F3} s");
             return result;
         }
         catch (Exception ex)

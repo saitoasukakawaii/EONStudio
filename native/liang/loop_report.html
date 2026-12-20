@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>袖带加载与闭环血流 · Liang 数值对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#143448;background:#f5f7f8;font:15px/1.75 system-ui,"Microsoft YaHei",sans-serif}
+header{background:#123146;color:white;padding:38px 5%}header p{color:#c6d8de}
+main,.inner{max-width:1180px;margin:auto}main{padding:0 18px 60px}h1{font-size:clamp(24px,3.8vw,42px);line-height:1.25;margin:.45em 0}
+h2{font-size:23px;margin:36px 0 12px}h3{font-size:16px;margin:0 0 6px}a{color:#006d69;text-underline-offset:4px}
+nav{display:flex;flex-wrap:wrap;gap:18px;padding:14px 0;border-bottom:1px solid #cad9dc}
+.kpis,.plots{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,425px),1fr))}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(185px,1fr));margin-top:24px}.kpis div{border-left:2px solid #38c8b9;padding-left:12px}
+.kpis b{display:block;font-size:22px}section,.scroll{background:white;border:1px solid #dce6e8;border-radius:9px;margin:6px 0}
+section{padding:14px;min-width:0}section label{font-weight:600;margin-right:12px;font-size:13px}input{vertical-align:middle}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{text-align:right;padding:8px 13px;border-bottom:1px solid #e0e8ec}th:first-child,td:first-child{text-align:left}
+th{background:#e3eff0}tr:hover{background:#edf9f6}small,output{display:block;color:#476275;font-size:13px}
+canvas{display:block;width:100%;height:242px;touch-action:pan-y}output{min-height:24px}aside{padding:14px 18px;background:#fff1df;border-left:4px solid #cd7849}
+summary{cursor:pointer;font-weight:bold}details{margin:16px 0}
+</style>
+<header><div class="inner">EON Studio　/　数值验证　·　2026.12.18
+<h1>袖带加压如何改变闭环血流</h1>
+<p>四腔心与四瓣膜、肺循环、静脉回流、55 段动脉树和 28 个外周床双向耦合。袖带作用在左肱动脉。所有波形来自本次仿真或所给论文图线。</p>
+<div class="kpis"><div>慢放气试验<b>100 拍</b></div><div>最大血量漂移<b>@@drift@@ mL</b></div><div>收缩压与舒张压特征比<b>0.278 / 0.897</b></div><div>论文对应值<b>0.53 / 0.82</b></div></div></div></header>
+<main>
+<nav><a href="#slow">放气包络</a><a href="#level">超收缩压双峰</a><a href="#reflection">2012 反射</a><a href="#check">数值验证</a><a href="#limits">适用范围</a></nav>
+<h2 id="slow">01　加载、近闭塞与复灌</h2>
+<p>100 拍内，中心截面每拍净通过量为 <b>@@arm@@ mL</b>，依次取加载前 3 拍平均、高压放气初段 16–17 s 和末拍。连续管壁仍有小量通流。单独的工程闭塞试验才要求通量为零。</p>
+<small>点图例可切换曲线，移动指针或触摸图面可读取最近采样。长时间序列仅对显示抽稀，表格使用完整采样。所有未注明单位的压力均为 mmHg。</small>
+<div class="plots" id="g1"></div>
+@@ratios@@
+<p>心率 60 次/分。前 10 s 无载荷，5 s 充气至指令 190，随后 80 s 放气，最后 5 s 卸压。气囊实际峰压为 179.75。高通采用 0.15 Hz 双向 Butterworth，并移除逐拍均值。以 7–10 s 近端动脉压定基线，在 20–91 s 的逐拍峰峰值包络上按实际平均袖带压插值，除以包络最大值。滤波与取窗是本次实现选择。</p>
+<aside>55 段算例包络峰位于 80.23，低于基线平均动脉压 94.73，收缩压侧特征比低约 0.252。数值守恒和双峰出现都不足以说明血压测量性能已复现。3 段与 55 段模型的负荷、压力和几何均不同。</aside>
+<details><summary>滤波和基线选择能解释多大偏差？</summary>
+<p>在 0.1–0.4 Hz 内改变高通截止频率，收缩压特征比的变化小于 0.001。改用独立无加载组的末 3 拍作基线，结果约为 0.303 和 0.871。两项变化均未解释主要偏差。充放气转折附近会出现双向滤波瞬态，分析时排除这些拍。</p>@@filters@@</details>
+<h2 id="level">02　2013 年超收缩压袖带振荡</h2>
+<p>固定其余循环参数，改变局部壁律等级并匹配 80 mmHg 时的初始截面。16 s 开始，0.25 s 内升至指令 195。0 级组的工作压为 184.76，约高于加压前收缩压 60。比较 31–32 s，保留实际时间轴。将袖带波按同拍近端动脉压的最大值和均值校准。</p>
+<div class="plots" id="g2"></div>
+@@levels@@
+<p>level0 至 level5 只改变局部刚度和对应参考面积。mesh41、mesh61 和 mesh81 加密左肱动脉，halfstep 把宏步从 2.5 减至 1.25 ms，均以 level0 为对照。近端相关性和校准误差比较的是仿真内部的两路信号。高压下 3 段组未识别出独立次峰。</p>
+<aside>宏步减半时，峰峰值只改变约 0.00047 mmHg。由 21 加密到 41 个单元，峰峰值却改变约 0.164 mmHg。21 单元的半过渡带只有约 1.12 个网格步长，粗网格的刚度趋势和慢放气特征比均需在更细网格重新检验。各网格使用相同 16 cm 物理覆盖范围，近远端压测点取距中心约 12 cm 的最近单元。</aside>
+<h3>袖带边缘的单元贡献</h3>
+@@spatial@@
+<p>按 31–32 s 的 100 Hz 场快照，以单元面积极差乘实际覆盖长度，量化局部搏动的分布。坐标原点在中心，近端边缘位于 −80 mm。21 单元组有一个单元横跨近端边缘，极差约 0.303 mL，占各单元极差之和的 96.5%。各单元的极值可以出现在不同时间，占比只刻画空间集中程度。</p>
+<p>61 到 81 单元的峰峰值回升约 12%，尚未看到稳定的空间收敛。81 单元的峰间隔为 100 ms，论文读图为 112.5 ms。建议先让网格与物理边缘对齐，比较逐单元积分传压与中心点传压，再检验刚度和年龄效应。在研究包中运行 <code>python -B run.py level0 mesh41 mesh61 mesh81 halfstep --audit</code> 可复算本组。</p>
+<h2 id="reflection">03　2012 年反射与两篇论文的图线误差</h2>
+<p>前两张图都采用三管模型。原始射血流量不可用，先以峰值 400 mL/s 的正弦平方波作为基准，再仅用图 5 的开放端压力、线性传播关系和 10 ms 正则化估计射血。闭塞端波形没有参与该估计。图 6 另用高斯脉冲。图 7 的 48 个参数点使用较粗网格，心动周期扫描的射血宽度按周期平方根缩放。</p>
+<div class="plots" id="g3"></div>
+@@wave@@
+<p>2012 年图 5 闭塞端的估计入口预测给出 153.8 ms 峰间隔，图线约 160 ms。相同网格下，合成入口给出 217.6 ms。图 6 高斯试验的末端正峰与后续负峰相隔 97.8 ms，按 25 cm 肱动脉和 5 m/s 参考波速估计的往返时间为 100 ms。</p>
+<p>前两行对照 2012 图 5 闭塞端，其余各行对照 2013 图 7c。图线按 2.5 ms 间隔从 PDF 矢量坐标重采样。未做时间平移或幅值拟合。识别前 0.055 至 0.5 s 内的两个局部最大值，间隔至少 45 ms，谷深超过峰峰值的 0.5%。BAIx = 100 × (P₂ − P₁) / (P₁ − P最低)。破折号表示无可识别的双峰或不适用。</p>
+@@sweep@@
+<p>以上为估计入口下的 2012 图 7 扫描误差。周期变化仍是主要偏差来源。对照图线来自用户提供的论文，读图和离散化有误差。</p>
+<h2 id="check">04　接受步、分段复张与守恒</h2>
+<div class="plots" id="g4"></div>
+<p>独立检查每一个 0D 腔的容积和外压传递。三腔、七腔的远端容积比末次向上跨过 1 分别在 @@recovery@@ s。该时刻对分段敏感。22 拍试验包含卸压后的恢复段，8 拍短例用于核对拒步回滚。</p>
+<p>1D 在宏步内按 CFL 和截面变化细分，0D 采用 RK4 误差控制，接口失配可缩短宏步重算。29 接口短例中，用端口导纳估计初始雅可比与全差分法的最大接口压差为 @@fd@@ Pa。持续 60 ms，包含一次小幅加载。</p>
+<details open><summary>全部混合算例的守恒审计</summary>
+@@audit@@
+<small>血量漂移从保存时刻的各 0D 储血腔和 ΣAΔx 重新计算。接口残差取每个接受步两侧交换量和的最大绝对值。区间残差比较相邻场快照的域内血量变化与累积接口通量。排量误差比较受压区储血变化与气囊反馈值。拒步只计宏步求解器，1D 内部子步另行统计。</small>
+</details>
+<h2 id="limits">05　为什么尚不能称为完整复现</h2>
+<p>闭环采用工程库中的 Liang 2014 双心室预设和 Alastruey 2009 的 55 段树。调整根部顺应性并将外周阻抗拆分到 28 个 RCR 床。当前比较固定几何与心率，未重建 2013 年的全部年龄分组及对应全身参数。还需要原始入口、个体树参数、气囊与组织标定，并继续检验空间收敛。仅供计算研究。</p>
+<p>参考所给 Liang 等人 2012 年论文图 5–7，以及 2013 年论文图 1、6、7 和表 2。原始 PDF 未包含在此包中。</p>
+</main>
+<script>
+const panels=@@panels@@;
+for (const [group,title,xname,yname,...curves] of panels){
+ const s=document.createElement('section');
+ document.querySelector('#g'+group).append(s);
+ const colors=['#00756c','#c14b24','#5663b2'];
+ s.innerHTML='<h3>'+title+'</h3>'+curves.map(([label],i)=>'<label style="color:'+colors[i]+'"><input type="checkbox" checked>'+label+'</label>').join('')+'<canvas></canvas><output>移动指针读取数值</output>';
+ const c=s.querySelector('canvas'),g=c.getContext('2d'),output=s.querySelector('output'),checks=[...s.querySelectorAll('input')];
+ const points=curves.flatMap(a=>a[1]),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+ const a=Math.min(...xs),b=Math.max(...xs),bottom=Math.min(...ys),top=Math.max(...ys),margin=(top-bottom||1)*.07;
+ const f=x=>String(+x.toFixed(Math.abs(x)<.1?5:3));
+ function draw(mouse){
+  let w=c.clientWidth||480,h=242,r=Math.max(1,window.devicePixelRatio||1);
+  c.width=w*r;c.height=h*r;g.scale(r,r);
+  const X=x=>66+(x-a)/(b-a)*(w-86),Y=y=>h-42-(y-bottom+margin)/(top-bottom+2*margin)*(h-70);
+  g.fillStyle='#385969';g.font='12px sans-serif';g.fillText(yname,6,15);g.fillText(xname,w/2-30,h-3);
+  for(let i=0;i<=4;i++){
+   const y=bottom+i*(top-bottom)/4,x=a+i*(b-a)/4;
+   g.fillStyle='#dbe7e8';g.fillRect(65,Y(y),w-84,1);g.fillStyle='#385969';
+   g.fillText(f(y),3,Y(y)+4);g.fillText(f(x),X(x)-8,h-22)
+  }
+  const hover=typeof mouse==='number',cursor=a+(b-a)*Math.max(0,Math.min(1,(mouse-66)/(w-86)));
+  const values=[f(cursor)];
+  if(hover){g.fillStyle='#849ca5';g.fillRect(X(cursor),24,1,h-64)}
+  curves.forEach(([label,data],j)=>{
+   if(!checks[j].checked)return;
+   g.strokeStyle=g.fillStyle=colors[j];g.lineWidth=1.8;g.beginPath();
+   for(const [x,y] of data)g.lineTo(X(x),Y(y));g.stroke();
+   const dot=([x,y])=>{g.beginPath();g.arc(X(x),Y(y),3,0,Math.PI*2);g.fill()};
+   if(data.length<15)data.forEach(dot);
+   if(hover&&cursor>=data[0][0]&&cursor<=data.at(-1)[0]){
+    let p=data.reduce((p,q)=>Math.abs(q[0]-cursor)<Math.abs(p[0]-cursor)?q:p);
+    dot(p);values.push(label+' '+f(p[1]))
+   }
+  })
+  output.textContent=hover?values.join('　·　'):'移动指针读取数值'
+ }
+ c.onpointermove=e=>draw(e.offsetX);c.onpointerleave=()=>draw();
+ checks.forEach(q=>q.onchange=()=>draw());window.addEventListener('resize',()=>draw());draw()
+}
+</script></html>

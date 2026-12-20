@@ -34,16 +34,27 @@ public partial class ModuleDialog : Window
         new("zero-arm","0D    上臂袖带","EONCardio0D",Cuff+" 可查看肱动脉跨壁压。"),
         new("zero-wrist","0D    腕部袖带","EONCardio0D",Cuff+" 桡、尺动脉共用气囊。"),
         new("one-arm","1D    上臂袖带","EONCardio1D",Cuff+" 肱动脉受压段两端自动采用节点黎曼求解。"),
+        new("liang-reflection","Liang 2012    肱动脉反射","EONCardio1D","三段树合成入口。分别计算开放和全反射终端，比较肱动脉端面压力与流量。"),
+        new("liang-arm","Liang 2013    1D 上臂","EONCardio1D","16 cm 袖带，对照组壁参数，含黏弹性和气囊迭代。8 秒加速加载。"),
+        new("liang-lumped","Liang 2013    0D 上臂","EONCardio0D","肱动脉集总近似，含变阻力、黏弹性、气囊反馈及自适应 RK4 子步。"),
+        new("liang-segmented","Liang 扩展    0D 分段复张","EONCardio0D","7 个独立储血腔，共用气囊。比较两端腔压、中心容积和流入流出，观察放气后复张。"),
+        new("liang-contact","Liang 扩展    1D 局部闭塞","EONCardio1D","试验性截面闭塞。相邻面积比均低于 0.15 时关闭，达到 0.23 时全开。阈值未经实测标定。"),
+        new("liang-loop","混合闭环    1D 袖带","EONCardioCoupling","四腔心、四瓣膜、肺循环和体循环与三段上臂动脉双向耦合，加载 8 拍。"),
+        new("liang-zero-loop","混合闭环    0D 袖带","EONCardioCoupling","0D 三腔袖带与 1D 血管串联。可查看中心容积、跨壁压、左右心室容积和血量漂移。"),
+        new("liang-tree","混合闭环    55 段动脉","EONCardioCoupling","左肱动脉袖带、28 个外周床和心肺循环。12 拍加速加载，需要数分钟。原始结果在 output 目录中。"),
         new("one-wrist","1D    腕部袖带","EONCardio1D",Cuff+" 桡、尺动脉共用气囊，受压段两端自动采用节点黎曼求解。")];
     ModeInfo Current => (ModeInfo)Mode.SelectedItem;
     string? input,folder;
     CancellationTokenSource? active;
 
-    public ModuleDialog()
+    public ModuleDialog() : this(false) {}
+
+    internal ModuleDialog(bool liangOnly)
     {
         InitializeComponent();
-        Mode.ItemsSource=Items;
-        Mode.SelectedIndex=0;
+        Mode.ItemsSource=liangOnly?Items.Where(m=>m.Id.StartsWith("liang-",StringComparison.Ordinal)).ToArray():Items;
+        Mode.SelectedIndex=liangOnly?5:0;
+        if(liangOnly)Title="EONStudio · Liang 袖带试验";
     }
 
     void Choose(object sender,RoutedEventArgs e)
@@ -52,10 +63,10 @@ public partial class ModuleDialog : Window
         Heading.Text=Current.Title+"     ·     "+Current.Module;
         Hint.Text=Current.Help;
         bool network=Current.Id is "heart" or "periodic";
-        FactorBox.Visibility=Current.Id is "fit" or "paths" or "micro" ? Visibility.Collapsed : Visibility.Visible;
+        FactorBox.Visibility=Current.Id is "fit" or "paths" or "micro" or "liang-reflection" ? Visibility.Collapsed : Visibility.Visible;
         FitBox.Visibility=Current.Id=="fit" ? Visibility.Visible : Visibility.Collapsed;
         LabelText.Text=network ? "末端总阻力倍率  (1–1.5)" : "指令峰值  (50–180 mmHg)";
-        Factor.Text=network ? "1" : "150";
+        Factor.Text=network ? "1" : Current.Id.StartsWith("liang-",StringComparison.Ordinal) ? (Current.Id=="liang-tree"?"180":"160") : "150";
         InvalidatePlot(sender,e);
     }
 
@@ -198,6 +209,7 @@ public partial class ModuleDialog : Window
         Chart.Visibility=Visibility.Visible;
         var plot=Chart.Plot;
         plot.Clear();
+        plot.Legend.FontName="Microsoft YaHei UI";
         plot.XLabel(curve.XLabel);
         plot.YLabel(curve.YLabel);
         var legend=curve.Legend.Split("  /  ");
@@ -221,7 +233,7 @@ public partial class ModuleDialog : Window
 
     internal async Task Smoke(string root,string evidence)
     {
-        foreach (var info in Items)
+        foreach (ModeInfo info in Mode.Items)
         {
             Mode.SelectedItem=info;
             var dir=Path.Combine(root,info.Id);

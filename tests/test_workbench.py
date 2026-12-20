@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from playwright.sync_api import sync_playwright, expect
 
 
@@ -64,6 +65,73 @@ def study_windows(page, errors):
         page.context.unroute('**/api/run',solve)
 
 
+def edit_topology(page):
+    page.click('#new')
+    page.click('[data-type=CustomNM]')
+    page.fill('.studio-junction [name=n]', '4')
+    page.fill('.studio-junction [name=m]', '6')
+    expect(page.locator('.junction-hint')).to_contain_text('4 段 Link')
+    page.click('.studio-junction [type=submit]')
+    expect(page.locator('.network-port')).to_have_count(10)
+    page.click('#new')
+    page.click('[data-type=Branch]')
+    page.locator('.node.network').first.dblclick()
+    expect(page.locator('.topo-stage [data-vessel]')).to_have_count(3)
+    vessel=page.locator('[data-vessel=In1]')
+    def center(loc):
+        box=loc.bounding_box()
+        return box['x']+box['width']/2,box['y']+box['height']/2
+    def drag(origin,target):
+        page.mouse.move(*origin)
+        page.mouse.down()
+        page.mouse.move(*target,steps=8)
+        page.mouse.up()
+    start=center(vessel)
+    drag(start,(start[0]+34,start[1]+27))
+    assert abs(center(vessel)[0]-start[0]-34)<2
+    page.click('[data-vessel=Out1] [data-end=sn]')
+    page.click('[data-act=unlink]')
+    assert page.input_value('[aria-label="Out1 sn"]')!=page.input_value('[aria-label="In1 tn"]')
+    drag(center(page.locator('[data-vessel=Out1] [data-end=sn]')),center(vessel.locator('[data-end=tn]')))
+    assert page.input_value('[aria-label="Out1 sn"]')==page.input_value('[aria-label="In1 tn"]')
+    page.click('[data-vessel=Out2]')
+    page.click('[data-act=branch]')
+    expect(page.locator('#tree-port option')).to_have_count(4)
+    page.click('[data-act=undo]')
+    expect(page.locator('#tree-port option')).to_have_count(3)
+    page.locator('[data-vessel=Out2]').click(button='right')
+    assert page.evaluate("studioContext.remove()")
+    expect(page.locator('.topo-stage [data-vessel]')).to_have_count(2)
+    assert not page.evaluate("studioContext.remove()")
+    page.click('[data-act=undo]')
+    page.click('[data-act=layout]')
+    page.locator('[data-vessel=Out1]').dblclick()
+    page.select_option('#shape','stenosis')
+    page.select_option('#profile-curve','spline')
+    peak=center(page.locator('[data-handle=peak]'))
+    drag(peak,(peak[0]+18,peak[1]+6))
+    assert float(page.locator('#vessel-details fieldset input').first.input_value())>50
+    page.click('#vessel-details button[type=submit]')
+    expect(page.locator('.topo-stage [data-vessel]')).to_have_count(12)
+    expect(page.locator('#tree-port option')).to_have_count(3)
+    page.select_option('#wave-list','p2')
+    page.click('#wave-use')
+    expect(page.locator('#tree-unit')).to_have_value('cm/s')
+    page.fill('#wave-name','测试 01')
+    page.click('#wave-save')
+    expect(page.locator('#wave-list')).to_have_value('u测试 01')
+    page.select_option('#tree-unit','Pa')
+    page.click('#wave-use')
+    expect(page.locator('#tree-unit')).to_have_value('cm/s')
+    page.click('#wave-remove')
+    page.click('#wave-remove')
+    expect(page.locator('#wave-list option')).to_have_count(9)
+    for preset in ['JCJ9 / JCJ58','Willis33','腕部 / 上肢']:
+        expect(page.locator('#wave-list option').filter(has_text=preset)).to_have_count(1)
+    page.click('#tree-commit')
+    expect(page.locator('.network-port')).to_have_count(3)
+
+
 def test(root):
     with subprocess.Popen([sys.executable,'-I','-B',str(root/'serve.py')],
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as server:
@@ -103,7 +171,13 @@ def test(root):
                 links=page.locator('.case').evaluate_all('(as)=>as.map(a=>a.href)')
                 for link in links:
                     page.goto(link)
-                    if 'multiscale' in link:
+                    if 'zeroCase=' in link:
+                        case=link.split('zeroCase=')[-1]
+                        config=page.request.get(url+'/api/examples/'+case).json()['config']
+                        expect(page.locator('body')).to_have_attribute('data-solver','zero')
+                        expect(page.locator('#nodes .node')).to_have_count(len(config['modules']))
+                        assert set(page.locator('#nodes .node b').all_text_contents())=={m['name'] for m in config['modules']},case
+                    elif 'multiscale' in link:
                         page.locator('.node').first.wait_for()
                         expect(page.locator('#preset')).to_have_value(link.split('=')[-1])
                     else:
@@ -129,6 +203,23 @@ def test(root):
                 for i in (1,2):
                     page.drag_and_drop(f'#node-{i} .output_1',f'#node-{i+1} .input_1')
                 expect(page.locator('#counts')).to_contain_text('2 条血流线')
+                page.click('#node-1')
+                page.click('#node-2',button='right')
+                page.locator('#module-menu').get_by_text('删除模块',exact=True).click()
+                expect(page.locator('#node-2')).to_have_count(0)
+                expect(page.locator('#node-1')).to_have_count(1)
+                expect(page.locator('#counts')).to_contain_text('0 条血流线')
+                page.click('#undo')
+                expect(page.locator('#counts')).to_contain_text('2 条血流线')
+                page.reload()
+                page.locator('.drawflow-node').first.wait_for()
+                old_count=page.locator('.drawflow-node').count()
+                page.locator('.drawflow-node').first.click(button='right')
+                assert page.evaluate('studioContext.remove()')
+                expect(page.locator('.drawflow-node')).to_have_count(old_count-1)
+                page.click('#undo')
+                assert not page.evaluate('studioContext.remove()')
+                expect(page.locator('.drawflow-node')).to_have_count(old_count)
                 page.goto(url+'/multiscale.html?study=tree')
                 page.locator('#solve-tree').wait_for()
                 expect(page.locator('.network-port-label.inlet')).to_contain_text('AscendingAorta')
@@ -140,6 +231,12 @@ def test(root):
                 assert not page.evaluate('studioContext.apply({parameter:"L",before:.04,after:.042})')
                 page.click('#undo')
                 expect(page.locator('.network-port')).to_have_count(29)
+                page.locator('.node.network').click(button='right')
+                assert page.evaluate('studioContext.remove()')
+                expect(page.locator('.node.network')).to_have_count(0)
+                page.click('#undo')
+                expect(page.locator('.network-port')).to_have_count(29)
+                assert not page.evaluate('studioContext.remove()')
                 page.click('#model-tools')
                 page.get_by_text('下游分叉响应',exact=True).click()
                 expect(page.locator('.studio-example [name=threshold]')).to_be_visible()
@@ -150,6 +247,11 @@ def test(root):
                 page.locator('.node.network').first.dblclick()
                 expect(page.locator('.artery-grid tbody tr')).to_have_count(55)
                 expect(page.locator('#tree-port option')).to_have_count(29)
+                expect(page.locator('#tree-sensitivity')).to_be_visible()
+                expect(page.locator('#tree-inverse')).to_be_visible()
+                expect(page.locator('[aria-label="AscendingAorta gamma_profile"]')).to_have_value('9')
+                page.fill('[aria-label="AscendingAorta gamma_profile"]','8')
+                page.fill('#tree-rho','1055')
                 page.fill('[aria-label="AscendingAorta L"]','0.042')
                 page.fill('[aria-label="RightRadial sn"]','9')
                 page.click('#tree-refresh')
@@ -171,11 +273,15 @@ def test(root):
                 page.click('#tree-commit')
                 page.click('#solve-tree')
                 expect(page.locator('[aria-label="AscendingAorta L"]')).to_have_value('0.042')
+                expect(page.locator('[aria-label="AscendingAorta gamma_profile"]')).to_have_value('8')
+                expect(page.locator('#tree-rho')).to_have_value('1055')
                 expect(page.locator('#tree-unit')).to_have_value('cm/s')
                 page.keyboard.press('Escape')
                 page.click('#undo')
                 page.click('#solve-tree')
                 expect(page.locator('[aria-label="AscendingAorta L"]')).to_have_value('0.04')
+                expect(page.locator('[aria-label="AscendingAorta gamma_profile"]')).to_have_value('9')
+                expect(page.locator('#tree-rho')).to_have_value('1060')
                 page.keyboard.press('Escape')
                 page.locator('.node.network').first.click(button='right')
                 page.evaluate('studioContext.edit()')
@@ -184,8 +290,17 @@ def test(root):
                 page.click('#solve-tree')
                 expect(page.locator('.artery-grid tbody tr')).to_have_count(58)
                 page.keyboard.press("Escape")
+                edit_topology(page)
                 page.goto(url+'/multiscale.html?study=mixed')
                 page.locator('.node.one').first.wait_for()
+                count=page.locator('.node').count()
+                page.locator('.node.one').first.click(button='right')
+                assert page.evaluate('studioContext.remove()')
+                expect(page.locator('.node')).to_have_count(count-1)
+                page.click('#undo')
+                expect(page.locator('.node')).to_have_count(count)
+                page.click('#check')
+                expect(page.locator('footer > #status')).to_contain_text('拓扑编译通过')
                 for label,element in [('参数敏感性','study-workbench'),('前后向波与波强','wave-workbench')]:
                     page.click('#model-tools')
                     with page.expect_popup() as opened:
@@ -225,4 +340,6 @@ def test(root):
 
 
 if __name__=='__main__':
-    test(Path(sys.argv[1]).resolve())
+    with tempfile.TemporaryDirectory() as temp:
+        os.environ["LOCALAPPDATA"]=temp
+        test(Path(sys.argv[1]).resolve())

@@ -1,6 +1,8 @@
 import {parameters,candidate,parseWave,observe,fit,sensitivity} from "./zero_math.js";
 import {fields} from "./inspector.js";
-import {unit} from "./results.js";
+import {unit as zeroUnit} from "./results.js";
+import {rangeFor} from "./parameter_model.js";
+import {parameterLabels} from "./network_editor.js";
 import {quickPlot} from "./quick_plot.js";
 
 const $=id=>document.getElementById(id);
@@ -30,24 +32,30 @@ function input(container,type,value,title){
 }
 
 export async function zeroStudy(mode,bridge){
-    const inverse=mode==="inverse";
-    document.title=(inverse?"参数反演":"参数敏感性")+" · 0D 集总模型";
+    const inverse=mode==="inverse",tree=bridge.dimension==="1d";
+    const unit=tree?k=>k.endsWith("_Pa")?"Pa":k.endsWith("_m3_s")?"m³/s":"m/s":zeroUnit;
+    if(tree){kinds.mean="区间均值";kinds.cycle="全程波形";}
+    document.title=(inverse?"参数反演":"参数敏感性")+(tree?" · 1D 血管网络":" · 0D 集总模型");
     document.body.innerHTML=`<div class="study-title"><h1></h1><span id="source"></span><button id="reload">重新读取画布</button><button id="exit">关闭</button></div>
     <section id="bar"><button id="start" disabled></button><button id="stop" disabled>停止</button><span id="state" role="status"></span></section>
     <fieldset disabled id="study-inputs"><section>
     <div class="line"><h2>模型参数</h2><span id="count"></span><input type="search" id="filter" placeholder="搜索组件、参数或单位"><button id="all">勾选可见项</button><button id="none">清空</button></div>
     <div class="list"><table><thead><tr><th>选取</th><th>组件 · 参数</th><th>基线</th><th>下界</th><th>上界</th></tr></thead><tbody id="params"></tbody></table></div>
-    <small>列出心率、组件数值和原生默认项。默认范围为基线 ±30%，零值默认 [0, 1]，请按物理约束调整。</small>
+    <small>列出全局物理量、组件数值和求解器默认项。范围预设为基线 ±30%，零值按约束取 [0, 1] 或 [−1, 1]。请按实际单位调整。</small>
     </section><section><div class="line"><h2 id="target-title"></h2><button id="add">＋ 添加目标</button></div>
     <p id="domain"></p><div id="targets"></div><div id="settings"></div></section></fieldset>
     <section id="report" hidden><div class="line"><h2>分析结果</h2><button id="save">保存分析 JSON</button><button id="apply" hidden>将候选参数应用到画布</button></div>
     <div id="result"></div></section>`;
+    if(tree){
+        document.querySelector("#study-inputs small").textContent="逐段选择连续物理参数。单位为 SI，使用当前草稿的端口波形。网格和连接不参与拟合。";
+        $("apply").textContent="将候选参数写回树草稿";
+    }
     document.querySelector("h1").textContent=document.title;
     $("start").textContent=inverse?"开始反演":"计算敏感性";
     $("target-title").textContent=inverse?"反演目标":"响应量";
     $("settings").innerHTML=inverse?
         '<label>评估预算 <input id="budget" type="number" min="3" value="60"></label><p>有界坐标搜索。每个目标的均方误差除以尺度²后，按权重取加权平均。尺度与通道同单位，可填测量标准差。波形按各观测时刻线性插值，超出时段将停止。多参数拟合可能存在多个解。</p>':
-        '<label>扰动占区间宽度 (%) <input id="step" type="number" step="any" min="0" max="50" value="1"></label><p>局部中心差分，边界处用单侧差分。整拍波形按相同心动相位比较，显示导数均方根。归一化值为导数绝对值 × 区间宽度 / 基线响应均方根。零响应仅报告原始导数。</p>';
+        '<label>扰动占区间宽度 (%) <input id="step" type="number" step="any" min="0" max="50" value="1"></label><p>局部中心差分，边界处用单侧差分。'+(tree?'全程波形按各区间中点比较':'整拍波形按相同心动相位比较')+'，显示导数均方根。归一化值为导数绝对值 × 区间宽度 / 基线响应均方根。零响应仅报告原始导数。</p>';
     let config,channels,time,resultDefaults,rows=[],busy=false,cancelled=false;
     function state(text,error=false){
         $("state").textContent=text;$("state").classList.toggle("bad",error);
@@ -81,6 +89,7 @@ export async function zeroStudy(mode,bridge){
     }
     async function solve(model,selected){
         check();
+        if(tree){const result=await bridge.solve(model);check();return result;}
         const r=await fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({config:model,study_channels:selected})});
         const data=await r.json();
@@ -155,18 +164,22 @@ export async function zeroStudy(mode,bridge){
             const empty=new Set(config.modules.filter(m=>["Pressure","Junction"].includes(m.type)).map(m=>"V_"+m.name));
             channels=result.channels.filter(k=>!empty.has(k));time=result.series.phase_s;
             $("source").textContent=(config.title||"未命名模型")+" · "+config.modules.length+" 个组件";
-            $("domain").textContent="最后一拍 · "+time[0]+" 至 "+time.at(-1)+" s · 原生 "+time.length+" 点";
+            $("domain").textContent=(tree?"端口区间均值 · 中点时刻 ":"最后一拍 · ")+time[0]+" 至 "+time.at(-1)+" s · 原生 "+time.length+" 点";
             resultDefaults=result.defaults;
             rows=parameters(config,resultDefaults).map(p=>{
-                const [name,u]=p.key==="Kf"&&p.type==="Diaphragm"?["阻尼系数","N·s/m"]:fields[p.key]||[p.key];
-                const tr=row($("params"),["",p.name+" · "+name+(u?" ("+u+")":""),p.implicit?"默认 0":p.initial,"",""]);
-                const delta=Math.abs(p.initial)*.3;
+                const [name,u]=tree?[p.loadField?p.spec.label:parameterLabels[p.key]??p.spec.label??p.key,p.spec.unit]:
+                    p.key==="Kf"&&p.type==="Diaphragm"?["阻尼系数","N·s/m"]:fields[p.key]||[p.key,p.spec.unit];
+                const label=name.startsWith(p.key+" · ")?name.slice(p.key.length+3):name;
+                const suffix=u&&u!=="1"&&!label.endsWith("("+u+")")?" ("+u+")":"";
+                const tr=row($("params"),["",p.name+(label===p.key?"":" · "+label)+suffix,(p.implicit?"默认 ":"")+fmt(p.initial),"",""]);
+                tr.cells[2].title=String(p.initial);
+                const [min,max]=rangeFor(p);
                 const check=input(tr.cells[0],"checkbox",null,p.name);
-                const low=input(tr.cells[3],"number",p.initial-delta,p.name+" 下界");
-                const high=input(tr.cells[4],"number",p.initial+delta||1,p.name+" 上界");
+                const low=input(tr.cells[3],"number",min,p.name+" 下界");
+                const high=input(tr.cells[4],"number",max,p.name+" 上界");
                 return {tr,check,p,low,high};
             });
-            update();addTarget();state("基线已收敛。请选择参数和观测通道。");
+            update();addTarget();state("基线计算完成。请选择参数和观测通道。");
         }catch(error){channels=null;state(error.message,true);}
         finally{lock(false);}
     }
@@ -203,8 +216,8 @@ export async function zeroStudy(mode,bridge){
                 });
                 $("apply").disabled=best.loss>=base.loss;
                 $("apply").onclick=()=>{
-                    if(!confirm("将表中的候选参数写回当前画布？可在原窗口撤销。"))return;
-                    try{bridge.commit(config,params,best.x,resultDefaults);$("apply").disabled=$("start").disabled=true;state("已写回。请复算或重新读取画布。");}
+                    if(!confirm(tree?"将表中的候选参数写回当前 1D 试算草稿？":"将表中的候选参数写回当前画布？可在原窗口撤销。"))return;
+                    try{bridge.commit(config,params,best.x,resultDefaults);$("apply").disabled=$("start").disabled=true;state(tree?"已写回草稿，点击应用到画布保留更改。":"已写回。请复算或重新读取画布。");}
                     catch(error){state(error.message,true);}
                 };
             }else{
@@ -214,7 +227,7 @@ export async function zeroStudy(mode,bridge){
             }
             $("save").onclick=()=>{
                 const a=document.createElement("a");
-                a.download="0D-"+mode+".json";
+                a.download=(tree?"1D-":"0D-")+mode+".json";
                 a.href=URL.createObjectURL(new Blob([JSON.stringify({mode,config,params,targets,step,limit,result})],{type:"application/json"}));
                 a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
             };

@@ -25,8 +25,8 @@ public partial class MainWindow : Window
         InitializeEditing();
         AddSelectionMenu(Log);
         AddSelectionMenu(Errors);
-        Palette.ItemsSource = Project.Catalog.Where(p=>p.Key!="Network1D").Select(p=>p.Key);
-        Palette.SelectedItem = "Vessel1D";
+        BuildPalette();
+        PreviewKeyDown+=Shortcuts;
         Editor.SetBinding(Nodify.NodifyEditor.SelectedItemProperty,
             new Binding("SelectedItem") { Source=Tree, Mode=BindingMode.TwoWay });
         LoadGraph(Graph.Load(Project.Asset("pulse.eon")),null);
@@ -42,21 +42,21 @@ public partial class MainWindow : Window
     void AskBlock(object sender,RoutedEventArgs e)
     {
         if(sender is not MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement { DataContext: Block node } } })return;
-        var snapshot=node.Parameters.ToJsonString();
+        var snapshot=ContextParameters(node);
         bool Apply(ParameterEdit edit)
         {
             var key=edit.Parameter;
-            if(active!=null||invalidField||!graph.Nodes.Contains(node)||snapshot!=node.Parameters.ToJsonString()||
+            if(BoundarySignal.IsSource(node.Kind)||JointNetwork.Pair(node.Kind)||active!=null||invalidField||!graph.Nodes.Contains(node)||snapshot!=node.Parameters.ToJsonString()||
                 node.Parameters[key] is not JsonValue value||
                 !double.TryParse(value.ToJsonString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var before)||
-                before!=edit.Before||!ValidScalar(key,edit.After))return false;
+                before!=edit.Before||!ValidScalar(key,edit.After,node))return false;
             Tree.SelectedItem=node;
             if(key=="M")node.Parameters[key]=(int)edit.After;
             else node.Parameters[key]=edit.After;
             RecordEdit();Inspect(node);return true;
         }
         AssistantWindow.Open(this,"插入节点参数",SelectedParameters)
-            .AskAbout(node.Label+"  "+snapshot,node.Label,edit=>Task.FromResult(Apply(edit)));
+            .AskAbout(node.Label+"  "+snapshot+"  "+Project.Catalog[node.Kind]?["fields"]?.ToJsonString(),node.Label,edit=>Task.FromResult(Apply(edit)));
     }
 
     void AddSelectionMenu(TextBox box)
@@ -75,7 +75,7 @@ public partial class MainWindow : Window
     }
 
     Task<string> SelectedParameters() => Task.FromResult(Tree.SelectedItem is Block block
-        ? block.Kind+"  "+block.Parameters.ToJsonString() : "");
+        ? block.Kind+"  "+ContextParameters(block)+"  "+Project.Catalog[block.Kind]?["fields"]?.ToJsonString() : "");
 
     void LoadGraph(Graph next, string? path, bool recovered=false)
     {
@@ -90,11 +90,17 @@ public partial class MainWindow : Window
         FitLater();
     }
 
+    static string ContextParameters(Block node)=>node.IsTree?node.TreeTitle:BoundarySignal.IsSource(node.Kind)?
+        BoundarySignal.Read(node.Kind,node.Parameters).Summary:node.Parameters.ToJsonString();
+    void RejectWire(string reason)=>Message(reason,true);
     void BindGraph(Graph next,string? selected)
     {
         graph.ConnectionsChanged-=RecordConnections;
+        graph.Rejected-=RejectWire;
         graph=next;
+        graph.Orient();
         graph.ConnectionsChanged+=RecordConnections;
+        graph.Rejected+=RejectWire;
         invalidSnapshot=false;
         Tree.ItemsSource=graph.Nodes;
         Links.ItemsSource=graph.Edges;
@@ -102,7 +108,7 @@ public partial class MainWindow : Window
         Tree.SelectedItem=graph.Nodes.FirstOrDefault(n=>n.Id==selected)
             ?? graph.Nodes.FirstOrDefault(n=>n.Kind=="Vessel1D") ?? graph.Nodes.FirstOrDefault();
         Inspect(Tree.SelectedItem as Block);
-        ModelTab.IsActive=true;
+        LogPane.Visibility=Visibility.Collapsed;
         ClearChart();
     }
 
@@ -111,10 +117,16 @@ public partial class MainWindow : Window
 
     void FitLater() => Dispatcher.InvokeAsync(() =>
     {
-        if (graph.Nodes.Count>0 && Editor.IsVisible) Editor.FitToScreen();
+        if (graph.Nodes.Count>0 && Editor.IsVisible)
+        {
+            var area=new Rect(graph.Nodes[0].Location,new Size(graph.Nodes[0].Width,graph.Nodes[0].Height));
+            foreach(var n in graph.Nodes)area.Union(new Rect(n.Location,new Size(n.Width,n.Height)));
+            area.Inflate(46,18);
+            Editor.FitToScreen(area);
+        }
     },DispatcherPriority.ContextIdle);
 
-    void Fit(object sender,RoutedEventArgs e) { ModelTab.IsActive = true; FitLater(); }
+    void Fit(object sender,RoutedEventArgs e) => FitLater();
 
     void Message(string text, bool error = false)
     {
@@ -123,7 +135,7 @@ public partial class MainWindow : Window
         if (box.Text.Length > 80000) box.Text = box.Text[^50000..];
         box.AppendText($"[{DateTime.Now:HH:mm:ss}]  {text}\n");
         box.ScrollToEnd();
-        if (error) ErrorTab.IsActive = true;
+        if (error) ViewLog(true);
     }
 
     bool Discard()
@@ -170,7 +182,7 @@ public partial class MainWindow : Window
     void Example(object sender,RoutedEventArgs e) => ReadFile(Project.Asset("pulse.eon"),true);
     void Open(object sender,RoutedEventArgs e)
     {
-        OpenFileDialog dialog = new() { Filter="EON v2|*.eon" };
+        OpenFileDialog dialog = new() { Filter="EON 工程|*.eon" };
         if (dialog.ShowDialog(this)==true) ReadFile(dialog.FileName,false);
     }
     void Save(object sender,RoutedEventArgs e) => SaveProject(false);
@@ -184,7 +196,7 @@ public partial class MainWindow : Window
             var path = filename;
             if (ask || path==null)
             {
-                SaveFileDialog dialog = new() { Filter="EON v2|*.eon", DefaultExt=".eon" };
+                SaveFileDialog dialog = new() { Filter="EON 工程|*.eon", DefaultExt=".eon" };
                 if (dialog.ShowDialog(this)!=true) return false;
                 path = dialog.FileName;
             }
@@ -202,25 +214,24 @@ public partial class MainWindow : Window
         catch (Exception ex) { Message(ex.Message,true); return false; }
     }
 
-    void Add(object sender,RoutedEventArgs e)
-    {
-        if (graph.Nodes.Count>=256) { Message("已达到 256 个节点上限",true); return; }
-        string kind = (string)Palette.SelectedItem;
-        int i=1;
-        while (graph.Nodes.Any(n=>n.Id==kind+i)) i++;
-        var position = Editor.ViewportLocation + (Vector)Editor.ViewportSize/2 - new Vector(74,40);
-        while (graph.Nodes.Any(n=>(n.Location-position).Length<40)) position+=new Vector(24,55);
-        var block = new Block(kind+i,kind,position);
-        graph.Nodes.Add(block);
-        RecordEdit();
-        Tree.SelectedItem = block;
-        ModelTab.IsActive = true;
-        FitLater();
-    }
-
     void Remove(object sender,RoutedEventArgs e)
     {
-        if (Tree.SelectedItem is Block item) { graph.Delete(item); RecordEdit(); }
+        if (Tree.SelectedItem is Block item) DeleteBlock(item);
+    }
+
+    void DeleteBlockFromMenu(object sender,RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement { DataContext: Block item } } })
+            DeleteBlock(item);
+    }
+
+    void DeleteBlock(Block item)
+    {
+        if (active!=null || Editor.IsDragging || !graph.Nodes.Contains(item)) return;
+        if (invalidField && Tree.SelectedItem!=item) { Message("请先修正红色输入框",true); return; }
+        graph.Delete(item);
+        RecordEdit();
+        Message($"已删除模块 {item.Id} 和相关连接，可按 Ctrl+Z 撤销");
     }
     void Unlink(object sender,RoutedEventArgs e)
     {
@@ -229,7 +240,10 @@ public partial class MainWindow : Window
     void SelectBlock(object sender,SelectionChangedEventArgs e) => Inspect(Tree.SelectedItem as Block);
     void Settings(object sender,RoutedEventArgs e)
     {
+        if (active!=null)return;
         if (invalidField) { Message("请先修正红色输入框",true); return; }
+        if(TreeRun.Standalone(graph)&&graph.Nodes.Any(n=>n.IsTree)){OpenTree(Tree.SelectedItem is Block {IsTree:true} selected?selected:graph.Nodes.First(n=>n.IsTree));return;}
+        if(ZeroSolver.Applies(graph)){ZeroSettings();return;}
         var dialog = new SolverDialog(graph.Settings) { Owner=this };
         if (dialog.ShowDialog()!=true || JsonNode.DeepEquals(graph.Settings,dialog.Edited)) return;
         ApplySettings(dialog.Edited);
@@ -243,9 +257,10 @@ public partial class MainWindow : Window
         Message("计算参数已更新，请重新检查工程并运行");
     }
 
-    static string Unit(string key,bool vessel) => key switch
+    internal static string Unit(string key,bool vessel) => key switch
     {
-        "P" => "mmHg", "Pd" or "Pinit" or "P_pa" or "initial_pressure_pa" => "Pa",
+        "P" or "Pext" when !vessel => "mmHg","Pext" => "Pa","K"=>"mmHg·s²/mL²","Qinit"=>"mL/s",
+        "S"=>"mmHg·s/mL","Slope"=>"s/mL","beta"=>"1/mmHg", "Pd" or "Pinit" or "P_pa" or "initial_pressure_pa" => "Pa",
         "E" => "Pa", "R0" or "h0" => "m", "V0" or "Vinit" => "mL",
         "L" when vessel => "m", "Rp" or "Rd" when vessel => "m",
         "L" => "mmHg·s²/mL", "R" or "Rp" or "Rd" => "mmHg·s/mL",
@@ -253,10 +268,22 @@ public partial class MainWindow : Window
         "rho" => "kg/m³", "mu" => "Pa·s", _ when key.EndsWith("_s") => "s", _ => ""
     };
 
-    static bool ValidScalar(string key,double number) =>
+    static bool ValidScalar(string key,double number,Block? item)
+    {
+        if(item!=null && Project.Catalog[item.Kind]?["fields"] is JsonObject definitions)
+        {
+            if(definitions[key] is not JsonObject field || !double.IsFinite(number))return false;
+            if(field["type"]?.ToString()=="integer")return number==Math.Truncate(number) && number is >=2 and <=4000;
+            return field["domain"]?.ToString() switch
+            {
+                "signed"=>true, "nonnegative"=>number>=0, "positive"=>number>0, _=>false
+            };
+        }
+        return
         double.IsFinite(number) && (number>0 || key is "P" or "P_pa" or "Pd" or "V0" or "initial_pressure_pa") &&
         (key is not ("M" or "field_stride") || number==Math.Truncate(number) &&
             (key=="M" ? number is >=2 and <=4000 : number is >=1 and <=100000));
+    }
 
     void Inspect(Block? item)
     {
@@ -264,22 +291,50 @@ public partial class MainWindow : Window
         Fields.Children.Clear();
         invalidField=false;
         RefreshEditing();
-        Heading.Text = item?.Label ?? "计算参数";
+        Links.ItemsSource=item==null?graph.Edges:graph.Edges.Where(l=>l.A.Id==item.Id||l.B.Id==item.Id).ToList();
+        Heading.Text = item==null?"计算参数":item.Icon.Title+"   ·   "+item.Id;
+        NodeHint.Text=item==null?"选择元件查看参数，或编辑全局工况。":item.Right==null?
+            "两侧为同一压力节点 p 的接线点。":"in 为入口，out 为出口。悬停端口查看方向。";
         if (item==null)
         {
-            var mode=graph.Settings.ContainsKey("periodic") ? "周期计算" : "瞬态计算";
+            var mode=ZeroSolver.Applies(graph)?"0D 周期计算":graph.Settings.ContainsKey("periodic") ? "周期计算" : "瞬态计算";
             Fields.Children.Add(new TextBlock { Text=mode, Margin=new Thickness(4,4,4,8) });
             var edit=new Button { Content="编辑计算参数" };
             edit.Click+=Settings;
             Fields.Children.Add(edit);
             return;
         }
+        if(JointNetwork.Pair(item.Kind)){PairInspector(item);return;}
+        if(item.IsTree){ShowTreeInspector(item);return;}
+        if(item.Kind=="C")NodeHint.Text="左右共用血流端 p。下方 ref 接地或压力边界，未接时参考压力为零。参考压力与外压 Pext 相加。";
+        if(item.Kind=="Ground"){
+            NodeHint.Text="接地为 0 mmHg，可连接支路或 C.ref。";
+            return;
+        }
+        if(BoundarySignal.IsSource(item.Kind)){
+            NodeHint.Text=item.Kind=="BC_flow"?"正值表示流入。可直接接 C.p 或连接节点，也可接支路。":"可接支路、连接节点或 C.ref。直接向 C.p 供压需经过支路。";
+            if(item.Kind=="BC_velocity")NodeHint.Text="轴向速度，仅供 1D 端口。";
+            if(!ZeroSolver.Applies(graph)&&!TreeRun.Standalone(graph))NodeHint.Text+=" 耦合时按实际子步读取波形，速度仅用于血管端。";
+            BoundarySummary(item);
+            var edit=new Button{Content="编辑边界与波形",Style=(Style)FindResource("Outline")};
+            edit.Click+=(_,_)=>EditBoundary(item);Fields.Children.Add(edit);return;
+        }
+        if(item.Kind=="Pressure"&&CanEditBoundary(item)){
+            var edit=new Button{Content="编辑边界与波形",Style=(Style)FindResource("Outline")};
+            edit.Click+=(_,_)=>EditBoundary(item);Fields.Children.Add(edit);
+        }
+        if(item.Kind=="Junction"&&ZeroSolver.Applies(graph)){
+            NodeHint.Text="连接节点 p。仅耦合使用 P_pa 初猜，独立 0D 根据支路方程求压。";
+            return;
+        }
         var values=item.Parameters;
         var display=values.DeepClone().AsObject();
         foreach (var (key,value) in display)
         {
-            string unit = Unit(key,item.Kind.EndsWith("1D"));
-            Fields.Children.Add(new TextBlock { Text = key + (unit.Length>0 ? "   ["+unit+"]" : ""),
+            var vessel=item.Kind.EndsWith("1D");
+            string unit = Project.Catalog[item.Kind]?["fields"]?[key]?["unit"]?.ToString()??Unit(key,vessel);
+            var caption=FieldTitle(key,vessel);
+            Fields.Children.Add(new TextBlock { Text = (caption.Length==0?key:caption+"   "+key)+(unit is "" or "1"?"":"   ("+unit+")"),Foreground=Brushes.SlateGray,FontSize=12,
                 Margin=new Thickness(2,6,2,3) });
             if (value is not JsonValue scalar)
             {
@@ -305,7 +360,7 @@ public partial class MainWindow : Window
             field.TextChanged+=(_,_) =>
             {
                 bool ok = double.TryParse(field.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out double number)
-                    && ValidScalar(key,number);
+                    && ValidScalar(key,number,item);
                 if (ok)
                 {
                     if (key is "M" or "field_stride") values[key]=(int)number;
@@ -376,18 +431,41 @@ public partial class MainWindow : Window
         bool checkOnly = sender==Validate;
         using var job = new CancellationTokenSource();
         SetBusy(job);
-        LogTab.IsActive=true;
+        LogPane.Visibility=Visibility.Collapsed;
         try
         {
             if (invalidField) throw new InvalidDataException("请先修正红色输入框");
-            var input=graph.Export(true);
-            var tools=Tools.Load();
+            byte[] input;
             var dir=Path.Combine(Tools.Home,"runs",DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
+            if(TreeRun.Standalone(graph)){
+                var body=await Task.Run(()=>{graph.Export(true);return TreeRun.Compile(graph);},job.Token);
+                if(checkOnly){Message("血管树拓扑及边界映射检查通过，运行时由求解器检查物理参数");return;}
+                input=graph.Export();ClearChart();lastRun=dir;Message("正在计算 1D 血管树…");
+                var solved=await Task.Run(()=>TreeRun.Run(body,input,dir,job.Token));
+                job.Token.ThrowIfCancellationRequested();DisplayResult(solved,dir,false,true);Message(solved.Status);return;
+            }
+            if(ZeroSolver.Applies(graph))
+            {
+                graph.Export(true);
+                var cfg=ZeroSolver.Compile(graph);
+                if(checkOnly){Message("0D 端口和支路检查通过，运行时将核对数值参数");return;}
+                input=graph.Export();
+                ClearChart();lastRun=dir;
+                Message("正在运行 0D 集总模型…");
+                var output=await Task.Run(()=>ZeroSolver.Run(cfg,input,dir,job.Token));
+                job.Token.ThrowIfCancellationRequested();
+                Practical.IsChecked=true;
+                DisplayResult(output,dir,false,true);Message(output.Status);
+                return;
+            }
+            var plan=await Task.Run(()=>MixedDrivers.Compile(graph),job.Token);
+            input=plan.Model;
+            var tools=Tools.Load();
             lastRun=dir;
             ClearChart();
             Message("编译工程   "+dir);
             void Report(bool error,string line) => Dispatcher.InvokeAsync(()=>Message(line,error));
-            var result=await Task.Run(()=>Runner.Run(tools,input,dir,checkOnly,Report,job.Token));
+            var result=await Task.Run(()=>Runner.Run(tools,input,dir,checkOnly,Report,job.Token,plan.Drivers,plan.Editor));
             job.Token.ThrowIfCancellationRequested();
             if (result==null) { Message("工程已通过上游编译检查"); return; }
             DisplayResult(result,dir,false);

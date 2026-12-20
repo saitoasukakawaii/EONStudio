@@ -1,0 +1,12 @@
+diff --git a/src/config.cpp b/src/config.cpp
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -116,7 +116,7 @@
+             const auto weight=[edge](double x){
+                 if(edge==0 || x>=edge)return x;
+                 const double u=.5*(1+x/edge);
+-                return 2*edge*u*u*u*(1-.5*u)-edge;
++                return 2*edge*u*u*u*(1-.5*u);
+             };
+             const double eta=n.cuff_wall->transmission;
+             n.cuff_volume_weight=eta;

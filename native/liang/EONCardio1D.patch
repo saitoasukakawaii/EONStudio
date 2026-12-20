@@ -1,0 +1,852 @@
+--- a/Artery.cpp
++++ b/Artery.cpp
+@@ -188,9 +188,20 @@
+         }
+         else invalid("unknown radiusType");
+     }
++    if(node["reflection_about_pd"] && !node["RT"])invalid("reflection_about_pd requires RT");
+     const auto kind = configValue(node, "vesselType", std::string("artery"),
+                                   node["label"].as<std::string>());
++    if(node["contact_ratio"] || node["open_ratio"] || node["contact_face"]){
++        if(kind!="cuff" || !node["liang_level"] || !node["contact_ratio"] || !node["open_ratio"])
++            invalid("Contact requires Liang and both contact_ratio and open_ratio");
++        contactRatio=node["contact_ratio"].as<double>();
++        openRatio=node["open_ratio"].as<double>();
++        cuffFace=node["contact_face"].as<int>(M/2);
++        if(!(0<contactRatio && contactRatio<openRatio && openRatio<1 && cuffFace>0 && cuffFace<M))
++            invalid("Invalid contact ratios or contact face");
++    }
+     if (kind == "cuff") {
++        if(!cuffFace)cuffFace=M/2;
+         EType = CUFF;
+         if (!config["Cuff"] || !node["Pinit"] || node["inlet"] || node["outletType"] ||
+             node["pressurization"] || node["wellBalancedArtery"] || node["stenosis"] ||
+@@ -202,7 +213,21 @@
+ #ifdef USE_TRANSPORT
+         invalid("cuff does not support transport");
+ #endif
+-        cuff.wall = {node["a"].as<double>(), node["b"].as<double>(), node["transmission"].as<double>()};
++        if(node["liang_level"]){
++            if(node["a"] || node["b"])invalid("Liang wall excludes Babbs a,b");
++            cuff.wall = {0.,0.,node["transmission"].as<double>(),
++                {node["liang_level"].as<int>(),configValue(node,"relaxation",true,name),
++                 configValue(node,"join_ratio",0.,name),configValue(node,"wall_scale",1.,name)}};
++            cuff.wall.liang.validate();
++            if(!node["gamma_profile"]) {
++                gamma_profile=2.;
++                Cf=-8*M_PI*mu/rho;
++                WSS_Coef=4*mu;
++            }
++        } else {
++            if(node["join_ratio"]||node["wall_scale"]||node["relaxation"])invalid("Liang settings require liang_level");
++            cuff.wall = {node["a"].as<double>(), node["b"].as<double>(), node["transmission"].as<double>()};
++        }
+         cuff.wall.validate();
+     } else if (kind == "vein" || kind == "VEIN") {
+         EType = StiffnessType::VENOUS;
+@@ -413,20 +438,26 @@
+     {
+     case StiffnessType::CUFF: {
+         // Store the reference pressure scale. The actual law uses both exponents.
+-        const double scale = eon::cuff::pa_per_mmhg/cuff.wall.a;
++        const auto& law=cuff.wall.liang;
++        const double scale = law.active()?eon::cuff::pa_per_mmhg*law.gain()*law.derivative(1):
++            eon::cuff::pa_per_mmhg/cuff.wall.a;
++        // Initialize a relaxed wall. The frozen offset participates in both
++        // pressure reconstruction and the junction head, never in gas pressure.
++        if(law.relax)cuffMemory.assign(M,(1-law.gain())*(initialP-Pext0));
+         if (!positive(scale) || !std::isfinite(initialP) || !std::isfinite(Pext0) || Pdiastole != 0)
+             invalid("invalid cuff reference state");
+         for (int i=0; i<M; ++i) {
+             initBeta[i] = scale;
+             initDbetadx[i] = 0.;
+-            Aold[i] = cuff.area(initialP-Pext0, A0[i]);
++            Pext[i]=Pext0+memory(i);
++            Aold[i] = cuff.area(initialP-Pext[i], A0[i]);
+         }
+         for (int i=0; i<=M; ++i) {
+             initBetaInterface[i] = scale;
+             initDbetadxInterface[i] = 0.;
+         }
+-        A0Star = cuff.area(initialP-Pext0,A0Interface.front());
+-        AMStar = cuff.area(initialP-Pext0,A0Interface.back());
++        A0Star = cuff.area(initialP-Pext.front(),A0Interface.front());
++        AMStar = cuff.area(initialP-Pext.back(),A0Interface.back());
+         break;
+     }
+     case StiffnessType::VENOUS: {
+@@ -549,7 +580,7 @@
+     }
+     for(size_t i=0;i<M+1;++i)
+     {
+-        AinitInterface[i] = isVein() ? A0Interface[i]
++        AinitInterface[i] = (isVein() || node["reflection_about_pd"].as<bool>(false)) ? A0Interface[i]
+                                      : A0Interface[i]*std::pow(1-Pdiastole/betaInterface[i], 2);
+     }
+ 
+@@ -775,7 +806,8 @@
+ {
+     // use for wk3
+     // A venous segment starts with Q=0, hence Pc(0)=P(L,0) across R1.
+-    Pc = isVein() ? P.back() : 0.0;
++    Pc = configValue(node,"Pc_init",isVein() ? P.back() : 0.0,name);
++    if(!std::isfinite(Pc))throw std::invalid_argument(name+": non-finite WK3 initial pressure");
+     R_TOT=0.; R1=0.; R2=0.; Cc=0.;
+     Pout = node["Pout"].as<double>(0.);
+     if (node["R1"] && node["R2"] && node["Cc"]) {
+@@ -1047,7 +1079,8 @@
+             const double ql = cellQl[i], qr = cellQr[i];
+             const double da = -halfStep*(qr-ql);
+             const double dq = -halfStep*(qr*qr/ar - ql*ql/al + A[i]/rho*dp)
+-                              + 0.5*dt*Cf*Q[i]/A[i];
++                              + (isCuff() && cuff.wall.liang.active() && A[i]<A0[i] ?
++                                 Q[i]*std::expm1(.5*dt*Cf*A0[i]/(A[i]*A[i])) : 0.5*dt*Cf*Q[i]/A[i]);
+             if (al+da > 0.0 && ar+da > 0.0 && A[i]+da > 0.0 &&
+                 (!isCuff() || (al+da < cuff.wall.limit()*A0Interface[i] &&
+                                ar+da < cuff.wall.limit()*A0Interface[i+1]))) {
+@@ -1235,6 +1268,31 @@
+ 
+ 
+     if (isVein() || isCuff() || wellBalancedArtery) {
++        // Optional engineering closure at one specified interior face.
++        // Blend the shared HLL flux with two mirrored, impermeable walls.
++        // Both adjacent cells use the SAME volume flux. Wall reactions are
++        // one-sided, so a sealed face can sustain a jump in pressure.
++        double leftReaction=0.,rightReaction=0.;
++        if(isCuff() && cuffFace>0){
++            const int j=cuffFace;
++            double aperture=1.;
++            if(contactRatio>0. && Pext[j-1]-memory(j-1)>Pext0 &&
++                                  Pext[j]-memory(j)>Pext0){
++                const double r=std::max(A[j-1]/A0[j-1],A[j]/A0[j]);
++                const double z=std::clamp((r-contactRatio)/(openRatio-contactRatio),0.,1.);
++                aperture=z*z*(3-2*z);
++                if(aperture<1.){
++                    const auto wallFlux=[&](double a,double q){
++                        const double speed=std::abs(q)/a+cuff.speed(a,A0Interface[j],rho);
++                        return q*q/a+cuff.phi(a,A0Interface[j],rho)+speed*q;
++                    };
++                    leftReaction=(1-aperture)*(wallFlux(cellAr_hat[j-1],cellQr_hat[j-1])-fluxQ[j]);
++                    rightReaction=(1-aperture)*(wallFlux(cellAl_hat[j],-cellQl_hat[j])-fluxQ[j]);
++                    fluxA[j]*=aperture;
++                }
++            }
++            cuffSample={aperture,fluxA[j]};
++        }
+         const auto facePressure = [&](double a,int j) {
+             if (isCuff()) return cuffFacePressure(j)+cuff.pressure(a,A0Interface[j]);
+             return isVein() ? vein::pressure(a,A0Interface[j],betaInterface[j])
+@@ -1264,7 +1322,15 @@
+                 geometry = equilibrium(i+1) - equilibrium(i);
+             }
+             RHSA[i] = -(fluxA[i+1]-fluxA[i])/dx;
+-            RHSQ[i] = (geometry - (fluxQ[i+1]-fluxQ[i]))/dx + Cf*qm/am;
++            const double correction=i+1==cuffFace ? -leftReaction : (i==cuffFace ? rightReaction : 0.);
++            const double drive=(geometry-(fluxQ[i+1]-fluxQ[i])+correction)/dx;
++            RHSQ[i] = drive + Cf*qm/am;
++            if(isCuff() && cuff.wall.liang.active() && am<A0[i]){
++                // Eq. (4). Backward friction solve at the predicted midpoint
++                // area prevents an explicit A^-2 restriction in a collapsed cell.
++                const double lambda=-Cf*A0[i]/(am*am);
++                RHSQ[i]=(drive-lambda*Q[i])/(1+dt*lambda);
++            }
+ #ifdef USE_TRANSPORT
+             RHSPSI[rungeKuttaStep][i] = -(fluxPsi[i+1]-fluxPsi[i])/dx;
+ #endif
+@@ -1430,6 +1496,14 @@
+         const double a=Aold[i]+dt*work.RHSA[i];
+         if (!(a>0. && a/A0[i]<cuff.wall.limit()))
+             throw std::domain_error(name+": cuff area outside wall domain at cell "+std::to_string(i));
++        if(!cuffMemory.empty()){
++            const auto& wall=cuff.wall.liang;
++            const double force=(1-wall.gain())*eon::cuff::pa_per_mmhg*.5*
++                (wall.pressure(Aold[i]/A0[i])+wall.pressure(a/A0[i]));
++            const double dh=-std::expm1(-dt/wall.stress)*(force-cuffMemory[i]);
++            cuffMemory[i]+=dh;
++            Pext[i]+=dh;
++        }
+     }
+ #if defined(_OPENMP)
+ #pragma omp simd
+@@ -1580,7 +1654,19 @@
+ double Artery::getMinDtLocal() {
+     double dt = dx / maxCharacteristicSpeed;
+     // The explicit wall friction mode has a separate near-collapse time scale.
+-    if (isCuff() && Cf<0.) dt=std::min(dt,*std::min_element(Aold.begin(),Aold.end())/(-Cf));
++    if (isCuff() && Cf<0.) {
++        const auto& area=cuff.wall.liang.active()?A0:Aold;
++        dt=std::min(dt,*std::min_element(area.begin(),area.end())/(-Cf));
++    }
++    if(!cuffMemory.empty())dt=std::min(dt,.25*cuff.wall.liang.stress);
++    // The change of branch in the fitted extension creates a short low-speed
++    // region. Resolve its pressure gradients in the partially collapsed regime.
++    if(isCuff() && cuff.wall.liang.join>0){
++        for(int i=0;i<M;++i) if(Pext[i]>Pext0 && Aold[i]<A0[i]*cuff.wall.liang.join*1.1){
++            dt=std::min(dt,0.25*dx/maxCharacteristicSpeed);
++            break;
++        }
++    }
+     if (!(dt > 0.0) || !std::isfinite(dt))
+         throw std::runtime_error(name + ": invalid local CFL limit");
+     return dt;
+--- a/ArteryNode.cpp
++++ b/ArteryNode.cpp
+@@ -836,7 +836,7 @@
+ 
+     for(int i=0; i<lenNetWork; ++i){
+         if (artery[i]->pressurization) {
+-            double newPext = artery[i]->Pext0 + pressurizationOption.pRate*( currentTime - pressurizationOption.Tpstart );
++            double newPext = artery[i]->Pext0 + pressurizationOption.pRate*( std::min(currentTime,pressurizationOption.Tpend) - pressurizationOption.Tpstart );
+             std::fill(artery[i]->Pext.begin(), artery[i]->Pext.end(), newPext);
+             // artery[i]->Pext = artery[i]->Pext0 + pressurizationOption.pRate*( currentTime - pressurizationOption.Tpstart );
+         }
+--- a/CoupledNetwork.cpp
++++ b/CoupledNetwork.cpp
+@@ -25,33 +25,6 @@
+ 
+ namespace eon::cardio1d {
+ namespace {
+-// All these arrays are owned by NetworkStorage. Preserve the allocation and
+-// restore contents, never invalidate any of the Artery spans.
+-auto mutableFields(Artery& v) {
+-    return std::array{v.Aold,v.Qold,v.U,v.c,v.P,v.WSS,v.deltaA,v.deltaQ,
+-                      v.cellAl_hat,v.cellAr_hat,v.cellQl_hat,v.cellQr_hat};
+-}
+-struct SavedVessel {
+-    std::array<std::vector<double>,12> fields;
+-    std::vector<double> previousArea, external;
+-    double a0,am,q0,qm,maxSpeed,c0d;
+-    int badCell;
+-    explicit SavedVessel(Artery& v) : a0(v.A0Star),am(v.AMStar),q0(v.Q0Star),qm(v.QMStar),
+-        maxSpeed(v.maxCharacteristicSpeed),c0d(v.C0D),badCell(v.badCell) {
+-        auto f=mutableFields(v);
+-        for (std::size_t i=0;i<f.size();++i) fields[i].assign(f[i].begin(),f[i].end());
+-        if (v.isCuff()) external.assign(v.Pext.begin(),v.Pext.end());
+-        if (v.visco) previousArea=v.visco->previousArea;
+-    }
+-    void restore(Artery& v) const noexcept {
+-        auto f=mutableFields(v);
+-        for (std::size_t i=0;i<f.size();++i) std::copy(fields[i].begin(),fields[i].end(),f[i].begin());
+-        if (v.isCuff()) std::copy(external.begin(),external.end(),v.Pext.begin());
+-        if (v.visco) std::copy(previousArea.begin(),previousArea.end(),v.visco->previousArea.begin());
+-        v.A0Star=a0; v.AMStar=am; v.Q0Star=q0; v.QMStar=qm;
+-        v.maxCharacteristicSpeed=maxSpeed; v.C0D=c0d; v.badCell=badCell;
+-    }
+-};
+ void validateConfig(const YAML::Node& cfg) {
+     const auto net=cfg["network"];
+     if (!net.IsSequence() || net.size()==0 || net.size()>INT_MAX/2)
+@@ -453,6 +426,7 @@
+         SavedVessel s(*vessel);out<<std::quoted(vessel->name)<<' ';
+         for(const auto& v:s.fields)vec(v);
+         vec(s.previousArea);
++        if(!s.memory.empty())vec(s.memory);
+         for(double x:{s.a0,s.am,s.q0,s.qm,s.maxSpeed,s.c0d})scalar(x);
+         out<<s.badCell<<' ';
+     }
+@@ -479,6 +453,7 @@
+         if(!(in>>std::quoted(label))||label!=vessel->name)throw std::invalid_argument("checkpoint vessel mismatch");
+         for(auto& v:s.fields)vec(v);
+         vec(s.previousArea);
++        if(!s.memory.empty())vec(s.memory);
+         for(double* x:{&s.a0,&s.am,&s.q0,&s.qm,&s.maxSpeed,&s.c0d})scalar(*x);
+         if(!(in>>s.badCell)||s.badCell!=-1||s.a0<=0||s.am<=0||s.maxSpeed<=0||s.c0d<=0||
+            std::any_of(s.fields[0].begin(),s.fields[0].end(),[](double x){return x<=0;})||
+@@ -611,6 +586,7 @@
+         auto* monitor=i.cuff->monitored()?&result.cuffWindow:nullptr;
+         if (monitor) i.cuff->beginWindow(*monitor);
+         double limit=i.acceptedDt;
++        int rejected=0;
+         while (i.trial->next.tstart<target) {
+             auto& next=i.trial->next;
+             if (result.substeps>=maxSubsteps || next.step==std::numeric_limits<std::uint64_t>::max())
+@@ -628,8 +604,8 @@
+             }
+             if (!std::isfinite(h) || h<=0 || end<=next.tstart)
+                 throw std::runtime_error("substep time failed to advance");
++            const auto acceptedClock=next;
+             next.dt=h; next.tstart=end; ++next.step;
+-            if (i.cuff->enabled()) i.cuff->apply(end-.5*h);
+             auto boundaries=[&] {
+                 for (auto* v : i.plan->view()) {
+                     for (int j=0;j<v->M;++j) {
+@@ -700,8 +676,35 @@
+                     if(waveform) r.outwardMoment+=coordinate*h*sample.outflow;
+                 }
+             };
+-            if (i.parallel) i.plan->advanceOneStepChecked(h,boundaries);
+-            else i.plan->advanceOneStepSerial(h,boundaries);
++            const auto advance=[&]{
++                if(i.parallel)i.plan->advanceOneStepChecked(h,boundaries);
++                else i.plan->advanceOneStepSerial(h,boundaries);
++            };
++            if(i.cuff->iterates()){
++                const auto prior=result;
++                const auto nodes=JunctionHistory::capture(i.nodes);
++                const bool adaptive=subcycle && !waveform;
++                bool retry=false;
++                try{
++                    i.cuff->advance(i.plan->view(),end-.5*h,[&]{
++                        advance(); i.plan->validateState(next);
++                    },[&]{
++                        result=prior;
++                        if(!nodes.restore(i.nodes))throw std::logic_error("Cuff trial history mismatch");
++                    },adaptive);
++                }catch(const std::domain_error&){if(!adaptive || rejected>=12)throw;retry=true;}
++                 catch(const std::runtime_error&){if(!adaptive || rejected>=12)throw;retry=true;}
++                if(retry){
++                    ++rejected;
++                    next=acceptedClock;
++                    limit=.5*h/cflFraction;
++                    continue;
++                }
++                rejected=0;
++            }else{
++                if(i.cuff->enabled())i.cuff->apply(end-.5*h);
++                advance();
++            }
+             i.plan->validateState(next);
+             if (i.cuff->enabled()) {
+                 result.cuffPressureMmHg=i.cuff->apply(end);
+--- a/include/Artery.h
++++ b/include/Artery.h
+@@ -70,6 +70,12 @@
+     StiffnessType EType;
+     bool mcReconstruction=false; // opt-in symmetric slope, legacy is default
+     eon::cardio1d::CuffLaw cuff;
++    // A single internal face may model local occlusion, disabled by default.
++    int cuffFace=0;
++    double contactRatio=0., openRatio=0.;
++    struct FaceSample {double aperture=1., flux=0.;} cuffSample;
++    std::vector<double> cuffMemory; // Pa, Pt - (tau_e/tau_s) phi(A)
++    double memory(int i) const {return cuffMemory.empty()?0.:cuffMemory[i];}
+     // Boundary solvers read the adjacent cell's Pext at either endpoint.
+     double cuffFacePressure(int face) const {
+         if (face == 0) return Pext.front();
+--- a/include/eon/cuff.hpp
++++ b/include/eon/cuff.hpp
+@@ -1,6 +1,7 @@
+ #ifndef EON_CUFF_MODEL_HPP
+ #define EON_CUFF_MODEL_HPP
+ 
++#include "liang.hpp"
+ #include <algorithm>
+ #include <cmath>
+ #include <stdexcept>
+@@ -12,10 +13,12 @@
+ 
+ struct Protocol {
+     double start_s, inflate_s, hold_s, deflate_s, peak_mmhg, air_ml = 0;
++    bool liang=false;
+ 
+     double end() const { return start_s + inflate_s + hold_s + deflate_s; }
+ 
+     void validate() const {
++        if (liang && air_ml!=0) throw std::invalid_argument("Liang bladder uses Table 2, omit air_ml");
+         if (!(start_s >= 0 && inflate_s > 0 && hold_s >= 0 && deflate_s > 0 &&
+               peak_mmhg >= 0 && air_ml >= 0 && std::isfinite(end()) &&
+               std::isfinite(peak_mmhg) && std::isfinite(air_ml)))
+@@ -35,6 +38,7 @@
+     // at reference volume. Positive blood displacement reduces the free air.
+     double pressure(double time, double displacement_ml) const {
+         const double p = command(time);
++        if (liang && p>0) return LiangBladder::solve(LiangBladder::pump(p),displacement_ml);
+         if (air_ml == 0 || p == 0) return p;
+         if (!std::isfinite(displacement_ml) || displacement_ml >= air_ml)
+             throw std::domain_error("Invalid free air volume in cuff");
+@@ -49,23 +53,32 @@
+ struct Wall {
+     double a, b, transmission; // 1/mmHg, 1/mmHg, dimensionless
+ 
+-    double limit() const { return 1. + a/b; }
++    LiangWall liang{};
++    double limit() const { if(liang.active())return std::numeric_limits<double>::infinity(); return 1. + a/b; }
+ 
+     void validate() const {
++        if(liang.level!=-1 || liang.relax || liang.join!=0 || liang.scale!=1) {
++            liang.validate();
++            if(!(transmission>=0 && transmission<=1))throw std::invalid_argument("Invalid transmission");
++            return;
++        }
+         if (!(a > 0 && b > 0 && std::isfinite(a) && std::isfinite(b) &&
+               std::isfinite(limit()) && limit() > 1 && transmission >= 0 && transmission <= 1))
+             throw std::invalid_argument("Invalid cuff wall parameters or transmission");
+     }
+ 
+     double ratio(double ptm) const {
++        if(liang.active())return liang.ratio(ptm);
+         return ptm <= 0 ? std::exp(a * ptm) : 1. - (a/b) * std::expm1(-b * ptm);
+     }
+ 
+     double pressure(double r) const {
++        if(liang.active())return liang.pressure(r);
+         return r <= 1 ? std::log(r)/a : -std::log1p(-(r-1.) * (b/a))/b;
+     }
+ 
+     double derivative(double r) const {
++        if(liang.active())return liang.derivative(r);
+         return r <= 1 ? 1./(a*r) : 1./(a-b*(r-1.));
+     }
+ };
+--- a/include/eoncardio1d/CuffDriver.hpp
++++ b/include/eoncardio1d/CuffDriver.hpp
+@@ -3,60 +3,127 @@
+ #include "ConfigValue.h"
+ #include "CuffWindow.hpp"
+ #include <numeric>
++#include <array>
+ 
+ namespace eon::cardio1d {
+ 
++// All these arrays are owned by NetworkStorage. Preserve the allocation and
++// restore contents, never invalidate any of the Artery spans.
++inline auto mutableFields(Artery& v) {
++    return std::array{v.Aold,v.Qold,v.U,v.c,v.P,v.WSS,v.deltaA,v.deltaQ,
++                      v.cellAl_hat,v.cellAr_hat,v.cellQl_hat,v.cellQr_hat};
++}
++struct SavedVessel {
++    std::array<std::vector<double>,12> fields;
++    std::vector<double> previousArea, external, memory;
++    double a0,am,q0,qm,maxSpeed,c0d;
++    Artery::FaceSample faceSample;
++    int badCell;
++    explicit SavedVessel(Artery& v) : a0(v.A0Star),am(v.AMStar),q0(v.Q0Star),qm(v.QMStar),
++        maxSpeed(v.maxCharacteristicSpeed),c0d(v.C0D),faceSample(v.cuffSample),badCell(v.badCell) {
++        auto f=mutableFields(v);
++        for (std::size_t i=0;i<f.size();++i) fields[i].assign(f[i].begin(),f[i].end());
++        memory=v.cuffMemory;
++        if (v.isCuff()) external.assign(v.Pext.begin(),v.Pext.end());
++        if (v.visco) previousArea=v.visco->previousArea;
++    }
++    void restore(Artery& v) const noexcept {
++        auto f=mutableFields(v);
++        for (std::size_t i=0;i<f.size();++i) std::copy(fields[i].begin(),fields[i].end(),f[i].begin());
++        std::copy(memory.begin(),memory.end(),v.cuffMemory.begin());
++        if (v.isCuff()) std::copy(external.begin(),external.end(),v.Pext.begin());
++        if (v.visco) std::copy(previousArea.begin(),previousArea.end(),v.visco->previousArea.begin());
++        v.A0Star=a0; v.AMStar=am; v.Q0Star=q0; v.QMStar=qm;
++        v.cuffSample=faceSample;
++        v.maxCharacteristicSpeed=maxSpeed; v.C0D=c0d; v.badCell=badCell;
++    }
++};
+ // One bladder may cover several internal segments. Split the native mesh
+ // at both cuff edges so changes in external pressure enter junction heads.
+ class CuffDriver {
+     struct Segment {
+         Artery* vessel;
+         std::size_t id;
+-        std::vector<double> transfer;
++        std::vector<double> transfer,volumeWeight;
+         double reference_ml;
+         double initial_ml = 0, net_ml = 0;
+         double volume() const {
+             return 1.e6*vessel->dx*std::accumulate(vessel->Aold.begin(),vessel->Aold.end(),0.);
+         }
+         double weightedVolume() const {
+-            return 1.e6*vessel->dx*std::inner_product(transfer.begin(),transfer.end(),
++            return 1.e6*vessel->dx*std::inner_product(volumeWeight.begin(),volumeWeight.end(),
+                                                       vessel->Aold.begin(),0.);
+         }
+     };
+     std::vector<Segment> segments_;
+     cuff::Protocol protocol_{};
+-    bool monitor_=false;
++    bool monitor_=false, iterate_=false;
++    double maxFraction_=0.25;
+ 
+ public:
+     CuffDriver(const YAML::Node& cfg, const std::vector<Artery*>& vessels) {
+         const auto p = cfg["Cuff"];
+         monitor_=configValue(cfg["solver"],"cuffMonitor",false,"solver");
++        iterate_=configValue(cfg["solver"],"cuffIterate",false,"solver");
++        maxFraction_=configValue(cfg["solver"],"cuffAreaFraction",.25,"solver");
++        if(!(maxFraction_>0 && maxFraction_<=1) || (!iterate_ && cfg["solver"]["cuffAreaFraction"]))
++            throw std::invalid_argument("cuffAreaFraction requires cuffIterate and a fraction in (0,1]");
+         if (!p) {
++            if(iterate_) throw std::invalid_argument("solver.cuffIterate requires Cuff");
+             if (monitor_) throw std::invalid_argument("solver.cuffMonitor requires Cuff");
+             return;
+         }
+         if (!p.IsMap()) throw std::invalid_argument("Cuff must be a map");
+-        const std::set<std::string> keys{"start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml"};
++        const std::set<std::string> keys{"start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml","bladder"};
+         for (const auto& it : p)
+             if (!keys.count(it.first.as<std::string>()))
+                 throw std::invalid_argument("Unknown Cuff parameter");
+         protocol_ = {p["start_s"].as<double>(),p["inflate_s"].as<double>(),
+                      p["hold_s"].as<double>(),p["deflate_s"].as<double>(),
+                      p["peak_mmhg"].as<double>(),configValue(p,"air_ml",0.,"Cuff")};
++        if(p["bladder"]){
++            if(p["bladder"].as<std::string>()!="liang2013")throw std::invalid_argument("Unknown bladder");
++            protocol_.liang=true;
++        }
+         protocol_.validate();
+         if (cfg["network"].size() != vessels.size()) throw std::invalid_argument("Cuff network size mismatch");
+         for (std::size_t i=0; i<vessels.size(); ++i) {
+             auto* v = vessels[i];
++            if(iterate_){
++                const auto n=cfg["network"][i];
++                const auto outlet=n["outletType"].as<std::string>("");
++                if(outlet!="" && outlet!="resistance" && outlet!="RESISTANCE" &&
++                   outlet!="reflection" && outlet!="REFLECTION" && outlet!="external" &&
++                   outlet!="wk3" && outlet!="WK3")
++                    throw std::invalid_argument("Unsupported outlet for cuffIterate");
++            }
+             if (!v->isCuff()) continue;
+             const double edge = configValue(cfg["network"][i],"edge_fraction",0.,v->name);
+             if (!(edge >= 0 && edge <= 0.5) || (edge > 0 && (v->M-1)*edge < 2))
+                 throw std::invalid_argument("Cuff edge must span at least two cell intervals and at most half the segment");
+-            Segment s{v,i+1,{},0.};
++            const auto node=cfg["network"][i];
++            const bool physical=bool(node["cuff_length_m"])||bool(node["delta_m"])||bool(node["cuff_offset_m"]);
++            const double length=physical?node["cuff_length_m"].as<double>():0.;
++            const double delta=physical?node["delta_m"].as<double>():0.;
++            const double origin=physical?configValue(node,"cuff_offset_m",0.,v->name):0.;
++            if(physical && (node["edge_fraction"] || !(std::isfinite(length)&&std::isfinite(origin)&&
++                length>=2*delta && delta>=v->dx && delta>0 && origin<length+delta &&
++                origin+v->M*v->dx>-delta)))throw std::invalid_argument("Invalid physical cuff or unresolved edge");
++            Segment s{v,i+1,{},{},0.};
+             for (int j=0; j<v->M; ++j) {
++                const double pos=origin+(j+.5)*v->dx;
+                 const double distance = std::min(j,v->M-1-j);
+-                const double x = edge == 0 ? 1. : std::min(1.,distance/((v->M-1)*edge));
++                const double x=physical?std::clamp((std::min(pos,length-pos)+delta)/(2*delta),0.,1.):
++                    (edge == 0 ? 1. : std::min(1.,distance/((v->M-1)*edge)));
+                 s.transfer.push_back(v->cuff.wall.transmission*x*x*(3.-2.*x));
+-            }
++                // Fig. 1: pressure tapers across the edges; Vba is integrated
++                // only between A and B, with exact partial-cell overlap.
++                const double overlap=physical?std::clamp((std::min(pos+.5*v->dx,length)-
++                    std::max(pos-.5*v->dx,0.))/v->dx,0.,1.):1.;
++                s.volumeWeight.push_back(protocol_.liang ? v->cuff.wall.transmission*overlap : s.transfer.back());
++            }
++            if(v->contactRatio>0 && (!(s.transfer[v->cuffFace-1]>0.) || !(s.transfer[v->cuffFace]>0.)))
++                throw std::invalid_argument("Contact face must lie within the loaded region");
+             s.reference_ml = s.weightedVolume();
+             s.initial_ml = s.volume();
+             segments_.push_back(std::move(s));
+@@ -64,6 +131,38 @@
+         if (segments_.empty()) throw std::invalid_argument("Cuff needs at least one vesselType: cuff");
+     }
+ 
++    // Recompute each candidate from the same state. The caller also rewinds
++    // its own node histories and accumulated diagnostics on every retry.
++    template<class Advance,class Rewind>
++    void advance(const std::vector<Artery*>& vessels,double mid,Advance step,Rewind rewind,bool checkFraction) const {
++        const double before=displacement();
++        double p=protocol_.pressure(mid,before);
++
++        std::vector<SavedVessel> saved;
++        saved.reserve(vessels.size());
++        for(auto* v:vessels)saved.emplace_back(*v);
++        const auto restore=[&]{
++            for(std::size_t j=0;j<vessels.size();++j)saved[j].restore(*vessels[j]);
++            rewind();
++        };
++        try {
++          for(int it=0;it<12;++it){
++            load(p); step();
++            if(checkFraction) for(const auto& s:segments_){
++                const auto& old=saved[s.id-1].fields[0];
++                for(std::size_t k=0;k<old.size();++k)
++                    if(std::abs(s.vessel->Aold[k]-old[k])>maxFraction_*old[k])
++                        throw std::runtime_error("Cuff area changed too much during a substep");
++            }
++            const double next=protocol_.pressure(mid,.5*(before+displacement()));
++            if(std::abs(next-p)<1.e-6)return;
++            restore();
++            p=next;
++          }
++          throw std::runtime_error("Cuff midpoint iteration failed, reduce CFL");
++        } catch(...){restore(); throw;}
++    }
++    bool iterates() const {return iterate_;}
+     bool enabled() const { return !segments_.empty(); }
+     const cuff::Protocol& protocol() const { return protocol_; }
+     bool monitored() const { return monitor_; }
+@@ -80,8 +179,16 @@
+         for (std::size_t j=0;j<segments_.size();++j) {
+             const auto& v=*segments_[j].vessel;
+             auto& sample=window.segments.at(j);
++            sample.face=v.cuffFace;
++            sample.aperture=v.cuffSample.aperture;
++            sample.faceFlow=v.cuffSample.flux;
++            sample.faceVolume+=sample.faceFlow*dt;
++            if(sample.aperture==0.){
++                sample.closedSeconds+=dt;
++                sample.leak+=std::abs(sample.faceFlow)*dt;
++            }
+             const auto k=sample.cell;
+-            sample.sample(end,dt,v.Aold[k],v.A0[k],v.cuff.wall.pressure(v.Aold[k]/v.A0[k]),v.Qold[k]);
++            sample.sample(end,dt,v.Aold[k],v.A0[k],(v.cuff.pressure(v.Aold[k],v.A0[k])+v.memory(k))/cuff::pa_per_mmhg,v.Qold[k]);
+         }
+     }
+     double displacement() const {
+@@ -107,11 +214,13 @@
+     // Use accepted volumes only. Re-evaluate after advancing to synchronize
+     // derived pressure output with the new state without changing A or Q.
+     double apply(double time) const {
+-        const double p = protocol_.pressure(time,displacement());
++        return load(protocol_.pressure(time,displacement()));
++    }
++    double load(double p) const {
+         for (const auto& s : segments_) {
+             auto& v = *s.vessel;
+             for (int j=0; j<v.M; ++j)
+-                v.Pext[j] = v.Pext0 + cuff::pa_per_mmhg*s.transfer[j]*p;
++                v.Pext[j] = v.Pext0 + v.memory(j) + cuff::pa_per_mmhg*s.transfer[j]*p;
+         }
+         return p;
+     }
+--- a/include/eoncardio1d/CuffLaw.hpp
++++ b/include/eoncardio1d/CuffLaw.hpp
+@@ -9,19 +9,23 @@
+     cuff::Wall wall{};
+ 
+     double pressure(double area, double area0) const {
+-        return cuff::pa_per_mmhg * wall.pressure(area/area0);
++        return cuff::pa_per_mmhg * wall.liang.gain() * wall.pressure(area/area0);
+     }
+     double area(double ptm, double area0) const {
+-        return area0 * wall.ratio(ptm/cuff::pa_per_mmhg);
++        return area0 * wall.ratio(ptm/(cuff::pa_per_mmhg*wall.liang.gain()));
+     }
+     double dpda(double area, double area0) const {
+-        return cuff::pa_per_mmhg * wall.derivative(area/area0)/area0;
++        return cuff::pa_per_mmhg * wall.liang.gain() * wall.derivative(area/area0)/area0;
+     }
+     double speed(double area, double area0, double rho) const {
+-        if (area <= area0) return std::sqrt(cuff::pa_per_mmhg/(rho*wall.a));
++        if (!wall.liang.active() && area <= area0) return std::sqrt(cuff::pa_per_mmhg/(rho*wall.a));
+         return std::sqrt(area * dpda(area,area0)/rho);
+     }
+     double dcda(double area, double area0, double rho) const {
++        if(wall.liang.active()){
++            const double r=area/area0;
++            return .5*speed(area,area0,rho)*(1+r*wall.liang.curvature(r)/wall.derivative(r))/area;
++        }
+         if (area <= area0) return 0;
+         return 0.5 * speed(area,area0,rho) * wall.limit() /
+                (area * (wall.limit()-area/area0));
+@@ -29,6 +33,7 @@
+     // Integral of c/A dA used by the junction equations.
+     double invariant(double area, double area0, double rho) const {
+         const double r = area/area0, scale = cuff::pa_per_mmhg/rho;
++        if(wall.liang.active())return std::sqrt(scale*wall.liang.gain())*wall.liang.primitive(r);
+         if (r <= 1) return std::sqrt(scale/wall.a)*std::log(r);
+         return 2*std::sqrt(scale/wall.b) *
+             (std::asin(std::sqrt(r/wall.limit())) - std::asin(std::sqrt(1./wall.limit())));
+@@ -36,6 +41,7 @@
+     // Integral of (A/rho) dp, with the same constant at both faces.
+     double phi(double area, double area0, double rho) const {
+         const double r = area/area0, scale = area0*cuff::pa_per_mmhg/rho;
++        if(wall.liang.active())return scale*wall.liang.gain()*wall.liang.potential(r);
+         if (r <= 1) return scale*(r-1.)/wall.a;
+         return scale*(wall.limit()*wall.pressure(r) - (r-1.)/wall.b);
+     }
+--- a/include/eoncardio1d/CuffWindow.hpp
++++ b/include/eoncardio1d/CuffWindow.hpp
+@@ -25,6 +25,8 @@
+         std::size_t vessel=0, cell=0;
+         double area=0., ratio=0., ptmMmHg=0., flow=0.;
+         double compressedSeconds=0., peakRadialVelocity=0., peakTime=0.;
++        int face=0;
++        double aperture=1., faceFlow=0., faceVolume=0., closedSeconds=0., leak=0.;
+         void sample(double end,double dt,double a,double a0,double ptm,double q) {
+             // Integrate time below A0 with a linear area interpolant.
+             if (area<a0 && a<a0) compressedSeconds+=dt;
+--- a/include/eoncardio1d/JunctionRiemann.hpp
++++ b/include/eoncardio1d/JunctionRiemann.hpp
+@@ -112,7 +112,8 @@
+               std::isfinite(r.resistance) && std::isfinite(r.loss) && std::isfinite(r.inflowLoss)))
+             throw std::invalid_argument("JRS: invalid ray");
+         ci=t.c(r.area); ii=t.invariant(r.area); fi=t.phi(r.area);
+-        ceiling=t.law==Law::cuff ? t.upper()*(1.-1e-13) : r.area*1e12;
++        ceiling=t.law==Law::cuff && t.cuff.wall.liang.active() ? t.a0*50. :
++            t.law==Law::cuff ? t.upper()*(1.-1e-13) : r.area*1e12;
+         initial=at(r.area);
+         double a=r.area, b=a;
+         if (r.velocity < -ci) {
+@@ -125,7 +126,7 @@
+                 throw std::domain_error("JRS: vacuum beyond elastic wall model");
+             if (t.law==Law::artery) {
+                 a=b=r.area*std::pow((4.-r.velocity/ci)/5.,4);
+-            } else if (t.law==Law::cuff && ii-r.velocity<=t.c(t.a0)) {
++            } else if (t.law==Law::cuff && !t.cuff.wall.liang.active() && ii-r.velocity<=t.c(t.a0)) {
+                 a=b=t.a0*std::exp((ii-r.velocity)/t.c(t.a0)-1.);
+             } else {
+                 while (at(a).waveSpeed>0.) {
+--- a/main.cpp
++++ b/main.cpp
+@@ -38,6 +38,7 @@
+ #include <tuneWK.h>
+ #include "VesselPlan.h"
+ #include "eoncardio1d/CuffDriver.hpp"
++#include "eoncardio1d/JunctionHistory.hpp"
+ #include "eoncardio1d/JunctionDriver.hpp"
+ #include "ConfigValue.h"
+ #include "RunOutput.h"
+@@ -253,6 +254,12 @@
+         cuffOutput.open(results);
+         cuff.beginWindow(*monitor);
+     }
++    std::ofstream reflectionLog;
++    if(config["solver"]["reflectionMonitor"].as<bool>(false)){
++        reflectionLog.exceptions(std::ios::badbit | std::ios::failbit);
++        reflectionLog.open(results/"reflection.csv");
++        reflectionLog<<"time_mid_s,vessel,rt,pressure_pa,flux_m3_s\n"<<std::setprecision(17);
++    }
+     std::ofstream cuffLog;
+     double maxCuffResidual = 0;
+     if (cuff.enabled()) {
+@@ -275,8 +282,10 @@
+     }
+ 
+     const bool ordinary = !option.parameterModel && testCase == "default";
++    std::size_t cuffRetries=0;
+     while (timeInfo.cycle < timeInfo.cycles) {
+-        const bool complete = plan.advanceClock(timeInfo, option.fixDt);
++        const auto acceptedClock=timeInfo;
++        bool complete = plan.advanceClock(timeInfo, option.fixDt);
+         if ((timeInfo.step-1) % 1000 == 0)
+             std::cout << "current dt is: " << timeInfo.dt << ", time: " << timeInfo.tstart << "\n";
+ 
+@@ -284,11 +293,51 @@
+             pressurizationSolver(artery, lenNetWork, pressurizationOption, timeInfo.tstart);
+ 
+         if (junctions.enabled()) {
+-            if (cuff.enabled()) cuff.apply(timeInfo.tstart - 0.5*timeInfo.dt);
+-            plan.advanceOneStepChecked(timeInfo.dt, [&] {
++            const auto advance=[&] {
++              plan.advanceOneStepChecked(timeInfo.dt, [&] {
+                 solveNodesInTeam(artery,NetNodeLists,timeInfo,{},true);
+                 junctions.advance(timeInfo.dt,jrs,timeInfo.tstart-.5*timeInfo.dt,monitor);
+-            });
++              });
++            };
++            if(cuff.iterates()){
++                const auto previousStats=jrs;
++                const auto previousWindow=cuffWindow;
++                const auto history=eon::cardio1d::JunctionHistory::capture(NetNodeLists);
++                // Pc is only initialized on WK3 vessels. A trial must not
++                // charge a peripheral capacitor more than once.
++                std::vector<std::pair<Artery*,double>> capacitors;
++                for(const auto& node:NetNodeLists) if(node.nodeType==NodeBase::OUTLET &&
++                        node.boundaryType==NodeBase::WINDKESSEL) {
++                    auto* v=artery[node.fatherArteries[0]];
++                    capacitors.emplace_back(v,v->Pc);
++                }
++                for(int attempt=0;;++attempt){
++                    try{
++                        cuff.advance(view,timeInfo.tstart-.5*timeInfo.dt,[&]{
++                            advance();
++                            plan.validateState(timeInfo);
++                        },[&]{
++                            jrs=previousStats; cuffWindow=previousWindow;
++                            for(const auto& [v,p]:capacitors)v->Pc=p;
++                            if(!history.restore(NetNodeLists))
++                                throw std::logic_error("Changed topology during cuff trial");
++                        },!option.fixDt);
++                        break;
++                    }catch(const std::domain_error&){if(option.fixDt || attempt>=12)throw;}
++                     catch(const std::runtime_error&){if(option.fixDt || attempt>=12)throw;}
++                    const double half=.5*timeInfo.dt;
++                    timeInfo=acceptedClock;
++                    if(!(timeInfo.tstart+half>timeInfo.tstart))throw std::runtime_error("Cuff step underflow");
++                    ++timeInfo.step;
++                    timeInfo.dt=half;
++                    timeInfo.tstart+=half;
++                    complete=false;
++                    ++cuffRetries;
++                }
++            } else {
++                if(cuff.enabled())cuff.apply(timeInfo.tstart-.5*timeInfo.dt);
++                advance();
++            }
+             plan.validateState(timeInfo);
+             if (cuff.enabled()) maxCuffResidual = std::max(maxCuffResidual,cuff.recordBalance(timeInfo.dt));
+         } else if (ordinary) {
+@@ -322,6 +371,14 @@
+         if (complete && timeInfo.cycle < timeInfo.cycles && view.front()->trackC0D)
+             for (auto* v : view) v->updateC0D();
+         if (timeInfo.cycle >= timeInfo.outputCycles && timeInfo.step % timeInfo.outputNstep == 0) {
++            if(reflectionLog.is_open()){
++                for(std::size_t j=0;j<view.size();++j){
++                    const auto& v=*view[j];
++                    if(!config["network"][j]["RT"])continue;
++                    const double p=v.getPressure(v.AMStar,v.A0Interface.back(),v.betaInterface.back(),v.Pext.back(),v.Pdiastole);
++                    reflectionLog<<timeInfo.tstart-.5*timeInfo.dt<<','<<j+1<<','<<v.RT<<','<<p<<','<<v.QMStar<<'\n';
++                }
++            }
+             if (cuff.enabled())
+                 cuffLog << timeInfo.tstart << ',' << cuff.protocol().command(timeInfo.tstart)
+                         << ',' << cuffPressure << ',' << cuff.displacement() << ',' << maxCuffResidual << '\n';
+@@ -350,6 +407,8 @@
+ #ifndef USE_ADIOS2
+     output.finish();
+ #endif
++    if(cuff.iterates())std::cout<<"Cuff rejected steps: "<<cuffRetries<<"\n";
++    if(reflectionLog.is_open())reflectionLog.close();
+     if (cuff.enabled()) cuffLog.close();
+     if (monitor) cuffOutput.finish();
+     if (junctions.enabled()) {
+--- a/RunOutput.cpp
++++ b/RunOutput.cpp
+@@ -202,7 +202,7 @@
+              "last_mid_s,last_head_Pa,peak_jump_Pa,peak_s,peak_vessel,peak_at_start,peak_speed_m_s\n";
+     segments.open(directory/"cuff_segments.csv");
+     segments << "start_s,end_s,vessel,cell,cuff_mmhg,area_m2,area_ratio,ptm_mmhg,flow_m3_s,"
+-                "compressed_s,peak_radial_velocity_m_s,peak_s\n";
++                "compressed_s,peak_radial_velocity_m_s,peak_s,face,aperture,face_flux_m3_s,face_volume_m3,closed_s,closed_leak_m3\n";
+ }
+ 
+ void CuffOutput::write(const eon::cardio1d::CuffWindow& window,double end,double pressureMmHg) {
+@@ -219,7 +219,9 @@
+     for (const auto& s : window.segments)
+         segments << start << ',' << end << ',' << s.vessel << ',' << s.cell << ',' << pressureMmHg
+                  << ',' << s.area << ',' << s.ratio << ',' << s.ptmMmHg << ',' << s.flow
+-                 << ',' << s.compressedSeconds << ',' << s.peakRadialVelocity << ',' << s.peakTime << '\n';
++                 << ',' << s.compressedSeconds << ',' << s.peakRadialVelocity << ',' << s.peakTime
++                 << ',' << s.face << ',' << s.aperture << ',' << s.faceFlow << ',' << s.faceVolume
++                 << ',' << s.closedSeconds << ',' << s.leak << '\n';
+     start=end;
+ }
+ 
+--- a/tests/jrs_coupled.cpp
++++ b/tests/jrs_coupled.cpp
+@@ -35,9 +35,16 @@
+     net[0]["inlet"]="external";
+     net[0].remove("inlet file");
+     net[2]["outletType"]="external";
+-    net[1]["edge_fraction"]=0.;
++    const bool liang=bool(net[1]["liang_level"]);
++    if(!liang)net[1]["edge_fraction"]=0.;
+     for(auto v:net) v["M"]=8;
+     cfg["Cuff"]=YAML::Load("{start_s: 0, inflate_s: 0.25, hold_s: 0.05, deflate_s: 0.25, peak_mmhg: 150, air_ml: 180}");
++    if(liang){
++        net[1]["M"]=17;
++        cfg["Cuff"].remove("air_ml");
++        cfg["Cuff"]["bladder"]="liang2013";
++        cfg["solver"]["cuffIterate"]=true;
++    }
+     cfg["solver"]["cuffMonitor"]=true;
+     CoupledNetwork one(cfg);
+     require(!one.supportsCellResidual() && !one.supportsLocalTime(),"unsupported JRS algorithm exposed");
+@@ -64,7 +71,7 @@
+             require(node.stats.solves==a.substeps && node.lastMidpoint>=a.startTime &&
+                     node.lastMidpoint<=a.endTime,"monitor leaked from another trial");
+         const auto& segment=monitor.segments.front();
+-        require(segment.cell==4 && segment.vessel==2 && segment.compressedSeconds>=0 &&
++        require(segment.cell==(liang?8:4) && segment.vessel==2 && segment.compressedSeconds>=0 &&
+                 segment.compressedSeconds<=.001+1e-14,"bad cuff window");
+         if(step==274) require(segment.ptmMmHg<0 && segment.compressedSeconds>.00099,"missing compression");
+         require(one.time()==zero.time(),"time mismatch");
+@@ -93,7 +100,7 @@
+         }
+         if(step==551) require(a.cuffPressureMmHg==0.,"incomplete release");
+     }
+-    require(drift<1e-13 && peak>140. && peak<150. && moved>.01,"volume or bladder response");
++    require(drift<1e-13 && peak>(liang?125.:140.) && peak<150. && moved>.01,"volume or bladder response");
+     std::cout<<"JRS closed loop peak mmHg "<<peak<<" displacement mL "<<moved<<" volume drift m3 "<<drift<<'\n';
+     return 0;
+ } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

@@ -20,6 +20,23 @@ public partial class App : Application
         DesktopPlot.Register();
         try
         {
+            if(e.Args is ["--liang"] or ["--smoke-liang",_])
+            {
+                bool testing=e.Args.Length==2;
+                var dialog=new ModuleDialog(liangOnly:true) {
+                    ShowInTaskbar=!testing, ShowActivated=!testing,
+                    WindowStartupLocation=testing?WindowStartupLocation.Manual:WindowStartupLocation.CenterScreen
+                };
+                if(testing) { dialog.Left=-30000; dialog.Top=-30000; }
+                dialog.Show();
+                if(testing)
+                {
+                    var evidence=Directory.CreateDirectory(Path.GetFullPath(e.Args[1]));
+                    await dialog.Smoke(Path.Combine(evidence.FullName,"jobs"),evidence.FullName);
+                    Shutdown(0);
+                }
+                return;
+            }
             if(e.Args is ["--smoke-editors"])
             {
                 try
@@ -35,12 +52,22 @@ public partial class App : Application
                 Shutdown(0);
                 return;
             }
-            if (e.Args.Length==0 && File.Exists(Path.Combine(RuntimeFiles.Root,"serve.py")))
+            if (e.Args is ["--legacy"])
             {
                 new WorkbenchWindow().Show();
                 return;
             }
             var window = new MainWindow();
+            if(e.Args is ["--native-check" or "--figure-check",var snapshots]){
+                window.Show();
+                await window.CheckNative(Path.GetFullPath(snapshots),e.Args[0]=="--figure-check");
+                Shutdown(0);
+                return;
+            }
+            if(e.Args is ["--native-joint",var sample]&&sample is "series" or "pairedMultiWK" or "pairedTree" or "loop" or "jointLoop" or "avWK" or "avTree" or "avFork")window.LoadJoint(sample);
+            else if(e.Args is ["--native-tree",var preset]&&TreeModel.Trees[preset]!=null)window.LoadTreeSample(preset);
+            else if(e.Args is ["--native-boundaries"])window.LoadBoundaryExample();
+            else if(e.Args.Length==0||e.Args is ["--native"])window.LoadNativeExample();
             window.Show();
             if (e.Args.Length == 2 && e.Args[0]=="--smoke")
             {
@@ -59,7 +86,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--smoke" or "--smoke-bundle" or "--smoke-editors")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-editors")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

@@ -18,7 +18,8 @@ def run(name, *args):
     print(name, *args, flush=True)
     exe = BIN / (name + ('.exe' if os.name == 'nt' else ''))
     proc = subprocess.run([str(exe), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),timeout=75, check=True)
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
+                          timeout=1800 if name=='eon-multiscale' else 75, check=True)
     text = proc.stdout.decode('utf-8', 'replace')
     print(text, flush=True)
     return text
@@ -100,7 +101,7 @@ def network(kind, scale):
     return note
 
 
-def monitor(folder):
+def monitor(folder, liang=False):
     segments=read(folder+'/cuff_segments.csv')
     summaries=[]
     for vessel in sorted({row['vessel'] for row in segments}):
@@ -111,7 +112,8 @@ def monitor(folder):
         plot('中心流量'+tag,rows,'end_s','flow_m3_s','Time [s]','Flow [mL/s]',1,1e6)
         plot('窗内径向速度峰值'+tag,rows,'peak_s','peak_radial_velocity_m_s','Time [s]','Velocity [m/s]')
         duration=sum(float(r['compressed_s']) for r in rows)
-        summaries.append(f'血管 {vessel} 中心负跨壁压 {duration:.5g} s')
+        condition='中心面积低于 Ab' if liang else '中心负跨壁压'
+        summaries.append(f'血管 {vessel} {condition} {duration:.5g} s')
     nodes=read(folder+'/cuff_nodes.csv')
     for node in sorted({row['node'] for row in nodes}):
         rows=[row for row in nodes if row['node']==node]
@@ -138,6 +140,167 @@ def branch(threshold):
     delay=('未同时达到阈值' if first[3] is None or first[4] is None else
            f'首次响应时差 {(first[4]-first[3])*1000:.4g} ms')
     return f'袖带出口 3 → 分叉 4 · {threshold:g} Pa · '+delay+' · '+monitor('results_branch')
+
+
+def sb_pressures(arteries):
+    """Interpolate on physical centres at the same proximal tap as loop_audit."""
+    arm=arteries['network'][20]
+    target=.5*arm['cuff_length_m']-arm['cuff_offset_m']-.12
+    f=arm['cuff_faces_m']
+    x=[.5*(a+b) for a,b in zip(f,f[1:])]
+    j=next(i for i,v in enumerate(x) if v>=target)
+    if not j:raise ValueError('proximal tap outside mesh')
+    w=(target-x[j-1])/(x[j]-x[j-1])
+    points={}
+    with open('output/fields.csv',newline='') as source:
+        for r in csv.DictReader(source):
+            vessel=r['vessel']
+            if vessel not in ('art19','LeftBrachial'):continue
+            i=int(r['cell'])
+            if i not in ((0,) if vessel=='art19' else (j-1,j)):continue
+            p=points.setdefault(r['time_s'],dict(t=r['time_s']))
+            key='up' if vessel=='art19' else ('left' if i==j-1 else 'right')
+            p[key]=float(r['pressure_pa'])/133.322
+    for p in points.values():p['arm']=(1-w)*p['left']+w*p['right']
+    return list(points.values())
+
+
+def liang_loop(kind,peak):
+    if not 50<=peak<=180:
+        raise ValueError('peak outside [50,180]')
+    case={'liang-loop':'quick_fit','liang-tree':'tree_cycle_fit','liang-zero-loop':'long3'}[kind]
+    if kind=='liang-tree' and os.environ.get('EON_LIANG_CALIBRATED')=='1':
+        case='tree_cycle_cal'
+    if os.environ.get('EON_LIANG_CALIBRATED') in ('2','3','4','5'):
+        case={'liang-loop':'quick_nl','liang-tree':'tree_cycle_nl','liang-zero-loop':'long3_nl'}[kind]
+    joint=kind=='liang-tree' and os.environ.get('EON_LIANG_CALIBRATED')=='5'
+    reflect=joint or (kind=='liang-tree' and os.environ.get('EON_LIANG_CALIBRATED')=='4')
+    sb=reflect or (kind=='liang-tree' and os.environ.get('EON_LIANG_CALIBRATED')=='3')
+    if sb:
+        level=os.environ.get('EON_LIANG_LEVEL','0')
+        if level not in ('0','1','2','3','4','5'):raise ValueError('Choose a stiffness level from 0 to 5')
+        case=('tree_joint' if joint else 'tree_reflect' if reflect else 'tree_sb')+level+'_nl'
+    c=json.loads((CASES/('loop_'+case+'.json')).read_bytes())
+    zero,arteries=[d['config'] for d in c['domains']]
+    lumped=kind=='liang-zero-loop'
+    protocol=zero['modules'][0] if lumped else arteries['Cuff']
+    protocol['peak_mmhg']=peak
+    Path('model.json').write_text(json.dumps(c,indent=2),encoding='utf8')
+    run('eon-multiscale','model.json','output')
+    if json.loads(Path('output/complete.json').read_bytes())['status']!='completed':
+        raise ValueError('incomplete coupled run')
+    samples=read('output/cuff.csv')
+    ids=sorted({int(r['segment']) for r in samples})
+    rows=[r for r in samples if int(r['segment'])==ids[len(ids)//2]]
+    plot('袖带压力',rows,'time_s','cuff_mmhg','Time [s]','Pressure [mmHg]',1,1,'command_mmhg','实际压力  /  指令压力')
+    if reflect:
+        low=arteries['network'][20]['transmission']
+        high=protocol['transmission_high']
+        knee=protocol['transmission_knee_mmhg']
+        for r in rows:
+            p=float(r['cuff_mmhg'])
+            r['wall_load']=high*p+(low-high)*knee*math.atan(p/knee)
+            r['tangent']=high+(low-high)/(1.+(p/knee)**2)
+        plot('组织传递压力',rows,'time_s','wall_load','Time [s]','Pressure [mmHg]',1,1,'cuff_mmhg','组织压力  /  袖带压力')
+        plot('增量传递系数',rows,'time_s','tangent','Time [s]',"g'(p)")
+    if sb:
+        plot('传播路径压力',sb_pressures(arteries),'t','up','Time [s]','Pressure [mmHg]',1,1,'arm','锁骨下动脉  /  近端肱动脉')
+    if case.endswith('_nl'):
+        h=protocol['tissue_half_pressure_mmhg']
+        w=protocol['tissue_width_mmhg']
+        for r in rows:
+            r['compliance']=protocol['tissue_compliance_ml_mmhg']/(1.+math.exp((float(r['cuff_mmhg'])-h)/w))
+        plot('组织增量顺应性',rows,'time_s','compliance','Time [s]','C [mL/mmHg]')
+    plot('中心跨壁压',rows,'time_s','ptm_mmhg','Time [s]','Pressure [mmHg]')
+    plot('中心容积比' if lumped else '中心面积比',rows,'time_s','ratio','Time [s]','V/Vb' if lumped else 'A/Ab')
+    if lumped:
+        ends={i:[r for r in samples if int(r['segment'])==i] for i in (ids[0],ids[-1])}
+        sections=[dict(t=a['time_s'],prox=a['ratio'],dist=b['ratio'])
+                  for a,b in zip(ends[ids[0]],ends[ids[-1]])]
+        plot('两端复张',sections,'t','prox','Time [s]','V/Vb',1,1,'dist','近端  /  远端')
+    else:
+        plot('袖带下截面流量',rows,'time_s','face_flux_ml_s','Time [s]','Flow [mL/s]')
+    fields={}
+    with open('output/lumped.csv',newline='') as f:
+        for r in csv.DictReader(f):
+            if r['name'] in ('AO','LV','RV','PA','AV'):
+                fields.setdefault(r['time_s'],dict(t=r['time_s']))[r['name']+r['quantity']]=float(r['value_si'])
+    series=list(fields.values())
+    plot('体循环与肺循环',series,'t','AOpressure_pa','Time [s]','Pressure [mmHg]',1,1/MMHG,'PApressure_pa','主动脉  /  肺动脉')
+    plot('左右心室容积',series,'t','LVvolume_m3','Time [s]','Volume [mL]',1,1e6,'RVvolume_m3','左心室  /  右心室')
+    if case.endswith('_nl'):
+        plot('主动脉瓣射血流量',series,'t','AVflow_m3_s','Time [s]','Flow [mL/s]',1,1e6)
+    drift=worst=0.
+    grouped={}
+    with open('output/ledger.csv',newline='') as f:
+        for r in csv.DictReader(f):
+            if float(r['other_inward_m3'])!=0:raise ValueError('unexpected external source')
+            grouped[r['t1_s']]=grouped.get(r['t1_s'],0.)+float(r['delta_storage_m3'])*1.e6
+    balance=[]
+    for t,dv in grouped.items():
+        drift+=dv
+        worst=max(worst,abs(drift))
+        balance.append(dict(t=t,v=drift))
+    plot('闭环总血量漂移',balance,'t','v','Time [s]','Volume [mL]')
+    label='' if lumped else ' · 袖带边缘对齐'
+    if case=='tree_cycle_cal':
+        label+=' · 标定参数短例'
+    if case.endswith('_nl'):
+        label+=' · 非线性组织短例'
+    if sb:label+=' · 肱动脉刚度 '+level
+    return '%d 段动脉%s · 实际峰压 %.2f mmHg · 最大总血量漂移 %.3g mL' % (len(arteries['network']),label,max(plots[0]['Y']),worst)
+
+
+def liang(kind, peak):
+    if kind=='liang-reflection':
+        inputs('liang_flow.txt','liang_open.yaml','liang_closed.yaml')
+        for name,title in [('open','开放'),('closed','全反射')]:
+            run('HREATS-TFBLAB','-i','liang_'+name+'.yaml')
+            data=[r for r in read('results_'+name+'/reflection.csv')
+                  if r['vessel']=='3' and float(r['time_mid_s'])>=4]
+            plot(title+' · 肱动脉端压',data,'time_mid_s','pressure_pa','Time [s]','Pressure [mmHg]',1,1/133.322)
+            plot(title+' · 端面流量',data,'time_mid_s','flux_m3_s','Time [s]','Flow [mL/s]',1,1e6)
+        return '合成射血 · 最后一拍开放 / 全反射峰压 %.2f / %.2f mmHg' % (max(plots[0]['Y']),max(plots[2]['Y']))
+    if not 50<=peak<=180:
+        raise ValueError('peak outside [50,180]')
+    lumped=kind in ('liang-lumped','liang-segmented')
+    name={'liang-lumped':'liang_lumped.yaml','liang-segmented':'liang_segmented.yaml',
+          'liang-contact':'liang_contact.yaml','liang-arm':'liang_liang.yaml'}[kind]
+    cfg=json.loads((CASES/name).read_bytes())
+    protocol=cfg['modules'][0] if lumped else cfg['Cuff']
+    protocol['peak_mmhg']=peak
+    Path(name).write_text(json.dumps(cfg,indent=2),encoding='utf-8')
+    if lumped:
+        run('eon-cardio0d',name,'--out','results')
+        rows=read('results/'+Path(name).stem+'.csv')
+    else:
+        inputs('liang_pressure.txt')
+        run('HREATS-TFBLAB','-i',name)
+        folder=cfg['outputDir']
+        rows=read(folder+'/cuff.csv')
+    plot('袖带压力',rows,'time_s','cuff_mmhg','Time [s]','Pressure [mmHg]',1,1,'command_mmhg','实际压力  /  指令压力')
+    plot('血管容积变化',rows,'time_s','displacement_ml','Time [s]','Volume change [mL]')
+    summary='加速加载 · 实际峰值 %.3f mmHg' % max(plots[0]['Y'])
+    if lumped:
+        plot('肱动脉跨壁压',rows,'time_s','Ptm_brachial','Time [s]','Pressure [mmHg]')
+        plot('肱动脉流量',rows,'time_s','Q_brachial_in','Time [s]','Flow [mL/s]',1,1,'Q_brachial_out','流入  /  流出')
+        segment=cfg['modules'][4]
+        cells=segment.get('cells',1)
+        plot('中心容积比',rows,'time_s','V_brachial','Time [s]','V/Vb',1,cells/segment['V0'])
+        if cells>1:
+            plot('两端腔压',rows,'time_s','P_brachial_c1','Time [s]','Pressure [mmHg]',
+                 1,1,'P_brachial_c'+str(cells),'近端  /  远端')
+            plots.insert(0,plots.pop())
+            summary+=' · %d 腔 · 中心最低腔压 %.2f mmHg' % (cells,min(float(r['P_brachial']) for r in rows))
+        return summary
+    plot('血量守恒残差',rows,'time_s','max_volume_residual_ml','Time [s]','Residual [mL]')
+    if kind=='liang-contact':
+        faces=read(folder+'/cuff_segments.csv')
+        plot('受压截面开度',faces,'end_s','aperture','Time [s]','Open fraction')
+        plots.insert(0,plots.pop())
+        plot('截面数值通量',faces,'end_s','face_flux_m3_s','Time [s]','Flow [mL/s]',1,1e6)
+        summary+=' · 完全闭塞 %.4f s' % sum(float(r['closed_s']) for r in faces)
+    return summary+' · '+monitor(folder,True)
 
 
 def cuff(kind, peak):
@@ -228,6 +391,10 @@ def fit():
 
 
 def main(kind, value):
+    if kind in ('liang-loop','liang-tree','liang-zero-loop'):
+        return liang_loop(kind,value)
+    if kind in ('liang-reflection','liang-arm','liang-lumped','liang-contact','liang-segmented'):
+        return liang(kind,value)
     if kind=='branch':
         return branch(value)
     if kind in ('periodic','heart','heart-loss'):

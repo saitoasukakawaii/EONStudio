@@ -2,8 +2,7 @@ import {mountResearch} from "./research.js";
 import {popout} from "./popout.js";
 
 const $=id=>document.getElementById(id);
-const mode=!location.pathname.endsWith("multiscale.html")?"zero":
-    new URLSearchParams(location.search).get("study")==="tree"?"tree":"mixed";
+const mode=location.pathname.endsWith("multiscale.html")?"mixed":"zero";
 const examples={
     zero:[["zero","袖带加压"],["fit","RC 联合反演"]],
     tree:[["one","袖带加压"],["branch","下游分叉响应"],["micro","配对微循环"],["wave","三点波形 CSV"]],
@@ -15,7 +14,7 @@ menu.innerHTML=`<div class="tool-head"><strong></strong><button type="button">�
     <section><h3>当前工程</h3><div class="tool-actions"></div><p role="status"></p></section>
     <section><h3>独立算例</h3><p>使用内置网络或导入的数据，保留当前画布和计算结果。</p>
     <div class="tool-actions"></div></section>`;
-menu.querySelector("strong").textContent={zero:"0D 集总模型",tree:"1D 血管网络",mixed:"0D–1D 耦合"}[mode]+" · 模型工具";
+menu.querySelector("strong").textContent={zero:"0D 集总模型",tree:"1D 血管网络",mixed:"建模工作台"}[mode]+" · 模型工具";
 menu.querySelector("button").onclick=()=>menu.close();
 document.body.append(menu);
 const [actions,other]=menu.querySelectorAll(".tool-actions"),message=menu.querySelector("p");
@@ -51,6 +50,7 @@ function mixedStudy(){
             select();
         });
     }
+    window.studioOpenWaveAnalysis=()=>openWaves(false);
     for(const [label,three] of [["前后向波与波强",false],["三点波分析",true]])
         button(actions,label,()=>{menu.close();openWaves(three);});
     function show(child,mode){
@@ -96,20 +96,22 @@ function mixedStudy(){
 if(mode!=="tree"){
     const open=mode==="zero"?kind=>window.studioZeroStudy(kind):mixedStudy();
     for(const [key,label] of [["sensitivity","参数敏感性"],["inverse","参数反演"]]){
-        button(actions,label,()=>{menu.close();open(key);});
+        button(actions,label,()=>{menu.close();if(window.studioAnalysis)window.studioAnalysis(key,open);else open(key);});
     }
 }
 if(mode==="zero"){
     message.textContent="在画布连接心腔、瓣膜和外周负载，运行后可查看波形和压力–容积环。";
     button(actions,"查看选中组件",()=>{menu.close();$("fields").scrollIntoView({block:"nearest"});});
 }else if(mode==="tree"){
-    button(actions,"边界波形与 1D 试算",()=>{menu.close();$("solve-tree")?.click();});
+    message.textContent="在试算窗口选择周期数并运行，然后点「波分析」处理当前端口结果。";
+    button(actions,"边界条件与求解工况",()=>{menu.close();$("solve-tree")?.click();});
 }
 if(mode!=="zero"){
     const a=document.createElement("a");a.href="surface.html";a.target="_blank";
     a.textContent="3D 几何与 STL · 导入工程 ↗";other.append(a);
 }
-for(const [key,label] of examples[mode]){
+const available=mode==="mixed"?[...new Map([...examples.zero,...examples.tree,...examples.mixed])]:examples[mode];
+for(const [key,label] of available){
     let dialog;
     button(other,label,()=>{
         if(!dialog){
@@ -127,4 +129,42 @@ for(const [key,label] of examples[mode]){
         dialog.showModal();
     });
 }
-$("model-tools").onclick=()=>menu.showModal();
+$("model-tools").onclick=()=>{
+    if(mode==="mixed")message.textContent=$("solver-route")?.textContent??"根据拓扑选择参数分析方法";
+    for(const b of actions.querySelectorAll("button")){
+        if(b.textContent.includes("波分析")||b.textContent.includes("波强"))b.hidden=mode==="mixed"&&document.body.dataset.solver!=="mixed";
+    }
+    menu.showModal();
+};
+
+// WebView2 supplies its own native menu. In a standalone local browser the
+// same target-bound action must run before Drawflow handles the event.
+if(!window.studioSelected){
+    const popup=document.createElement("div");
+    popup.id="module-menu";popup.popover="auto";popup.setAttribute("role","menu");
+    document.body.append(popup);
+    window.addEventListener("contextmenu",event=>{
+        popup.hidePopover();
+        const el=event.target.closest?.(".drawflow-node,.node[data-node-id],.topo-stage [data-vessel]");
+        const group=window.studioBatchFor?.(event.target,event.clientX,event.clientY);
+        if(!el&&!group)return;
+        const remove=group?.remove??el?.studioRemove??(el&&!el.dataset.vessel?window.studioDeleteFor?.(el):null);
+        if(!group&&!remove&&!el?.studioEdit)return;
+        event.preventDefault();event.stopImmediatePropagation();popup.replaceChildren();
+        function item(title,fn){
+            button(popup,title,()=>{popup.hidePopover();fn();});
+            popup.lastElementChild.setAttribute("role","menuitem");
+        }
+        const suffix=group?.count>1?" "+group.count+" 个模块":"模块";
+        if(el?.studioEdit&&!(group?.count>1))item("编辑血管几何",el.studioEdit);
+        if(group?.copy)item("复制"+suffix,group.copy);
+        if(group?.cut)item("剪切"+suffix,group.cut);
+        if(group?.paste)item("粘贴模块",group.paste);
+        if(remove)item("删除"+suffix,remove);
+        (el?.closest("dialog")??document.body).append(popup);
+        popup.showPopover();
+        popup.style.left=Math.max(0,Math.min(event.clientX,innerWidth-popup.offsetWidth))+"px";
+        popup.style.top=Math.max(0,Math.min(event.clientY,innerHeight-popup.offsetHeight))+"px";
+        popup.firstElementChild.focus();
+    },true);
+}

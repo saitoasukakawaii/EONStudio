@@ -1,0 +1,25 @@
+{
+  "cap": 5.5,
+  "ao": 0.6325,
+  "r": 1.194,
+  "start": 0.016,
+  "hill": [
+    0.3,
+    0.32,
+    1.45,
+    18
+  ],
+  "kind": "pulse",
+  "eta": 0.893881,
+  "delta": 0.033,
+  "gas": {
+    "sheath_expansion_100_ml": 153.77246862088398,
+    "sheath_exponent": 5.463666474805245,
+    "tissue_compliance_ml_mmhg": 0.58,
+    "tissue_half_pressure_mmhg": 133,
+    "tissue_width_mmhg": 7
+  },
+  "peak": 186.8,
+  "k": 4,
+  "level": 0
+}

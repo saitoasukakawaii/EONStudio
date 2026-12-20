@@ -1,0 +1,154 @@
+--- a/include/eoncardio0d/cardio.hpp
++++ b/include/eoncardio0d/cardio.hpp
+@@ -26,6 +26,8 @@
+     double qsource = 0; // Junction only, signed external supply (mL/s)
+     // Mixed exponential-passive/linear-active chamber (RK4 only). ep=A*B, ea=Ees.
+     double passive_amplitude = 0, passive_exponent = 0, transition = 0, relaxation = 0;
++    // The bladder sees the whole covered volume even in the pressure taper.
++    std::optional<double> cuff_volume_weight{};
+     std::optional<cuff::Wall> cuff_wall{}; // V0 is volume at zero transmural pressure
+ };
+ 
+@@ -92,7 +94,7 @@
+     double ml = 0;
+     for (std::size_t i = 0; i < cfg.nodes.size(); ++i) {
+         const auto& n = cfg.nodes[i];
+-        if (n.cuff_wall) ml += n.cuff_wall->transmission * (volumes.at(i) - n.vinit);
++        if (n.cuff_wall) ml += n.cuff_volume_weight.value_or(n.cuff_wall->transmission) * (volumes.at(i) - n.vinit);
+     }
+     return ml;
+ }
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -79,7 +79,7 @@
+     }
+     const auto name = m.text("name");
+     if (type == "CuffSegment") {
+-        m.fields({"type","name","from","to","V0","Pinit","Pext","R","a","b","transmission","liang_level","relaxation","join_ratio","wall_scale"});
++        m.fields({"type","name","from","to","V0","Pinit","Pext","R","a","b","transmission","liang_level","relaxation","join_ratio","wall_scale","cells","edge_ratio","inertance"});
+         Node n;
+         n.name = name;
+         n.v0 = m.number("V0");
+@@ -100,6 +100,51 @@
+         n.cuff_wall->validate();
+         n.ep = n.cuff_wall->liang.active()?n.cuff_wall->derivative(1)/n.v0:1./(n.cuff_wall->a*n.v0);
+         n.vinit = n.v0*n.cuff_wall->ratio(m.number("Pinit") - n.pext);
++        const int cells=m.count("cells",1,1);
++        if(cells>1){
++            if(!n.cuff_wall->liang.active() || cells%2==0 || cells>63)
++                m.fail("Use an odd number of Liang cells in [3,63]");
++            const double edge=m.optional("edge_ratio");
++            const double inertance=m.optional("inertance");
++            if(!(edge>=0 && edge<=.5 && inertance>=0))m.fail("Invalid edge_ratio or inertance");
++            const double dr=m.number("R")/cells;
++            n.v0/=cells;
++            n.vinit/=cells;
++            n.ep*=cells;
++            // Integrate the same smoothstep as the 1D driver over the physical
++            // part of each cell. The two outside transition zones are omitted.
++            const auto weight=[edge](double x){
++                if(edge==0 || x>=edge)return x;
++                const double u=.5*(1+x/edge);
++                return 2*edge*u*u*u*(1-.5*u);
++            };
++            const double eta=n.cuff_wall->transmission;
++            n.cuff_volume_weight=eta;
++            std::string prev=m.text("from");
++            for(int i=0;i<cells;++i){
++                n.name=i==cells/2?name:name+"_c"+std::to_string(i+1);
++                const int j=std::min(i,cells-i-1);
++                const double x=double(j)/cells;
++                const double end=std::min(.5,double(j+1)/cells);
++                const double w=std::clamp((weight(end)-weight(x))/(end-x),0.,1.);
++                n.cuff_wall->transmission=eta*w;
++                cfg.nodes.push_back(n);
++                Branch link{i==0?name+"_in":name+"_f"+std::to_string(i),prev,n.name};
++                link.cuff_resistor=true;
++                link.r=i==0?.5*dr:dr;
++                // Optional inertance is distributed over the internal faces.
++                link.l=i==0?0.:inertance/(cells-1);
++                cfg.branches.push_back(link);
++                prev=n.name;
++            }
++            Branch end{name+"_out",prev,m.text("to")};
++            end.r=.5*dr;
++            end.cuff_resistor=true;
++            cfg.branches.push_back(end);
++            return;
++        }
++        if(m.data.isMember("edge_ratio") || m.data.isMember("inertance"))
++            m.fail("edge_ratio and inertance require multiple cells");
+         cfg.nodes.push_back(n);
+         Branch inlet{name+"_in", m.text("from"), name};
+         Branch outlet{name+"_out", name, m.text("to")};
+@@ -325,7 +370,7 @@
+         } else if (key == "relaxation") {
+             if(raw!="true" && raw!="false")fail("expected true or false");
+             result[key]=raw=="true";
+-        } else if (key == "liang_level" || key == "steps_per_cycle" || key == "max_cycles" || key == "min_cycles" || key == "stable_cycles") {
++        } else if (key == "liang_level" || key == "cells" || key == "steps_per_cycle" || key == "max_cycles" || key == "min_cycles" || key == "stable_cycles") {
+             int x = 0;
+             const auto end = raw.data()+raw.size();
+             const auto parsed = std::from_chars(raw.data(), end, x);
+--- a/src/network.cpp
++++ b/src/network.cpp
+@@ -226,10 +226,13 @@
+                 (e.l > 0 || e.dynamic_valve || e.qinit == 0) && (!e.valve || e.qinit >= 0),
+                 "Invalid coefficients or initial flow on " + e.name);
+         const auto a = index.at(e.from), b = index.at(e.to);
+-        if (e.cuff_resistor)
+-            require(cfg_.nodes[a].cuff_wall.has_value() != cfg_.nodes[b].cuff_wall.has_value() &&
+-                    e.r > 0 && !e.valve && e.k == 0 && e.l == 0,
+-                    "Cuff resistor requires one cuff endpoint and pure resistance");
++        if (e.cuff_resistor) {
++            const auto &left=cfg_.nodes[a], &right=cfg_.nodes[b];
++            const bool inner=left.cuff_wall && right.cuff_wall &&
++                             left.cuff_volume_weight && right.cuff_volume_weight;
++            require((inner || (left.cuff_wall.has_value()!=right.cuff_wall.has_value() && e.l==0))
++                    && e.r>0 && !e.valve && e.k==0, "Invalid cuff branch");
++        }
+         if (cfg_.nodes[a].activation == Activation::junction ||
+             cfg_.nodes[b].activation == Activation::junction)
+             require(e.l == 0 && !e.valve && e.r > 0, "Junction requires positive static R branches");
+--- a/src/rk4.cpp
++++ b/src/rk4.cpp
+@@ -81,14 +81,31 @@
+                 if (!layers_.empty() && coronary_leg_[j]) {
+                     // T17-T19 already evaluated with this stage’s tissue pressure.
+                 } else if (e.cuff_resistor) {
+-                    const auto i = cfg_.nodes[a].cuff_wall ? a : b;
+-                    const double ratio = y.v[i]/cfg_.nodes[i].vinit;
+-                    const auto& n=cfg_.nodes[i];
+-                    const double kv=n.cuff_wall->liang.friction(y.v[i]/n.v0);
+-                    const double conductance = ratio*ratio/e.r/kv;
+-                    if (h*(E[a]+E[b])*conductance > 2.785293563)
+-                        throw std::runtime_error("Unresolved cuff resistance at " + e.name + ". Reduce dt.");
+-                    q = dp * conductance;
++                    const auto mobility=[&](std::size_t i){
++                        const auto& n=cfg_.nodes[i];
++                        const double z=y.v[i]/n.vinit;
++                        return z*z/n.cuff_wall->liang.friction(y.v[i]/n.v0);
++                    };
++                    if(cfg_.nodes[a].cuff_wall && cfg_.nodes[b].cuff_wall){
++                        // Add adjacent hydraulic half-resistances in series.
++                        const double R=.5*e.r*(1/mobility(a)+1/mobility(b));
++                        if(e.l>0){
++                            const double L=.5*e.l*(cfg_.nodes[a].vinit/y.v[a]+cfg_.nodes[b].vinit/y.v[b]);
++                            if(h*R>2.785293563*L)throw std::runtime_error("Unresolved cuff inertance at "+e.name);
++                            dy.q[j]=(dp-R*q)/L;
++                        }else{
++                            if(h*(E[a]+E[b])>2.785293563*R)throw std::runtime_error("Unresolved cuff cell at "+e.name);
++                            q=dp/R;
++                        }
++                    }else{
++                        const auto i = cfg_.nodes[a].cuff_wall ? a : b;
++                        const auto& n=cfg_.nodes[i];
++                        const double ratio=y.v[i]/n.vinit;
++                        const double conductance=ratio*ratio/e.r/n.cuff_wall->liang.friction(y.v[i]/n.v0);
++                        if (h*(E[a]+E[b])*conductance > 2.785293563)
++                            throw std::runtime_error("Unresolved cuff resistance at " + e.name + ". Reduce dt.");
++                        q = dp * conductance;
++                    }
+                 } else if (e.dynamic_valve) {
+                     // T12-T15, in CGS. Evolve q, not q/A. The Bernoulli loss
+                     // permits signed closing flow and has a closed-contact limit.

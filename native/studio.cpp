@@ -77,8 +77,12 @@ void check(const Json& doc, const Json& catalog, bool strict) {
     require(nodes.is_array() && nodes.size()<=256 && (!strict || !nodes.empty()), "Invalid node count");
     require(edges.is_array() && edges.size()<=1024, "Invalid edge count");
     if (doc.contains("settings")) {
-        fields(doc.at("settings"), {"hr","duration_s","macro_dt_s","max_0d_dt_s","rho","mu","cfl",
-            "initial_pressure_pa","integrator","field_stride","periodic","coupling"});
+        std::set<std::string> settings{"duration_s","macro_dt_s","max_0d_dt_s","cfl",
+            "initial_pressure_pa","integrator","field_stride","periodic","coupling"};
+        const auto physical = catalog.value("Network1D",Json::object()).value("globalFields",Json::object());
+        if (physical.empty()) settings.insert({"hr","rho","mu"}); // legacy standalone catalog
+        else for (const auto& kv : physical.items()) settings.insert(kv.key());
+        fields(doc.at("settings"),settings);
 
         for (const auto& kv : doc.at("settings").items()) {
             const auto& key = kv.key();
@@ -87,6 +91,10 @@ void check(const Json& doc, const Json& catalog, bool strict) {
             if (key=="periodic" || key=="coupling") {
                 check_solver_options(key,v);
                 continue;
+            }
+            else if (physical.contains(key)) {
+                const auto& domain = physical.at(key).at("domain");
+                valid = v.is_number() && (domain=="signed" || (domain=="positive" ? v>0 : v>=0));
             }
             else if (key=="integrator") valid = v=="rk4" || v=="backward_euler";
             else if (key=="field_stride") valid = v.is_number_integer() && v>=1 && v<=100000;
@@ -121,7 +129,11 @@ void check(const Json& doc, const Json& catalog, bool strict) {
             bool valid = defaults.contains(key);
             if (key=="activation") valid &= v=="liang_ventricle" || v=="liang_atrium";
             else if (key=="M") valid &= v.is_number_integer() && v>=2 && v<=4000;
-            else valid &= v.is_number() && (v>0 || key=="P" || key=="P_pa" || key=="Pd" || key=="V0");
+            else if (entry.contains("fields") && entry.at("fields").contains(key)) {
+                const auto& field=entry.at("fields").at(key);
+                const auto domain=field.at("domain").get<std::string>();
+                valid &= v.is_number() && (domain=="signed" || (domain=="positive" ? v>0 : v>=0));
+            } else valid &= v.is_number() && (v>0 || key=="P" || key=="P_pa" || key=="Pd" || key=="V0");
             require(valid, "Invalid parameter: "+id+"."+key);
         }
         if (defaults.contains("M")) cells += params.value("M",defaults.at("M").get<int>());

@@ -1,0 +1,87 @@
+--- a/include/eon/cuff.hpp
++++ b/include/eon/cuff.hpp
+@@ -16,9 +16,27 @@
+ // Ct describes reversible volume loss of the loaded arm, not gas loss.
+ struct FittedBladder {
+     double expansion100=0., exponent=0., tissue=0.;
+-    bool active() const {return expansion100!=0. || exponent!=0. || tissue!=0.;}
++    // At zero half-pressure and width, retain the calibrated linear law.
++    // Otherwise C(p)=C0/(1+exp((p-p50)/w)). Its exact primitive vanishes
++    // at zero pressure. Never evaluate exp(large positive argument).
++    double half=0., width=0.;
++    bool nonlinear() const {return half!=0. || width!=0.;}
++    bool active() const {return expansion100!=0. || exponent!=0. || tissue!=0. || nonlinear();}
++    double compliance(double p) const {
++        if(!nonlinear())return tissue;
++        const double u=std::exp(-std::abs(half-p)/width);
++        return tissue*(p>half ? u : 1.)/(1.+u);
++    }
++    double volume(double p) const {
++        if(!nonlinear())return tissue*p;
++        return tissue*(std::min(p,half)+width*(std::log1p(std::exp(-half/width))
++                            -std::log1p(std::exp(-std::abs(half-p)/width))));
++    }
+     void validate(bool liang) const {
+         if(!active())return;
++        if(nonlinear() && (!(half>0.) || !std::isfinite(half) || !(width>0.) ||
++                            !std::isfinite(width) || !(tissue>0.)))
++            throw std::invalid_argument("Nonlinear tissue requires positive compliance, half-pressure and width");
+         if(!liang || !std::isfinite(tissue) || tissue<0. ||
+            !std::isfinite(expansion100) || expansion100<=0. ||
+            !std::isfinite(exponent) || exponent<1.)
+@@ -30,7 +48,7 @@
+     }
+     double pump(double command) const {
+         const double r=command/LiangBladder::pa;
+-        return (expansion(command)+tissue*command)*(1.+r)+LiangBladder::v0*r;
++        return (expansion(command)+volume(command))*(1.+r)+LiangBladder::v0*r;
+     }
+     double solve(double nominal,double dv) const {
+         constexpr double pa=LiangBladder::pa, v0=LiangBladder::v0, e0=LiangBladder::e0;
+@@ -42,7 +60,7 @@
+         if(air+dv<=0.)return 0.;
+         // x=(p/100)^(1/n) keeps the derivative finite near zero.
+         const auto residual=[&](double x,double p){
+-            return e0*std::expm1(exponent*std::log1p(s*x))+tissue*p-dv+(v0*p-pa*air)/(pa+p);
++            return e0*std::expm1(exponent*std::log1p(s*x))+volume(p)-dv+(v0*p-pa*air)/(pa+p);
+         };
+         double x=std::pow(nominal/100.,1./exponent),lo=0.,hi=std::max(1.,2*x);
+         while(residual(hi,100.*std::pow(hi,exponent))<0.){
+@@ -56,7 +74,7 @@
+             if(!std::isfinite(f))break;
+             (f>0 ? hi:lo)=x;
+             const double derivative=exponent*(e0*s*std::pow(1+s*x,exponent-1)+
+-                (tissue+pa*(v0+air)/((pa+p)*(pa+p)))*100.*std::pow(x,exponent-1));
++                (compliance(p)+pa*(v0+air)/((pa+p)*(pa+p)))*100.*std::pow(x,exponent-1));
+             const double next=x-f/derivative;
+             x=next>lo && next<hi ? next : .5*(lo+hi);
+         }
+--- a/include/eoncardio1d/CuffDriver.hpp
++++ b/include/eoncardio1d/CuffDriver.hpp
+@@ -76,7 +76,7 @@
+             return;
+         }
+         if (!p.IsMap()) throw std::invalid_argument("Cuff must be a map");
+-        const std::set<std::string> keys{"start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml","bladder","sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg"};
++        const std::set<std::string> keys{"start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml","bladder","sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg","tissue_half_pressure_mmhg","tissue_width_mmhg"};
+         for (const auto& it : p)
+             if (!keys.count(it.first.as<std::string>()))
+                 throw std::invalid_argument("Unknown Cuff parameter");
+@@ -87,9 +87,16 @@
+             if(p["bladder"].as<std::string>()!="liang2013")throw std::invalid_argument("Unknown bladder");
+             protocol_.liang=true;
+         }
+-        if(p["sheath_expansion_100_ml"] || p["sheath_exponent"] || p["tissue_compliance_ml_mmhg"]){
++        if(p["sheath_expansion_100_ml"] || p["sheath_exponent"] || p["tissue_compliance_ml_mmhg"] ||
++           p["tissue_half_pressure_mmhg"] || p["tissue_width_mmhg"]){
+             protocol_.fitted={p["sheath_expansion_100_ml"].as<double>(),p["sheath_exponent"].as<double>(),
+                 configValue(p,"tissue_compliance_ml_mmhg",0.,"Cuff")};
++            if(p["tissue_half_pressure_mmhg"] || p["tissue_width_mmhg"]){
++                auto& b=protocol_.fitted;
++                b.half=p["tissue_half_pressure_mmhg"].as<double>();
++                b.width=p["tissue_width_mmhg"].as<double>();
++                if(!b.nonlinear())throw std::invalid_argument("Invalid zero pressure scales");
++            }
+             if(!protocol_.fitted.active())throw std::invalid_argument("Invalid zero fit");
+         }
+         protocol_.validate();

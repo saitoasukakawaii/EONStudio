@@ -1,0 +1,293 @@
+--- a/Artery.cpp
++++ b/Artery.cpp
+@@ -191,6 +191,12 @@
+     if(node["reflection_about_pd"] && !node["RT"])invalid("reflection_about_pd requires RT");
+     const auto kind = configValue(node, "vesselType", std::string("artery"),
+                                   node["label"].as<std::string>());
++    const auto scheme=node["cuff_scheme"].as<std::string>("legacy");
++    if(scheme!="legacy" && scheme!="balanced" && scheme!="balanced_hll")invalid("Unknown cuff scheme");
++    if(node["cuff_faces_m"] && scheme=="legacy")invalid("cuff_faces_m requires a balanced scheme");
++    if(scheme!="legacy" && (kind!="cuff" || !node["liang_level"] || !node["R0"] || node["xLists"] ||
++         node["edge_fraction"] || !node["cuff_length_m"] || !node["delta_m"] || !node["cuff_offset_m"]))
++        invalid("Balanced scheme needs a uniform-radius Liang cuff with physical edges");
+     if(node["contact_ratio"] || node["open_ratio"] || node["contact_face"]){
+         if(kind!="cuff" || !node["liang_level"] || !node["contact_ratio"] || !node["open_ratio"])
+             invalid("Contact requires Liang and both contact_ratio and open_ratio");
+@@ -300,6 +306,17 @@
+             initXInterface[i] = (i == M) ? Length : dx*i;
+         }
+ 
++        if(scheme!="legacy"){
++            if(node["cuff_faces_m"]){
++                const auto faces=node["cuff_faces_m"].as<std::vector<double>>();
++                if(faces.size()!=std::size_t(M+1) || faces.front()!=0. || faces.back()!=Length)
++                    invalid("Cuff faces must cover [0,L] with M cells");
++                for(int j=0;j<=M;++j)initXInterface[j]=faces[j];
++                for(int j=0;j<M;++j)initX0[j]=.5*(faces[j]+faces[j+1]);
++            }
++            cuffMesh.setup(xInterface,node["cuff_offset_m"].as<double>(),
++                {node["cuff_length_m"].as<double>(),node["delta_m"].as<double>()},scheme=="balanced");
++        }
+         // radius type to get dRdx and R
+         switch (rType)
+         {
+@@ -941,6 +958,43 @@
+     #endif
+     double dt, Workspace::Reconstruction& work)
+ {
++    if(cuffMesh.active()){
++        auto& s=cuffMesh;
++        for(int j=0;j<=M;++j)s.faceHead[j]=s.head(*this,j);
++        for(int i=0;i<M;++i){
++            s.pressure[i]=Pext[i]+cuff.pressure(A[i],A0[i]);
++            s.drag[i]=-Cf/A[i]*std::max(1.,A0[i]/A[i]);
++        }
++        for(int i=0;i<M;++i){
++            const double h=s.width[i];
++            const auto slope=[&](const auto& v){
++                if(i==0||i==M-1)return 0.;
++                return mcIncrement((v[i]-v[i-1])/(x0[i]-x0[i-1]),(v[i+1]-v[i])/(x0[i+1]-x0[i]));
++            };
++            const double dp=h*slope(s.pressure),dq=h*slope(Q);
++            deltaA[i]=dp/h;deltaQ[i]=dq/h;
++            // Evolve the cell centre in pressure before transferring it to
++            // both faces. Adding a constant delta-A to two very different
++            // face areas can otherwise cross the singular collapsed branch.
++            const double ah=A[i]-.5*dt*dq/h;
++            if(!(ah>0))throw std::domain_error("Cuff predictor lost positivity");
++            s.halfArea[i]=ah;
++            const double pm=Pext[i]+cuff.pressure(ah,A0[i]);
++            const double l=cuff.area(pm-.5*dp-s.faceHead[i],A0Interface[i]);
++            const double r=cuff.area(pm+.5*dp-s.faceHead[i+1],A0Interface[i+1]);
++            const double ql=Q[i]-.5*dq,qr=Q[i]+.5*dq;
++            // A steep pressure step can map one extrapolated discharge to
++            // a tiny face. Bound only its extrapolated velocity; no area floor.
++            const double wl=std::min(1.,2*l/ah),wr=std::min(1.,2*r/ah);
++            const double force=wr*wr*qr*qr/r-wl*wl*ql*ql/l+ah*dp/rho;
++            const double half=.5*dt;
++            const double qh=(Q[i]-half*force/h)/(1+half*s.drag[i]);
++            cellAl_hat[i]=l;cellAr_hat[i]=r;
++            cellQl_hat[i]=wl*(qh-.5*dq);cellQr_hat[i]=wr*(qh+.5*dq);
++        }
++        return;
++    }
++
+     // All vectors in the bin have room for its longest vessel. Loops below
+     // write only M cells or M + 1 faces, including the two end differences.
+     auto &dA = work.dA, &dQ = work.dQ;
+@@ -1249,6 +1303,14 @@
+ 
+ 
+     //
++    if(cuffMesh.resistive) {
++        for(int j=1;j<M;++j) {
++            const int l=j-1;
++            const double r=.5*rho*(cuffMesh.width[l]*cuffMesh.drag[l]/A[l]+cuffMesh.width[j]*cuffMesh.drag[j]/A[j]);
++            const double z=rho*(cuff.speed(A[l],A0[l],rho)/A[l]+cuff.speed(A[j],A0[j],rho)/A[j]);
++            fluxA[j]=cuffMesh.massFlux(fluxA[j],cuffMesh.pressure[l]-cuffMesh.pressure[j],r,z);
++        }
++    }
+     fluxA[0] = Q0Star;
+     fluxQ[0] = getFluxMomentum(Q0Star, A0Star, A0Interface[0], betaInterface[0], rho);
+     fluxA[M] = QMStar;
+@@ -1299,6 +1361,22 @@
+                 : betaInterface[j]*(std::sqrt(a/A0Interface[j])-1.0);
+         };
+         for (int i = 0; i < M; ++i) {
++            if(cuffMesh.active()){
++                // Subtract each cell's hydrostatic face fluxes locally.
++                // The remaining pressure work is A_half * (p_R-p_L)/rho.
++                // Identical face pressures and zero flow cancel exactly at rest.
++                const double h=cuffMesh.width[i],a=cuffMesh.halfArea[i];
++                const double l=cellAl_hat[i],r=cellAr_hat[i];
++                const double pl=fluxQ[i]-cuff.phi(l,A0Interface[i],rho);
++                const double pr=fluxQ[i+1]-cuff.phi(r,A0Interface[i+1],rho);
++                const double wall=i+1==cuffFace ? -leftReaction : (i==cuffFace ? rightReaction : 0.);
++                const double drive=(pl-pr+wall-a*deltaA[i]*h/rho)/h;
++                const double lambda=-Cf/a*std::max(1.,A0[i]/a);
++                RHSA[i]=(fluxA[i]-fluxA[i+1])/h;
++                RHSQ[i]=(drive-lambda*Q[i])/(1+dt*lambda);
++                continue;
++            }
++
+             const double am = 0.5*(cellAl_hat[i]+cellAr_hat[i]);
+             const double qm = 0.5*(cellQl_hat[i]+cellQr_hat[i]);
+             double geometry = 0.0;
+@@ -1652,7 +1730,7 @@
+ // }
+ 
+ double Artery::getMinDtLocal() {
+-    double dt = dx / maxCharacteristicSpeed;
++    double dt = (cuffMesh.active()?cuffMesh.minWidth:dx) / maxCharacteristicSpeed;
+     // The explicit wall friction mode has a separate near-collapse time scale.
+     if (isCuff() && Cf<0.) {
+         const auto& area=cuff.wall.liang.active()?A0:Aold;
+--- a/CoupledNetwork.cpp
++++ b/CoupledNetwork.cpp
+@@ -311,7 +311,8 @@
+     std::optional<Trial> trial;
+     double currentVolume() const {
+         long double volume=0;
+-        for (auto* v : plan->view()) for (double a : v->Aold) volume+=static_cast<long double>(a)*v->dx;
++        for (auto* v : plan->view()) for(int k=0;k<v->M;++k)
++            volume+=static_cast<long double>(v->Aold[k])*v->cellWidth(k);
+         const double result=static_cast<double>(volume);
+         if (!std::isfinite(result) || result<=0) throw std::runtime_error("invalid network volume");
+         return result;
+@@ -752,6 +753,8 @@
+ CellResidualLayout CoupledNetwork::cellResidualLayout() const {
+     std::vector<CellResidualBlock> blocks;
+     blocks.reserve(impl->plan->view().size());
++    for(const auto* v:impl->plan->view())if(v->cuffMesh.active())
++        throw std::logic_error("Use transient windows for a fitted cuff grid");
+     for(const auto* v:impl->plan->view())
+         blocks.push_back({v->name,static_cast<std::size_t>(v->M),v->dx});
+     return CellResidualLayout(std::move(blocks));
+--- a/include/Artery.h
++++ b/include/Artery.h
+@@ -17,6 +17,7 @@
+ #include "NetworkStorage.h"
+ #include "VeinLaw.h"
+ #include "eoncardio1d/CuffLaw.hpp"
++#include "eoncardio1d/CuffMesh.hpp"
+ #include "Workspace.h"
+ #include "eoncardio1d/LocalTime.hpp"
+ #include <yaml-cpp/yaml.h>
+@@ -70,6 +71,8 @@
+     StiffnessType EType;
+     bool mcReconstruction=false; // opt-in symmetric slope, legacy is default
+     eon::cardio1d::CuffLaw cuff;
++    eon::cardio1d::CuffMesh cuffMesh;
++    double cellWidth(int i)const{return cuffMesh.active()?cuffMesh.width[i]:dx;}
+     // A single internal face may model local occlusion, disabled by default.
+     int cuffFace=0;
+     double contactRatio=0., openRatio=0.;
+@@ -78,6 +81,7 @@
+     double memory(int i) const {return cuffMemory.empty()?0.:cuffMemory[i];}
+     // Boundary solvers read the adjacent cell's Pext at either endpoint.
+     double cuffFacePressure(int face) const {
++        if(cuffMesh.active())return cuffMesh.head(*this,face);
+         if (face == 0) return Pext.front();
+         if (face == M) return Pext.back();
+         return 0.5*(Pext[face-1]+Pext[face]);
+--- a/include/eoncardio1d/CuffDriver.hpp
++++ b/include/eoncardio1d/CuffDriver.hpp
+@@ -48,10 +48,12 @@
+         double reference_ml;
+         double initial_ml = 0, net_ml = 0;
+         double volume() const {
++            if(vessel->cuffMesh.active())
++                return 1.e6*std::inner_product(vessel->Aold.begin(),vessel->Aold.end(),vessel->cuffMesh.width.begin(),0.);
+             return 1.e6*vessel->dx*std::accumulate(vessel->Aold.begin(),vessel->Aold.end(),0.);
+         }
+         double weightedVolume() const {
+-            return 1.e6*vessel->dx*std::inner_product(volumeWeight.begin(),volumeWeight.end(),
++            return 1.e6*(vessel->cuffMesh.active()?1.:vessel->dx)*std::inner_product(volumeWeight.begin(),volumeWeight.end(),
+                                                       vessel->Aold.begin(),0.);
+         }
+     };
+@@ -107,10 +109,17 @@
+             const double delta=physical?node["delta_m"].as<double>():0.;
+             const double origin=physical?configValue(node,"cuff_offset_m",0.,v->name):0.;
+             if(physical && (node["edge_fraction"] || !(std::isfinite(length)&&std::isfinite(origin)&&
+-                length>=2*delta && delta>=v->dx && delta>0 && origin<length+delta &&
++                length>=2*delta && (v->cuffMesh.active() || delta>=v->dx) && delta>0 && origin<length+delta &&
+                 origin+v->M*v->dx>-delta)))throw std::invalid_argument("Invalid physical cuff or unresolved edge");
+             Segment s{v,i+1,{},{},0.};
+             for (int j=0; j<v->M; ++j) {
++                if(v->cuffMesh.active()){
++                    if(!protocol_.liang)throw std::invalid_argument("Balanced cuff needs Liang bladder");
++                    s.transfer.push_back(v->cuff.wall.transmission*v->cuffMesh.weight[j]);
++                    const double l=origin+v->xInterface[j],r=origin+v->xInterface[j+1];
++                    s.volumeWeight.push_back(v->cuff.wall.transmission*std::max(0.,std::min(r,length)-std::max(l,0.)));
++                    continue;
++                }
+                 const double pos=origin+(j+.5)*v->dx;
+                 const double distance = std::min(j,v->M-1-j);
+                 const double x=physical?std::clamp((std::min(pos,length-pos)+delta)/(2*delta),0.,1.):
+--- /dev/null
++++ b/include/eoncardio1d/CuffMesh.hpp
+@@ -0,0 +1,83 @@
++#pragma once
++#include <algorithm>
++#include <cmath>
++#include <span>
++#include <stdexcept>
++#include <vector>
++
++namespace eon::cardio1d {
++// x measured from the proximal bladder edge. The support of the two
++// transitions does not overlap. Integrate the smaller cubic near each end.
++struct CuffProfile {
++    double length,delta;
++    double value(double x) const {
++        const double u=std::clamp((std::min(x,length-x)+delta)/(2*delta),0.,1.);
++        return u*u*(3-2*u);
++    }
++    double primitive(double x) const {
++        if(x>length/2) return length-primitive(length-x);
++        if(x>=delta)return x;
++        if(x<=-delta)return 0.;
++        const double u=(x+delta)/(2*delta);
++        return delta*u*u*u*(2-u);
++    }
++    double mean(double l,double r) const {
++        if(l>=delta && r<=length-delta)return 1.;
++        if(l>=length/2)return mean(length-r,length-l);
++        return std::clamp((primitive(r)-primitive(l))/(r-l),0.,1.);
++    }
++};
++
++// Geometry does not change between accepted states. Pressure/drag are
++// scratch values rebuilt before each Hancock step, including after rollback.
++struct CuffMesh {
++    bool resistive=false;
++    double minWidth=0;
++    std::vector<double> width,weight,faceWeight,pressure,faceHead,halfArea,drag;
++    bool active()const noexcept{return !width.empty();}
++    void setup(std::span<const double> x,double origin,CuffProfile shape,bool resistance){
++        const int n=int(x.size())-1;
++        if(n<3 || !(std::isfinite(origin) && shape.delta>0 && shape.length>=2*shape.delta &&
++                std::isfinite(shape.length) && origin<=-shape.delta+1e-12 &&
++                x.back()+origin>=shape.length+shape.delta-1e-12))
++            throw std::invalid_argument("Cuff mesh must span both transition regions");
++        resistive=resistance;
++        width.resize(n);weight.resize(n);faceWeight.resize(n+1);
++        pressure.resize(n);drag.resize(n);halfArea.resize(n);faceHead.resize(n+1);
++        minWidth=x.back();
++        for(int j=0;j<=n;++j){
++            faceWeight[j]=shape.value(origin+x[j]);
++            if(j==n)break;
++            const double h=x[j+1]-x[j],l=origin+x[j],r=origin+x[j+1];
++            if(!(std::isfinite(h)&&h>0)) throw std::invalid_argument("Non-increasing cuff faces");
++            const double tol=1.e-12;
++            if(h>shape.delta+tol && ((l<shape.delta-tol && r>-shape.delta+tol)||
++                  (l<shape.length+shape.delta-tol && r>shape.length-shape.delta+tol)))
++                throw std::invalid_argument("Insufficient cuff edge resolution");
++            minWidth=std::min(minWidth,h);
++            width[j]=h;
++            weight[j]=shape.mean(l,r);
++        }
++    }
++    // Total external offset at a common face, including interpolated wall memory.
++    // Recover amplitude from the stronger adjacent cell to avoid division at the
++    // ends of the taper. No extra state is required by rollback or restart.
++    template<class V> double head(const V& v,int j)const{
++        if(j==0)return v.Pext.front();
++        if(j==v.M)return v.Pext.back();
++        const int k=weight[j-1]>weight[j]?j-1:j;
++        const double a=width[j-1]/(width[j-1]+width[j]);
++        const double m=(1-a)*v.memory(j-1)+a*v.memory(j);
++        const double pc=weight[k]>0?(v.Pext[k]-v.Pext0-v.memory(k))/weight[k]:0.;
++        return v.Pext0+m+pc*faceWeight[j];
++    }
++    // Dual-cell Poiseuille pressure drop per unit volume flux. Blend only
++    // when resistance dominates the two acoustic impedances. This is a
++    // second-order perturbation to the HLL mass flux as h tends to zero.
++    static double massFlux(double hll,double dp,double resistance,double impedance) {
++        if(resistance<=0)return hll;
++        const double z=resistance/impedance;
++        return (hll+z*(dp/impedance))/(1+z*z);
++    }
++};
++} // namespace eon::cardio1d

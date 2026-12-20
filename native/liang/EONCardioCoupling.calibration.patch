@@ -1,0 +1,37 @@
+--- a/src/cardio0d_adapter.cpp
++++ b/src/cardio0d_adapter.cpp
+@@ -34,6 +34,10 @@
+     if(c.cuff_protocol){
+         const auto& p=*c.cuff_protocol;
+         str("Cuff-v2");
++        if(p.fitted.active()){
++            str("fitted-bladder");
++            nums({p.fitted.expansion100,p.fitted.exponent,p.fitted.tissue});
++        }
+         nums({p.start_s,p.inflate_s,p.hold_s,p.deflate_s,p.peak_mmhg,p.air_ml,c.cuff_rtol});
+         s<<p.liang<<' ';
+         for(const auto& n:c.nodes){
+--- a/tools/multiscale_graph.py
++++ b/tools/multiscale_graph.py
+@@ -152,7 +152,7 @@
+     '''Transform exactly one eligible component after topology compilation.'''
+     require(isinstance(spec,dict) and "periodic" not in settings,"cuff requires transient settings")
+     keys={"label","peak_mmhg","start_s","inflate_s","hold_s","deflate_s","level","transmission",
+-          "radius_m","pinit_mmhg","cells","contact_ratio","open_ratio","edge_cells","cuff_scheme"}
++          "radius_m","pinit_mmhg","cells","contact_ratio","open_ratio","edge_cells","cuff_scheme","sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg"}
+     require(not set(spec)-keys,"unknown cuff parameter")
+     label=spec.get("label")
+     require(isinstance(label,str) and label,"cuff.label required")
+@@ -174,6 +174,12 @@
+     require(p["start_s"]>=0 and p["inflate_s"]>0 and p["hold_s"]>=0 and p["deflate_s"]>0 and
+             p["peak_mmhg"]>=0 and p["start_s"]<settings["duration_s"],"invalid cuff schedule")
+     p["bladder"]="liang2013"
++    if {"sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg"} & set(spec):
++        volume=value("sheath_expansion_100_ml",0)
++        exponent=value("sheath_exponent",0)
++        tissue=value("tissue_compliance_ml_mmhg",0)
++        require(volume>0 and exponent>=1 and tissue>=0,"invalid fitted bladder")
++        p.update(sheath_expansion_100_ml=volume,sheath_exponent=exponent,tissue_compliance_ml_mmhg=tissue)
+     radius=value("radius_m",.00155)
+     require(0<radius<.05,"invalid cuff radius in m")
+     if d["dimension"]=="1d":

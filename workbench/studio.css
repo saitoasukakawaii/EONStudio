@@ -25,3 +25,7 @@ button[aria-pressed=true]{background:#116960;color:white;border-color:#116960}
 #labs{margin-top:16px;padding:12px 20px;justify-content:flex-start;gap:12px 26px;flex-wrap:wrap;background:#e2f2ef;border-radius:9px}
 #labs a{font-weight:600;color:#06675f}#labs a:hover{text-decoration:underline}#labs a:after{content:" ↗"}
 header nav{flex-wrap:wrap}
+
+#open-model{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;border-radius:10px;text-decoration:none;padding:22px 26px;background:#123e50;color:white;border-color:#123e50}
+#open-model:hover{background:#11566a}
+#open-model span{color:#c9ebea;font-size:14px}#open-model strong{font-size:19px}

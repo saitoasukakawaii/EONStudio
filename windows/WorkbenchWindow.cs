@@ -17,7 +17,6 @@ internal sealed class WorkbenchWindow : Window
     readonly TextBlock loading = new() { Text="正在检查本机求解器和组件库…", Margin=new Thickness(30) };
     CoreWebView2Environment? browser;
     Uri? origin;
-    MainWindow? desktop;
     bool started, testing;
 
     public WorkbenchWindow()
@@ -42,7 +41,7 @@ internal sealed class WorkbenchWindow : Window
                 (tab.Content as WebView2)?.Dispose();
             }
         });
-        ActionButton("桌面曲线与旧版工程",(_,_)=>OpenDesktop());
+        ActionButton("原生 WPF 画布",(_,_)=>OpenDesktop());
         ActionButton("AI 助手",(_,_)=>AssistantWindow.Open(this,"插入页面选文",SelectedText));
         DockPanel.SetDock(bar,Dock.Top);
         root.Children.Add(bar);
@@ -53,8 +52,6 @@ internal sealed class WorkbenchWindow : Window
         Closing+=(_,e)=>{
             if(!testing && tabs.Items.Count>1 && MessageBox.Show(this,"退出将关闭所有工作页。已保存工程和结果？","EON Studio",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)
             { e.Cancel=true; return; }
-            desktop?.Close();
-            if(desktop?.IsVisible==true)e.Cancel=true;
         };
         Closed+=(_,_)=>{
             lifetime.Cancel();
@@ -87,7 +84,7 @@ internal sealed class WorkbenchWindow : Window
             try
             {
                 var raw=await core.ExecuteScriptAsync("""
-                    (()=>{const c=window.studioContext;return c&&{text:c.text,key:c.key,label:c.label,edit:!!c.edit};})()
+                    (()=>{const c=window.studioContext;return c&&{text:c.text,key:c.key,label:c.label,edit:!!c.edit,remove:!!c.remove,copy:!!c.copy,cut:!!c.cut,paste:!!c.paste,count:c.count??0};})()
                     """);
                 using var doc=JsonDocument.Parse(raw);
                 var ctx=doc.RootElement;
@@ -102,6 +99,26 @@ internal sealed class WorkbenchWindow : Window
                     item.CustomItemSelected+=(_,_)=>Dispatcher.InvokeAsync(action);
                     args.MenuItems.Insert(0,item);
                 }
+                var count=ctx.GetProperty("count").GetInt32();
+                var suffix=count>1?$" {count} 个模块":"模块";
+                void AddCanvasAction(string field,string title)
+                {
+                    if(!ctx.GetProperty(field).GetBoolean())return;
+                    Add(title,async ()=>{
+                        if((tabs.SelectedItem as TabItem)?.Content!=view||view.Source==null||!Local(view.Source))return;
+                        try
+                        {
+                            if(await core.ExecuteScriptAsync(guard+" && window.studioContext."+field+"()")!="true")
+                                MessageBox.Show(this,"模块或工程状态已变化，请重新右键选择模块。");
+                        }
+                        catch(Exception ex) when(ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                        { Debug.WriteLine("Module menu closed during navigation"); }
+                    });
+                }
+                AddCanvasAction("remove","删除"+suffix);
+                AddCanvasAction("paste","粘贴模块");
+                AddCanvasAction("cut","剪切"+suffix);
+                AddCanvasAction("copy","复制"+suffix);
                 if(ctx.GetProperty("edit").GetBoolean())
                     Add("编辑血管几何",async ()=>{
                         try{await core.ExecuteScriptAsync(guard+" && window.studioContext.edit()");}
@@ -126,9 +143,13 @@ internal sealed class WorkbenchWindow : Window
 
     void OpenDesktop()
     {
-        if(desktop!=null){desktop.Activate();return;}
+        var desktop=Application.Current.Windows.OfType<MainWindow>().FirstOrDefault();
+        if(desktop!=null){
+            if(desktop.WindowState==WindowState.Minimized)desktop.WindowState=WindowState.Normal;
+            desktop.Activate();return;
+        }
         desktop=new MainWindow();
-        desktop.Closed+=(_,_)=>desktop=null;
+        desktop.LoadNativeExample();
         desktop.Show();
         desktop.OfferRecovery();
     }
@@ -150,6 +171,16 @@ internal sealed class WorkbenchWindow : Window
             throw new InvalidDataException($"Embedded editor check failed: {condition} {detail?.Text}");
         }
         await Check("document.querySelectorAll('#modes a').length===3 && document.querySelectorAll('.case').length===17");
+        var start=(WebView2)((TabItem)tabs.SelectedItem).Content;
+        await start.CoreWebView2.ExecuteScriptAsync("""
+            import("/research_plot.js").then(m=>m.openFigure({
+                title:"兼容曲线",xlabel:"x",ylabel:"y",series:[{name:"PV",p:[[1,2],[3,4],[1,5]]}]}));
+            """);
+        for(int i=0;i<80&&!OwnedWindows.OfType<NativeFigure>().Any();i++)await Task.Delay(125);
+        var figure=OwnedWindows.OfType<NativeFigure>().Single();
+        if(figure.Data.Title!="兼容曲线"||!figure.Data.Curves[0].X.SequenceEqual(new double[]{1,3,1}))
+            throw new InvalidDataException("Compatibility preview did not reach the native figure");
+        figure.Close();
         await Check("(()=>{const s=window.getSelection();s.selectAllChildren(document.querySelector('h1'));return s.toString().length>0;})()");
         var assistant=new AssistantWindow(this,"插入页面选文",SelectedText);
         assistant.Show();
@@ -195,6 +226,27 @@ internal sealed class WorkbenchWindow : Window
 
     bool Local(Uri uri)=>origin!=null && uri.Scheme==origin.Scheme && uri.Authority==origin.Authority;
 
+    void InstallFigureBridge(WebView2 view)
+    {
+        var core=view.CoreWebView2;
+        core.Settings.IsWebMessageEnabled=true;
+        bool Current(Uri page)=>!lifetime.IsCancellationRequested&&Local(page)&&view.Source==page&&view.IsLoaded;
+        bool pending=false;
+        core.WebMessageReceived+=async (_,e)=>{
+            if(pending||!Uri.TryCreate(e.Source,UriKind.Absolute,out var page)||!Current(page))return;
+            pending=true;
+            try{
+                var message=e.WebMessageAsJson;
+                var data=await Task.Run(()=>FigureData.ReadMessage(message));
+                if(Current(page)&&Window.GetWindow(view) is Window owner)NativeFigure.Open(owner,data);
+            }
+            catch(Exception ex){
+                if(Current(page)&&!testing)MessageBox.Show(this,"无法读取曲线。"+ex.Message,"独立绘图");
+            }
+            finally{pending=false;}
+        };
+    }
+
     async Task OpenToolWindow(WebView2 source,CoreWebView2NewWindowRequestedEventArgs request)
     {
         using var deferral=request.GetDeferral();
@@ -215,7 +267,7 @@ internal sealed class WorkbenchWindow : Window
             await view.EnsureCoreWebView2Async(browser);
             var core=view.CoreWebView2;
             core.Settings.AreHostObjectsAllowed=false;
-            core.Settings.IsWebMessageEnabled=false;
+            InstallFigureBridge(view);
             core.NavigationStarting+=(_,e)=>{
                 if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out var url)||!Local(url)||url.AbsolutePath!="/studio_window.html")e.Cancel=true;
             };
@@ -251,7 +303,7 @@ internal sealed class WorkbenchWindow : Window
             await view.EnsureCoreWebView2Async(browser);
             var core=view.CoreWebView2;
             core.Settings.AreHostObjectsAllowed=false;
-            core.Settings.IsWebMessageEnabled=false;
+            InstallFigureBridge(view);
             core.Settings.IsZoomControlEnabled=true;
             await InstallMenu(view);
             core.NavigationStarting+=(_,e)=>{if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out var url)||!Local(url))e.Cancel=true;};

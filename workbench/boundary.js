@@ -1,7 +1,29 @@
 import {samples} from "./tree_lab.js";
 
-export const units={Pa:["pressure",1],mmHg:["pressure",133.322387415],
-    "m³/s":["flow",1],"mL/s":["flow",1e-6],"m/s":["velocity",1],"cm/s":["velocity",.01]};
+import {units,unitView,convert} from "./unit_system.js";
+export {units};
+export function waveText(text,from,to){
+    if(from===to||!text)return text;
+    samples(text,0,1);
+    return text.trim().split(/\r?\n/).map(line=>{
+        if(/^time_s\s*,\s*value$/i.test(line))return line;
+        const [t,v]=line.split(",");
+        return t+","+convert(Number(v),from,to);
+    }).join("\n");
+}
+export function displayWave(w){
+    const view=unitView(w.unit);
+    if(view.same)return w;
+    try{
+        return {...w,unit:view.unit,text:waveText(w.text,w.unit,view.unit),
+            ...(Object.hasOwn(w,"constant")?{constant:view.to(w.constant)}:{})};
+    }catch{return w;} // An unfinished draft must remain editable in its own units.
+}
+export function changeWaveUnit(single,data,from,to){
+    const text=waveText(data.value,from,to);
+    const value=single.value===""?"":convert(single.valueAsNumber,from,to);
+    data.value=text;single.value=value;
+}
 export const quantity={pressure:"压力",flow:"流量",velocity:"速度"};
 export const methods={linear:"分段线性",quadratic:"局部二次",spline:"自然三次样条",fourier:"傅里叶级数拟合"};
 
@@ -52,11 +74,28 @@ function periodic(x,y,h){
     }
     return t=>basis(t).reduce((sum,a,i)=>sum+a*beta[i],0);
 }
-export function boundary({text,unit,method,harmonics},duration,steps){
+export function boundary({text,unit,method,harmonics,repeat:loop=false},duration,steps){
     if(!Object.hasOwn(units,unit)||!Object.hasOwn(methods,method)||typeof text!=="string")throw Error("波形设置无效");
     if(!(duration>0&&duration<=60&&Number.isInteger(steps)&&steps>0&&steps<=10000))throw Error("请检查试算时长和区间数");
     const [kind,scale]=units[unit],repeat=method==="fourier";
-    const pts=samples(text,repeat?0:duration,scale);
+    const pts=samples(text,repeat||loop?0:duration,scale);
+    if(loop&&!repeat){
+        const period=pts.at(-1)[0];
+        if(duration>period){
+            const cycles=Math.ceil(duration/period);
+            if(cycles*(pts.length-1)>20000)throw Error("重复波形采样超过 2 万点，请缩短时长或减少单周期采样点");
+            if(Math.abs(pts[0][1]-pts.at(-1)[1])>1e-10*pts.reduce((m,p)=>Math.max(m,Math.abs(p[1])),1e-12))
+                throw Error("循环插值需首末值相同，请检查波形或改用傅里叶拟合");
+            const one=boundary({text,unit,method,harmonics},period,Math.ceil(steps/cycles)).samples;
+            if((one.length-1)*cycles>20000)throw Error("循环插值采样过密");
+            const rows=[];
+            for(let j=0;j<cycles;j++){
+                for(let i=0;i<one.length-1;i++)rows.push([j*period+one[i][0],one[i][1]]);
+            }
+            rows.push([cycles*period,one.at(-1)[1]]);
+            return {kind,samples:rows};
+        }
+    }
     if(method==="linear")return {kind,samples:pts};
     if(method==="quadratic"&&pts.length<3)throw Error("二次插值至少需要三个点");
     const x=pts.map(p=>p[0]),y=pts.map(p=>p[1]);

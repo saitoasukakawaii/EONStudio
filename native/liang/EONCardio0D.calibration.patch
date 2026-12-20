@@ -1,0 +1,103 @@
+--- a/include/eon/cuff.hpp
++++ b/include/eon/cuff.hpp
+@@ -11,13 +11,68 @@
+ // Both modules use seconds, gauge mmHg and mL at this interface.
+ constexpr double pa_per_mmhg = 133.322;
+ 
++// Optional extension of Liang (2013) Eqs. (8)-(9). Fit the expansion at
++// 100 mmHg, not Ecf itself: Ecf has very poor scaling when n changes.
++// Ct describes reversible volume loss of the loaded arm, not gas loss.
++struct FittedBladder {
++    double expansion100=0., exponent=0., tissue=0.;
++    bool active() const {return expansion100!=0. || exponent!=0. || tissue!=0.;}
++    void validate(bool liang) const {
++        if(!active())return;
++        if(!liang || !std::isfinite(tissue) || tissue<0. ||
++           !std::isfinite(expansion100) || expansion100<=0. ||
++           !std::isfinite(exponent) || exponent<1.)
++            throw std::invalid_argument("Need Liang bladder, positive sheath expansion, exponent >= 1 and nonnegative tissue compliance");
++    }
++    double stretch() const {return std::expm1(std::log1p(expansion100/LiangBladder::e0)/exponent);}
++    double expansion(double p) const {
++        return LiangBladder::e0*std::expm1(exponent*std::log1p(stretch()*std::pow(p/100.,1./exponent)));
++    }
++    double pump(double command) const {
++        const double r=command/LiangBladder::pa;
++        return (expansion(command)+tissue*command)*(1.+r)+LiangBladder::v0*r;
++    }
++    double solve(double nominal,double dv) const {
++        constexpr double pa=LiangBladder::pa, v0=LiangBladder::v0, e0=LiangBladder::e0;
++        if(!std::isfinite(nominal)||nominal<0.||!std::isfinite(dv))
++            throw std::domain_error("Invalid cuff gas state");
++        if(nominal==0. || dv==0.)return nominal;
++        const double air=pump(nominal), s=stretch();
++        if(!std::isfinite(air))throw std::domain_error("Invalid pumped volume");
++        if(air+dv<=0.)return 0.;
++        // x=(p/100)^(1/n) keeps the derivative finite near zero.
++        const auto residual=[&](double x,double p){
++            return e0*std::expm1(exponent*std::log1p(s*x))+tissue*p-dv+(v0*p-pa*air)/(pa+p);
++        };
++        double x=std::pow(nominal/100.,1./exponent),lo=0.,hi=std::max(1.,2*x);
++        while(residual(hi,100.*std::pow(hi,exponent))<0.){
++            hi*=2;
++            if(!std::isfinite(hi))throw std::domain_error("Could not bracket cuff pressure");
++        }
++        for(int i=0;i<64;++i){
++            const double p=100.*std::pow(x,exponent);
++            const double f=residual(x,p);
++            if(std::isfinite(f) && std::abs(f)<2.e-11)return p;
++            if(!std::isfinite(f))break;
++            (f>0 ? hi:lo)=x;
++            const double derivative=exponent*(e0*s*std::pow(1+s*x,exponent-1)+
++                (tissue+pa*(v0+air)/((pa+p)*(pa+p)))*100.*std::pow(x,exponent-1));
++            const double next=x-f/derivative;
++            x=next>lo && next<hi ? next : .5*(lo+hi);
++        }
++        throw std::runtime_error("Calibrated cuff pressure did not converge");
++    }
++};
++
+ struct Protocol {
+     double start_s, inflate_s, hold_s, deflate_s, peak_mmhg, air_ml = 0;
+     bool liang=false;
++    FittedBladder fitted{};
+ 
+     double end() const { return start_s + inflate_s + hold_s + deflate_s; }
+ 
+     void validate() const {
++        fitted.validate(liang);
+         if (liang && air_ml!=0) throw std::invalid_argument("Liang bladder uses Table 2, omit air_ml");
+         if (!(start_s >= 0 && inflate_s > 0 && hold_s >= 0 && deflate_s > 0 &&
+               peak_mmhg >= 0 && air_ml >= 0 && std::isfinite(end()) &&
+@@ -38,6 +93,7 @@
+     // at reference volume. Positive blood displacement reduces the free air.
+     double pressure(double time, double displacement_ml) const {
+         const double p = command(time);
++        if (fitted.active())return fitted.solve(p,displacement_ml);
+         if (liang && p>0) return LiangBladder::solve(LiangBladder::pump(p),displacement_ml);
+         if (air_ml == 0 || p == 0) return p;
+         if (!std::isfinite(displacement_ml) || displacement_ml >= air_ml)
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -65,7 +65,7 @@
+ void expand(Config& cfg, const Object& m) {
+     const auto type = m.text("type");
+     if (type == "Cuff") {
+-        m.fields({"type","start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml","bladder","adaptive_rtol"});
++        m.fields({"type","start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml","bladder","adaptive_rtol","sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg"});
+         if (cfg.cuff_protocol) m.fail("only one shared cuff is supported");
+         cfg.cuff_protocol = cuff::Protocol{m.number("start_s"), m.number("inflate_s"),
+             m.number("hold_s"), m.number("deflate_s"), m.number("peak_mmhg"), m.optional("air_ml")};
+@@ -74,6 +74,12 @@
+             cfg.cuff_protocol->liang=true;
+         }
+         cfg.cuff_rtol=m.optional("adaptive_rtol");
++        if(m.data.isMember("sheath_expansion_100_ml") || m.data.isMember("sheath_exponent") ||
++           m.data.isMember("tissue_compliance_ml_mmhg")){
++            cfg.cuff_protocol->fitted={m.number("sheath_expansion_100_ml"),m.number("sheath_exponent"),
++                m.optional("tissue_compliance_ml_mmhg")};
++            if(!cfg.cuff_protocol->fitted.active())m.fail("Invalid zero fit");
++        }
+         cfg.cuff_protocol->validate();
+         return;
+     }

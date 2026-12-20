@@ -75,8 +75,63 @@ assert.throws(()=>signal("linear","0,1\n0,2\n1,3"));
 console.log("55-vessel topology, wire remapping, units, interpolation and irregular Fourier fit passed");
 
 {
+    const {arrange,rewire}=await mod("topology");
+    const {junctionNetwork}=await mod("junction");
+    const {presets}=await mod("wave_library");
+    for(const [type,count,ports] of [["Matthys37",37,17],["ADAN77",77,32],["Willis33",33,12],
+        ["ADAN17",17,9],["JCJ9",9,6],["JCJ58",58,29],["Arm5",5,3],["Wrist7",7,3]]){
+        const module=arterialTree(type+"_1",20,20,settings,catalog,type);
+        assert.equal(terminalList(module,settings,catalog).length,ports);
+        assert.equal(arrange(module.params.config.network).size,count);
+    }
+    for(const [n,m] of [[1,2],[2,1],[1,3],[3,1],[2,2],[4,6],[31,33],[1,63]]){
+        const net=junctionNetwork(catalog,n,m);
+        const j=arterialTree("CustomNM_1",10,10,settings,catalog,"CustomNM",net);
+        const ports=terminalList(j,settings,catalog);
+        assert.equal(ports.length,n+m);
+        assert.equal(ports.filter(p=>p.end==="in").length,n);
+    }
+    assert.throws(()=>junctionNetwork(catalog,4,61));
+    const a={label:"In1",end:"tn"},b={label:"Out1",end:"sn"};
+    const fork=junctionNetwork(catalog,1,2);
+    const detached=rewire(fork,a,null);
+    assert.notEqual(detached[0].tn,detached[1].sn);
+    assert.deepEqual(rewire(detached,a,b),fork);
+    for(const mode of ["stenosis","aneurysm"])for(const curve of ["quadratic","spline"]){
+        const p=tree.params.config.network[5];
+        const points=profile(p,mode,50,40,40,curve);
+        assert.equal(points.length,11);
+        assert.ok(Math.abs(points[5][1]-(p.Rp+p.Rd)/2*(mode==="stenosis"?.6:1.4))<1e-14);
+        const {parts,next}=splitArtery(tree,p.label,p,points);
+        assert.equal(parts.length,10);
+        assert.equal(parts.reduce((s,v)=>s+v.M,0),Math.max(p.M,20));
+        assert.ok(Math.abs(parts.reduce((s,v)=>s+v.L,0)-p.L)<1e-12);
+        const aliases=new Map([[p.label+".out",parts.at(-1).label+".out"]]);
+        assert.equal(replaceTree(graph,tree,next,catalog,aliases).edges[0].a.port,"n7");
+    }
+    for(const [,wave] of presets)assert.ok(boundary(wave,.1,10).samples.every(([t,v])=>Number.isFinite(v)));
+    console.log("Tree library, junctions, reconnection, curved profiles and waveform library passed");
+}
+
+{
     const {parameters,candidate,parseWave,observe,score,sensitivity,fit}=await mod("zero_math");
-    const {parseTargets}=await mod("parameter_study");
+    const {parseTargets,collectParameters}=await mod("parameter_study");
+    const {treeModel}=await mod("tree_study");
+    const {withBlood}=await mod("tree_model");
+    const blood={rho:1060,mu:.004,sigma:.5};
+    const tree=treeModel({config:{blood,network:[{label:"v",sn:1,tn:2,L:.03,M:12}]}},"tree");
+    const selectable=parameters(tree);
+    assert.ok(selectable.some(p=>p.name==="v.gamma_profile"&&p.implicit&&p.initial===9));
+    assert.ok(!selectable.some(p=>["M","sigma","sn","tn"].includes(p.key)));
+    const rho=selectable.find(p=>p.name==="全局.rho");
+    assert.equal(candidate(tree,[{...rho,low:900,high:1200}],[1050]).rho,1050);
+    const graph={settings:{hr:75,rho:1060,mu:.004},nodes:[{id:"tree",type:"Network1D",params:{config:tree.body.config}}]};
+    const study=collectParameters(graph).filter(p=>p.node==="@global");
+    assert.deepEqual(study.map(p=>p.key).sort(),["hr","mu","rho"]);
+    const changed=withBlood(graph,{rho:1050});
+    assert.equal(changed.settings.rho,1050);
+    assert.equal(changed.nodes[0].params.config.blood.rho,1050);
+    assert.equal(blood.rho,1060);
     const {clipped}=await mod("plot_scene");
     const config={hr:75,steps_per_cycle:100,modules:[{name:"load",type:"R",R:2,from:"A",to:"B"}]};
     const fields=parameters(config,[["K"]]);

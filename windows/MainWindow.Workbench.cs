@@ -1,0 +1,354 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace EONStudio;
+
+public sealed record ModuleIcon(string Title,string Ink,string Tint,string Shape)
+{
+    static ModuleIcon Blue(string title,string path)=>new(title,"#1979D9","#E8F3FF",path);
+    static ModuleIcon Rose(string title,string path)=>new(title,"#E34364","#FEEBEF",path);
+    static ModuleIcon Violet(string title,string path)=>new(title,"#8054DC","#F2EDFF",path);
+    static ModuleIcon Teal(string title,string path)=>new(title,"#00978B","#DEF7F4",path);
+
+    public static ModuleIcon For(string kind)=>kind switch {
+        "Chamber"=>Rose("心腔","M12 21 L3 12 C-3 4 7 -1 12 6 C17 -1 27 4 21 12 Z M12 6 Q8 11 12 20"),
+        "Valve"=>Rose("单向瓣膜","M2 12 H6 M6 5 L18 12 L6 19 Z M18 5 V19 M18 12 H22"),
+        "C"=>Blue("顺应性","M2 12 H9 M9 5 V19 M15 5 V19 M15 12 H22"),
+        "R"=>Blue("阻力","M1 12H4 L6 7 10 17 14 7 18 17 20 12H23"),
+        "RL"=>Blue("阻力惯性","M1 12H3 L5 7 9 17 11 12 H12 C12 5 17 5 17 12 C17 5 22 5 22 12H23"),
+        "RCR"=>Blue("三元负载","M1 8H3 L5 4 8 12 10 8H14 L16 4 19 12 21 8H23 M12 8 V15 M8 15H16 M8 19H16 M12 19V22"),
+        "Junction"=>Violet("连接节点","M2 12H9 M15 12H22 M12 3V9 M12 15V21 M9 12 A3 3 0 1 0 15 12 A3 3 0 1 0 9 12"),
+        "Ground"=>Violet("接地","M12 2 V13 M3 13 H21 M6 17 H18 M9 21 H15"),
+        "BC_flow"=>Violet("流量边界","M2 12H5 M19 12H22 M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 M8 12H16 L13 9 M16 12L13 15"),
+        "Pressure" or "BC_pressure"=>Violet("压力边界","M2 12H5 M19 12H22 M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 M9 12H15"),
+        "BC_pairedTree"=>Violet("配对结构树","M1 12 H5 L10 5 H14 L19 12 H23 M5 12 L10 19 H14 L19 12 M10 5 V19 M14 5 V19"),
+        "BC_pairedMultiWK"=>Violet("动静脉 WK","M1 12 H5 V6 H19 V18 H5 V12 M19 12 H23 M10 6 V10 M7 10 H13 M7 14 H13 M10 14 V18"),
+        "BC_velocity"=>Teal("速度边界","M2 7 H17 M2 12 H22 L16 6 M22 12 L16 18 M2 17 H11"),
+        "Network1D"=>Teal("血管树","M2 12 H9 L16 5 H22 M9 12 L16 19 H22 M9 12 H22"),
+        _ when TreeModel.Trees[kind]!=null=>Teal(TreeModel.Trees[kind]!["title"]!.ToString(),"M2 12 H8 L14 5 H22 M8 12 L14 19 H22 M8 12 H22"),
+        "Vessel1D"=>Teal("等径动脉","M2 6H22 M2 18H22 M4 12H19 L16 9 M19 12 L16 15"),
+        "TaperedVessel1D"=>Teal("渐缩动脉","M2 4 L22 8 M2 20 L22 16 M4 12H18 L15 9 M18 12 L15 15"),
+        "Vein1D"=>Teal("静脉","M2 5 H22 M2 19H22 M7 5L15 10 M7 19L15 14"),
+        _=>Blue(kind,"M3 3H21V21H3Z")
+    };
+}
+
+public partial class MainWindow
+{
+    const string DragType="EONStudio.Native.Module";
+    Point? pressed;
+    internal static string FieldTitle(string key,bool vessel)=>key switch {
+        "R"=>"阻力","L"=>vessel?"长度":"惯性","C"=>"顺应性","Vinit"=>"初始容积","V0"=>"零压容积",
+        "P"=>"压力","P_pa"=>"接口初压","Pext"=>"外压","Ep"=>"被动弹性","Ea"=>"主动弹性","S"=>"黏性阻力",
+        "Slope"=>"黏性斜率","activation"=>"激活函数","K"=>"二次损失","Qinit"=>"初始流量","M"=>"网格单元数",
+        "E"=>"杨氏模量","h0"=>"壁厚","Pd"=>"参考压力","Pinit"=>"初始压力","R0"=>"参考半径",
+        "Rp"=>vessel?"近端半径":"近端阻力","Rd"=>vessel?"远端半径":"远端阻力","gamma_profile"=>"速度剖面系数",
+        "R_proximal"=>"近端阻力","R_distal"=>"远端阻力","beta"=>"顺应性衰减",_=>""
+    };
+    void RefreshWorkbench()
+    {
+        if(Counts==null)return;
+        Counts.Text=$"{graph.Nodes.Count} 个组件 · {graph.Edges.Count} 条连线";
+        EmptyHint.Visibility=graph.Nodes.Count==0?Visibility.Visible:Visibility.Collapsed;
+        RouteLabel.Text=graph.Nodes.Count==0?"等待建模":ZeroSolver.Applies(graph)?"0D 集总":
+            TreeRun.Standalone(graph)?(graph.Nodes.Count(JointNetwork.Vessel)>1?"1D 联合网络":"1D 血管树"):graph.Nodes.All(n=>n.Kind.EndsWith("1D"))?"请接入集总边界":"0D–1D 耦合";
+        FileLabel.Text=(filename==null?"未命名工程":System.IO.Path.GetFileName(filename))+(history.Dirty?" *":"");
+        FileLabel.ToolTip=filename??"Ctrl+S 保存当前工程";
+    }
+
+    void FilterPalette(object sender,TextChangedEventArgs e)
+    {
+        if(Palette!=null)BuildPalette();
+    }
+    void BuildPalette()
+    {
+        string query=Search.Text.Trim();
+        SearchPrompt.Visibility=query.Length==0?Visibility.Visible:Visibility.Collapsed;
+        Palette.Children.Clear();
+        var entries=Project.Kinds.Concat(TreeModel.Trees.Select(p=>p.Key));
+        var items=entries.Where(k=>(k+" "+ModuleIcon.For(k).Title).Contains(query,StringComparison.OrdinalIgnoreCase));
+        string Category(string key)=>key switch {
+            "Chamber" or "Valve"=>"心腔与瓣膜","Junction" or "BC_pressure" or "BC_flow" or "Ground"=>"节点与边界",
+            _ when JointNetwork.Pair(key)=>"节点与边界",
+            _ when TreeModel.Trees[key]!=null=>"1D 血管树",
+            _ when key.EndsWith("1D")||key=="BC_velocity"=>"1D 血管",_=>"0D 集总元件"};
+        foreach(var group in items.OrderBy(k=>Category(k) switch {"心腔与瓣膜"=>0,"0D 集总元件"=>1,"节点与边界"=>2,"1D 血管树"=>3,_=>4}).GroupBy(Category))
+        {
+            Palette.Children.Add(new TextBlock{Text=group.Key,Style=(Style)FindResource("Caption")});
+            foreach(var type in group)
+            {
+                var icon=ModuleIcon.For(type);
+                var row=new DockPanel();
+                var symbol=new ContentControl{Content=icon,ContentTemplate=(DataTemplate)FindResource("Symbol")};
+                row.Children.Add(symbol);
+                row.Children.Add(new TextBlock{Text=icon.Title,Margin=new Thickness(10,0,0,0),VerticalAlignment=VerticalAlignment.Center});
+                var button=new Button{Content=row,Height=43,Padding=new Thickness(4,2,3,2),HorizontalContentAlignment=HorizontalAlignment.Stretch,
+                    ToolTip=type+"  ·  点击添加，或拖至画布",Tag=type};
+                button.Click+=(_,_)=>Insert(type,Editor.ViewportLocation+(Vector)Editor.ViewportSize/2-new Vector(86,40));
+                button.PreviewMouseLeftButtonDown+=(_,e)=>pressed=e.GetPosition(button);
+                button.PreviewMouseMove+=(_,e)=>{
+                    if(pressed is not Point p||e.LeftButton!=MouseButtonState.Pressed||(p-e.GetPosition(button)).Length<6)return;
+                    pressed=null;button.ReleaseMouseCapture();
+                    DragDrop.DoDragDrop(button,new DataObject(DragType,type),DragDropEffects.Copy);
+                };
+                Palette.Children.Add(button);
+            }
+        }
+        if(Palette.Children.Count==0)
+        {
+            var clear=new Button{Content="无匹配组件 · 清空搜索"};
+            clear.Click+=(_,_)=>Search.Clear();
+            Palette.Children.Add(clear);
+        }
+    }
+    void DragModule(object sender,DragEventArgs e)
+    {
+        e.Effects=e.Data.GetDataPresent(DragType)?DragDropEffects.Copy:DragDropEffects.None;
+        e.Handled=true;
+    }
+    void DropModule(object sender,DragEventArgs e)
+    {
+        if(e.Data.GetData(DragType) is not string kind||!Palette.Children.OfType<Button>().Any(b=>Equals(b.Tag,kind)))return;
+        Insert(kind,Editor.ViewportLocation+(Vector)e.GetPosition(Editor)/Editor.ViewportZoom-new Vector(86,40));
+        e.Handled=true;
+    }
+    void Insert(string kind,Point location)
+    {
+        if(active!=null||invalidField||Editor.IsDragging)return;
+        if(graph.Nodes.Count>=256){Message("已达到 256 个节点上限",true);return;}
+        var bounds=TreeModel.Trees[kind]!=null?new Size(280,475):new Size(172,80);
+        foreach(var n in graph.Nodes.OrderBy(b=>b.Location.X)){
+            var occupied=new Rect(n.Location,new Size(n.Width,n.Height));
+            if(occupied.IntersectsWith(new Rect(location,bounds)))location.X=occupied.Right+55;
+        }
+        if(TreeModel.Trees[kind]!=null){
+            var tree=AddTree(graph,kind,location);
+            graph.Orient();RecordEdit();Tree.SelectedItem=tree;FitLater();return;
+        }
+        int i=1;
+        while(graph.Nodes.Any(n=>n.Id==kind+i))i++;
+        var node=new Block(kind+i,kind,location);
+        graph.Nodes.Add(node);
+        RecordEdit();
+        Tree.SelectedItem=node;
+        Editor.BringIntoView(new Rect(location,new Size(172,80)));
+        Message("已添加 "+node.Label+"，拖动圆形端口连接组件");
+    }
+    internal void LoadBoundaryExample()=>LoadGraph(BoundaryPorts.Example(),null);
+    void BoundaryExample(object sender,RoutedEventArgs e)
+    {
+        if(active==null&&Discard())LoadBoundaryExample();
+    }
+    void DoubleClickBlock(object sender,MouseButtonEventArgs e)
+    {
+        if(e.ClickCount!=2||sender is not FrameworkElement {DataContext:Block item})return;
+        if(JointNetwork.Pair(item.Kind)){e.Handled=true;EditPair(item);return;}
+        if(item.IsTree){e.Handled=true;OpenTree(item);return;}
+        if(!CanEditBoundary(item))return;
+        e.Handled=true;
+        EditBoundary(item);
+    }
+    bool CanEditBoundary(Block item)=>BoundarySignal.IsSource(item.Kind)||item.Kind=="Pressure";
+    void BoundarySummary(Block item)
+    {
+        var spec=BoundarySignal.Read(item.Kind,item.Parameters);
+        Fields.Children.Add(new TextBlock{Text=spec.Summary,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5,8,5,8)});
+        if(spec.Value!=null)return;
+        try{
+            var data=spec.Samples(!ZeroSolver.Applies(graph)?null:BoundaryPorts.Period(graph));
+            double lo=data.Min(p=>p[1]),hi=data.Max(p=>p[1]),scale=BoundarySignal.Scale(spec.Unit);
+            double duration=data[^1][0];
+            var path=new StreamGeometry();
+            using(var ctx=path.Open()){
+                Point Position(double[] p)=>new(4+212*p[0]/duration,hi>lo?8+62*((hi-p[1])/(hi-lo)):39);
+                ctx.BeginFigure(Position(data[0]),false,false);
+                for(int i=1;i<data.Length;i++)ctx.LineTo(Position(data[i]),true,false);
+            }
+            path.Freeze();
+            var preview=new Canvas{Width=220,Height=78,Background=Brushes.Transparent};
+            preview.Children.Add(new System.Windows.Shapes.Path{Data=path,Stroke=(Brush)FindResource("Brand"),StrokeThickness=2});
+            Fields.Children.Add(new Border{CornerRadius=new CornerRadius(8),Background=new SolidColorBrush(Color.FromRgb(246,249,255)),
+                Child=new Viewbox{Child=preview,Stretch=Stretch.Uniform,MaxHeight=100},ToolTip="双击模块编辑波形"});
+            Fields.Children.Add(new TextBlock{Text=$"{duration:G6} s   ·   {lo/scale:G5} – {hi/scale:G5} {spec.Unit}",
+                TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=(Brush)FindResource("Muted"),Margin=new Thickness(5,6,5,12)});
+        }catch(Exception ex){
+            Fields.Children.Add(new TextBlock{Text=ex.Message,TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Firebrick,Margin=new Thickness(5,4,5,8)});
+        }
+    }
+    void EditBoundary(Block item)
+    {
+        if(active!=null||invalidField||!graph.Nodes.Contains(item))return;
+        Tree.SelectedItem=item;
+        try{
+            var editor=item;
+            if(item.Kind=="Pressure"){
+                double value=BoundarySignal.Number(item.Parameters["P"]!.ToJsonString());
+                editor=new Block(item.Id,"BC_pressure",item.Location,(BoundarySignal.Default("BC_pressure") with {Value=value}).Encode());
+            }
+            var dialog=new BoundaryDialog(this,editor,BoundaryPorts.Period(graph),!ZeroSolver.Applies(graph));
+            if(dialog.ShowDialog()==true&&dialog.Result!=null)ApplyBoundary(item,dialog.Result);
+        }catch(Exception ex){Message(ex.Message,true);}
+    }
+    void ApplyBoundary(Block item,JsonObject parameters)
+    {
+        // Upgrade legacy scalar Pressure on explicit edit only, retaining its
+        // endpoints and history. Validate the complete snapshot before binding.
+        var (raw,zero)=ZeroOptions.Unpack(graph.Export());
+        var doc=JsonNode.Parse(raw)!.AsObject();
+        var node=doc["nodes"]!.AsArray().Single(n=>n!["id"]!.ToString()==item.Id)!;
+        if(item.Kind=="Pressure")node["type"]="BC_pressure";
+        node["params"]=parameters.DeepClone();
+        var replacement=Graph.Restore(zero==new ZeroOptions()?System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(doc):zero.Pack(doc));
+        if(history.Current.SequenceEqual(replacement.Export()))return;
+        BindGraph(replacement,item.Id);RecordEdit();
+    }
+    void LoopExample(object sender,RoutedEventArgs e)
+    {
+        if(active==null&&Discard())LoadGraph(ZeroSolver.Example(),null);
+    }
+    void ShowExamples(object sender,RoutedEventArgs e)
+    {
+        var button=(Button)sender;
+        button.ContextMenu.PlacementTarget=button;
+        button.ContextMenu.Placement=PlacementMode.Bottom;
+        button.ContextMenu.IsOpen=true;
+    }
+    void PickWire(object sender,MouseButtonEventArgs e)
+    {
+        if(active!=null||sender is not FrameworkElement {DataContext:Link link})return;
+        if(!Links.Items.Contains(link))Tree.SelectedItem=graph.Nodes.First(n=>n.Id==link.Source.Id);
+        Links.SelectedItem=link;Links.ScrollIntoView(link);e.Handled=true;
+        if(Keyboard.Modifiers==ModifierKeys.Alt)graph.Disconnect.Execute(link);
+    }
+    void ZoomIn(object sender,RoutedEventArgs e)=>Editor.ZoomIn();
+    void ZoomOut(object sender,RoutedEventArgs e)=>Editor.ZoomOut();
+    void ViewLog(bool errors,bool toggle=false)
+    {
+        bool close=toggle&&LogPane.IsVisible&&(Errors.IsVisible==errors);
+        LogPane.Visibility=close?Visibility.Collapsed:Visibility.Visible;
+        Errors.Visibility=errors?Visibility.Visible:Visibility.Collapsed;
+        Log.Visibility=errors?Visibility.Collapsed:Visibility.Visible;
+    }
+    void ToggleLog(object sender,RoutedEventArgs e)=>ViewLog(false,true);
+    void ToggleErrors(object sender,RoutedEventArgs e)=>ViewLog(true,true);
+    void PreviewVisible(bool show)
+    {
+        ResultPane.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        ToggleResult.Visibility=DetailButton.Visibility=displayed==null?Visibility.Collapsed:Visibility.Visible;
+        ToggleResult.Content=show?"收起":"展开";
+    }
+    void TogglePreview(object sender,RoutedEventArgs e)=>PreviewVisible(!ResultPane.IsVisible);
+    void MoreCurves(object sender,RoutedEventArgs e)=>ComparePanel.Visibility=ComparePanel.IsVisible?Visibility.Collapsed:Visibility.Visible;
+    void OpenDetail(object sender,RoutedEventArgs e)=>NativeFigure.Open(this,Chart);
+    void OpenLegacy(object sender,RoutedEventArgs e)
+    {
+        var tools=Application.Current.Windows.OfType<WorkbenchWindow>().FirstOrDefault();
+        if(tools==null){new WorkbenchWindow().Show();return;}
+        if(tools.WindowState==WindowState.Minimized)tools.WindowState=WindowState.Normal;
+        tools.Activate();
+    }
+    void Shortcuts(object sender,KeyEventArgs e)
+    {
+        if(e.Handled||active!=null||e.IsRepeat||Editor.IsDragging)return;
+        if(Keyboard.Modifiers==ModifierKeys.Control)
+        {
+            switch(e.Key){
+                case Key.S: SaveProject(false);break;
+                case Key.N: New(sender,e);break;
+                case Key.O: Open(sender,e);break;
+                case Key.F: Search.Focus();Search.SelectAll();break;
+                default:return;
+            }
+            e.Handled=true;
+        }
+        else if(Keyboard.Modifiers==ModifierKeys.None)
+        {
+            if(e.Key==Key.F5){Run(Start,e);e.Handled=true;}
+            if(e.Key==Key.Delete&&Keyboard.FocusedElement is not TextBoxBase && Editor.IsKeyboardFocusWithin)
+            {Remove(sender,e);e.Handled=true;}
+        }
+    }
+    void ZeroSettings()
+    {
+        var form=new StackPanel{Margin=new Thickness(24)};
+        var dialog=new Window{Owner=this,Title="0D 计算参数",Content=form,SizeToContent=SizeToContent.Height,
+            Width=375,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Resources=new ResourceDictionary{Source=new Uri("NativeTheme.xaml",UriKind.Relative)}};
+        form.Children.Add(new TextBlock{Text="心率 (bpm)",Margin=new Thickness(0,0,0,6)});
+        var hr=new TextBox{Text=graph.Settings["hr"]?.ToString()??"75"};
+        form.Children.Add(hr);
+        form.Children.Add(new TextBlock{Text="积分方法",Margin=new Thickness(0,15,0,6)});
+        var choice=new ComboBox{ItemsSource=new[]{"backward_euler","rk4"},SelectedItem=graph.Settings["integrator"]?.ToString()??"backward_euler"};
+        form.Children.Add(choice);
+        TextBox Number(string title,string text)
+        {
+            form.Children.Add(new TextBlock{Text=title,Margin=new Thickness(0,11,0,5)});
+            var entry=new TextBox{Text=text};
+            form.Children.Add(entry);return entry;
+        }
+        var steps=Number("每拍步数",graph.Zero.Steps.ToString(CultureInfo.InvariantCulture));
+        var min=Number("最少计算拍数",graph.Zero.Minimum.ToString(CultureInfo.InvariantCulture));
+        var max=Number("最多计算拍数",graph.Zero.Maximum.ToString(CultureInfo.InvariantCulture));
+        var tolerance=Number("周期收敛容差",graph.Zero.Tolerance.ToString("G",CultureInfo.InvariantCulture));
+        form.Children.Add(new TextBlock{Text="固定拍数时将最少、最多拍数设为同一值。结果显示末拍。"+
+            (graph.Settings.ContainsKey("periodic")||graph.Settings.ContainsKey("coupling")?"应用后将清除耦合专用控制项。":""),
+            TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,14,0,14)});
+        var ok=new Button{Content="应用",IsDefault=true,Style=(Style)FindResource("Primary")};
+        form.Children.Add(ok);
+        ok.Click+=(_,_)=>{
+            if(!double.TryParse(hr.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out var value)||!(value>0&&double.IsFinite(value)))
+            {MessageBox.Show(dialog,"请填写正数心率");return;}
+            if(!int.TryParse(steps.Text,out var s)||!int.TryParse(min.Text,out var low)||!int.TryParse(max.Text,out var high)||
+                !double.TryParse(tolerance.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out var tol))
+            {MessageBox.Show(dialog,"请检查每拍步数、拍数和收敛容差");return;}
+            var options=new ZeroOptions(s,low,high,tol);
+            try{options.Validate();}catch(InvalidDataException ex){MessageBox.Show(dialog,ex.Message);return;}
+            var next=graph.Settings.DeepClone().AsObject();
+            graph.Zero=options;
+            next.Remove("periodic");next.Remove("coupling");next.Remove("adaptive");
+            next["hr"]=value;next["integrator"]=(string)choice.SelectedItem;
+            ApplySettings(next);dialog.DialogResult=true;
+        };
+        dialog.ShowDialog();
+    }
+}
+
+// The two tangents follow their actual contact sides. A return branch can
+// therefore face left without changing its in/out meaning in the solver.
+public sealed class WireGeometry : System.Windows.Data.IMultiValueConverter
+{
+    public object Convert(object[] values,Type targetType,object parameter,CultureInfo culture)
+    {
+        if(values is not [Point a,Point b,HorizontalAlignment start,HorizontalAlignment end])
+            return Geometry.Empty;
+        int sa=start==HorizontalAlignment.Right?1:-1,sb=end==HorizontalAlignment.Right?1:-1;
+        double arm=sa==sb?Math.Clamp(Math.Abs(b.Y-a.Y)*.34,22,55):Math.Clamp(Math.Abs(b.X-a.X)*.45,18,120);
+        bool reference=end==HorizontalAlignment.Center;
+        var e=b+(reference?new Vector(0,8):new Vector(sb*9,0));
+        StreamGeometry path=new();
+        using(var c=path.Open())
+        {
+            c.BeginFigure(a,false,false);
+            if(!reference&&sa==sb&&Math.Abs(a.X-e.X)>140&&Math.Abs(a.Y-e.Y)>96){
+                double x=(sa>0?Math.Max(a.X,e.X):Math.Min(a.X,e.X))+sa*38;
+                double y=(a.Y+e.Y)/2;
+                c.BezierTo(new Point(x,a.Y),new Point(x,a.Y),new Point(x,y),true,true);
+                c.BezierTo(new Point(x,e.Y),new Point(x,e.Y),e,true,true);
+            }else c.BezierTo(a+new Vector(sa*arm,0),e+(reference?new Vector(0,arm):new Vector(sb*arm,0)),e,true,true);
+            var outward=reference?new Vector(0,1):new Vector(sb,0);
+            var side=new Vector(outward.Y,-outward.X)*3.4;
+            c.BeginFigure(e+outward*5-side,true,true);
+            c.LineTo(e-outward*3,true,true);
+            c.LineTo(e+outward*5+side,true,true);
+        }
+        path.Freeze();
+        return path;
+    }
+    public object[] ConvertBack(object value,Type[] types,object parameter,CultureInfo culture)=>throw new NotSupportedException();
+}

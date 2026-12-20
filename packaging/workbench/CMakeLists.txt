@@ -3,10 +3,17 @@ project(StudioWorkbench LANGUAGES CXX)
 # Keep all pinned mixed CLI options. Only Studio's --tree-wave entry point
 # adds velocity control and moving-face diagnostics.
 add_subdirectory("${EON_COUPLING_SOURCE_DIR}" mixed)
+include("${CMAKE_CURRENT_SOURCE_DIR}/micro.cmake")
 set_property(SOURCE "${EON_COUPLING_SOURCE_DIR}/apps/multiscale.cpp"
     TARGET_DIRECTORY eon-multiscale APPEND PROPERTY COMPILE_DEFINITIONS main=eon_mixed_main)
 target_sources(eon-multiscale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../native/tree_wave.cpp")
 set_target_properties(eon-multiscale PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_executable(eon-outlets "../../native/outlet_wave.cpp")
+target_link_libraries(eon-outlets PRIVATE EON::Cardio1D)
+target_compile_features(eon-outlets PRIVATE cxx_std_20)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(eon-outlets PRIVATE -fno-fast-math -ffp-contract=off)
+endif()
 set(api "${EON_CARDIO0D_SOURCE_DIR}/experimental/transient-api")
 add_executable(eon-transient "${api}/main.cpp")
 foreach(component IN ITEMS transient-api hybrid-time hybrid dae cvsim21-events cvsim21 heldt-reflex bound-feedback hybrid-feedback)

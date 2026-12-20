@@ -1,0 +1,220 @@
+diff --git a/Artery.cpp b/Artery.cpp
+--- a/Artery.cpp
++++ b/Artery.cpp
+@@ -193,10 +193,12 @@
+                                   node["label"].as<std::string>());
+     const auto scheme=node["cuff_scheme"].as<std::string>("legacy");
+     if(scheme!="legacy" && scheme!="balanced" && scheme!="balanced_hll")invalid("Unknown cuff scheme");
++    if(node["cuff_radius_factors"] && (scheme=="legacy" || node["Rp"] || node["Rd"] || node["radiusType"]))
++        invalid("cuff_radius_factors requires balanced physical geometry and R0 alone");
+     if(node["cuff_faces_m"] && scheme=="legacy")invalid("cuff_faces_m requires a balanced scheme");
+     if(scheme!="legacy" && (kind!="cuff" || !node["liang_level"] || !node["R0"] || node["xLists"] ||
+          node["edge_fraction"] || !node["cuff_length_m"] || !node["delta_m"] || !node["cuff_offset_m"]))
+-        invalid("Balanced scheme needs a uniform-radius Liang cuff with physical edges");
++        invalid("Balanced scheme needs a Liang cuff with a reference radius with physical edges");
+     if(node["contact_ratio"] || node["open_ratio"] || node["contact_face"]){
+         if(kind!="cuff" || !node["liang_level"] || !node["contact_ratio"] || !node["open_ratio"])
+             invalid("Contact requires Liang and both contact_ratio and open_ratio");
+@@ -351,6 +353,27 @@
+                 break;
+             }
+         }// end radius type to get dRdx and R
++        // Piecewise linear buckling radius on the physical face grid.
++        // Store the exact cell mean of pi*r^2, including on the two tapers.
++        if(node["cuff_radius_factors"]){
++            const auto f=node["cuff_radius_factors"].as<std::vector<double>>();
++            if(f.size()!=std::size_t(M+1))invalid("Expected one cuff radius factor per face");
++            for(int j=0;j<=M;++j){
++                const double radius=Rp*f[j];
++                if(!positive(radius) || !positive(radius*radius))invalid("Invalid cuff face radius");
++                R0Interface[j]=radius;
++            }
++            for(int j=0;j<M;++j){
++                const double l=R0Interface[j],r=R0Interface[j+1];
++                R0[j]=std::sqrt((l*l+l*r+r*r)/3.);
++                radius_slope[j]=(r-l)/(xInterface[j+1]-xInterface[j]);
++            }
++            for(int j=0;j<=M;++j)
++                radius_slopeInterface[j]=j==0?radius_slope[0]:j==M?radius_slope[M-1]:
++                    .5*(radius_slope[j-1]+radius_slope[j]);
++            Rp=R0Interface.front();
++            Rd=R0Interface.back();
++        }
+     }
+ 
+     Pdiastole = configValue(node, "Pd", 0.0, node["label"].as<std::string>());
+diff --git a/include/eoncardio1d/CuffDriver.hpp b/include/eoncardio1d/CuffDriver.hpp
+--- a/include/eoncardio1d/CuffDriver.hpp
++++ b/include/eoncardio1d/CuffDriver.hpp
+@@ -40,6 +40,23 @@
+ };
+ // One bladder may cover several internal segments. Split the native mesh
+ // at both cuff edges so changes in external pressure enter junction heads.
++struct TissueTransfer {
++    double low=1.,high=1.,knee=0.;
++    bool active()const{return knee>0.;}
++    void validate()const{
++        if(!(knee>0. && std::isfinite(knee) && low>0. && low<=1. && high>0. && high<=1.))
++            throw std::invalid_argument("Invalid pressure-dependent tissue transmission");
++    }
++    // g is the applied pressure, g' the incremental volume coupling.
++    double stress(double p)const{
++        return active()?high*p+(low-high)*knee*std::atan(p/knee):p;
++    }
++    double tangent(double p)const{
++        if(!active())return 1.;
++        const double r=p/knee;
++        return high+(low-high)/(1.+r*r);
++    }
++};
+ class CuffDriver {
+     struct Segment {
+         Artery* vessel;
+@@ -59,6 +76,30 @@
+     };
+     std::vector<Segment> segments_;
+     cuff::Protocol protocol_{};
++    TissueTransfer skin_{};
++    double pressure(double time,double raw)const{
++        double p=protocol_.pressure(time,raw);
++        if(!skin_.active() || raw==0.)return p;
++        // Solve the gas equation and the volume transfer at the SAME
++        // pressure. Iterate without changing the accepted wall state.
++        for(int i=0;i<20;++i){
++            const double q=protocol_.pressure(time,raw*skin_.tangent(p));
++            if(std::abs(q-p)<2.e-11)return q;
++            p=q;
++        }
++        // g' lies in [low,high] (unordered), hence the two trial loads
++        // bracket the fixed point, including a slack bladder.
++        double l=protocol_.pressure(time,raw*skin_.low);
++        double h=protocol_.pressure(time,raw*skin_.high);
++        if(l>h)std::swap(l,h);
++        for(int i=0;i<70;++i){
++            const double x=.5*(h+l);
++            const double error=x-protocol_.pressure(time,raw*skin_.tangent(x));
++            if(std::abs(error)<5.e-11)return x;
++            (error>0?h:l)=x;
++        }
++        throw std::runtime_error("Tissue / gas residual too large");
++    }
+     bool monitor_=false, iterate_=false;
+     double maxFraction_=0.25;
+ 
+@@ -76,7 +117,7 @@
+             return;
+         }
+         if (!p.IsMap()) throw std::invalid_argument("Cuff must be a map");
+-        const std::set<std::string> keys{"start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml","bladder","sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg","tissue_half_pressure_mmhg","tissue_width_mmhg"};
++        const std::set<std::string> keys{"start_s","inflate_s","hold_s","deflate_s","peak_mmhg","air_ml","bladder","sheath_expansion_100_ml","sheath_exponent","tissue_compliance_ml_mmhg","tissue_half_pressure_mmhg","tissue_width_mmhg","transmission_high","transmission_knee_mmhg"};
+         for (const auto& it : p)
+             if (!keys.count(it.first.as<std::string>()))
+                 throw std::invalid_argument("Unknown Cuff parameter");
+@@ -100,6 +141,14 @@
+             if(!protocol_.fitted.active())throw std::invalid_argument("Invalid zero fit");
+         }
+         protocol_.validate();
++        const bool tissue=bool(p["transmission_high"]) || bool(p["transmission_knee_mmhg"]);
++        if(tissue){
++            skin_.high=p["transmission_high"].as<double>();
++            skin_.knee=p["transmission_knee_mmhg"].as<double>();
++            skin_.validate();
++            if(!protocol_.liang || !protocol_.fitted.active())
++                throw std::invalid_argument("Tissue transfer needs fitted Liang gas law");
++        }
+         if (cfg["network"].size() != vessels.size()) throw std::invalid_argument("Cuff network size mismatch");
+         for (std::size_t i=0; i<vessels.size(); ++i) {
+             auto* v = vessels[i];
+@@ -123,10 +172,23 @@
+             if(physical && (node["edge_fraction"] || !(std::isfinite(length)&&std::isfinite(origin)&&
+                 length>=2*delta && (v->cuffMesh.active() || delta>=v->dx) && delta>0 && origin<length+delta &&
+                 origin+v->M*v->dx>-delta)))throw std::invalid_argument("Invalid physical cuff or unresolved edge");
++            if(tissue){
++                if(!v->cuffMesh.active() || !segments_.empty())
++                    throw std::invalid_argument("Tissue transfer requires one complete balanced cuff segment");
++                skin_.low=v->cuff.wall.transmission;
++                skin_.validate();
++            }
+             Segment s{v,i+1,{},{},0.};
+             for (int j=0; j<v->M; ++j) {
+                 if(v->cuffMesh.active()){
+                     if(!protocol_.liang)throw std::invalid_argument("Balanced cuff needs Liang bladder");
++                    if(tissue){
++                        // Integrate the same smooth shape for volume and
++                        // pressure, so p-work is reciprocal at fixed area.
++                        s.transfer.push_back(v->cuffMesh.weight[j]);
++                        s.volumeWeight.push_back(v->cuffMesh.width[j]*v->cuffMesh.weight[j]);
++                        continue;
++                    }
+                     s.transfer.push_back(v->cuff.wall.transmission*v->cuffMesh.weight[j]);
+                     const double l=origin+v->xInterface[j],r=origin+v->xInterface[j+1];
+                     s.volumeWeight.push_back(v->cuff.wall.transmission*std::max(0.,std::min(r,length)-std::max(l,0.)));
+@@ -157,7 +219,7 @@
+     template<class Advance,class Rewind>
+     void advance(const std::vector<Artery*>& vessels,double mid,Advance step,Rewind rewind,bool checkFraction) const {
+         const double before=displacement();
+-        double p=protocol_.pressure(mid,before);
++        double p=pressure(mid,before);
+ 
+         std::vector<SavedVessel> saved;
+         saved.reserve(vessels.size());
+@@ -175,7 +237,7 @@
+                     if(std::abs(s.vessel->Aold[k]-old[k])>maxFraction_*old[k])
+                         throw std::runtime_error("Cuff area changed too much during a substep");
+             }
+-            const double next=protocol_.pressure(mid,.5*(before+displacement()));
++            const double next=pressure(mid,.5*(before+displacement()));
+             if(std::abs(next-p)<1.e-6)return;
+             restore();
+             p=next;
+@@ -212,6 +274,9 @@
+             sample.sample(end,dt,v.Aold[k],v.A0[k],(v.cuff.pressure(v.Aold[k],v.A0[k])+v.memory(k))/cuff::pa_per_mmhg,v.Qold[k]);
+         }
+     }
++    double displacementAt(double gauge)const{return skin_.tangent(gauge)*displacement();}
++    double wallLoad(double gauge)const{return skin_.stress(gauge);}
++    // Unscaled geometric volume increment in the reciprocal mode.
+     double displacement() const {
+         double ml = 0;
+         for (const auto& s : segments_)
+@@ -235,13 +300,14 @@
+     // Use accepted volumes only. Re-evaluate after advancing to synchronize
+     // derived pressure output with the new state without changing A or Q.
+     double apply(double time) const {
+-        return load(protocol_.pressure(time,displacement()));
++        return load(pressure(time,displacement()));
+     }
+     double load(double p) const {
++        const double external=skin_.stress(p);
+         for (const auto& s : segments_) {
+             auto& v = *s.vessel;
+             for (int j=0; j<v.M; ++j)
+-                v.Pext[j] = v.Pext0 + v.memory(j) + cuff::pa_per_mmhg*s.transfer[j]*p;
++                v.Pext[j] = v.Pext0 + v.memory(j) + cuff::pa_per_mmhg*s.transfer[j]*external;
+         }
+         return p;
+     }
+diff --git a/main.cpp b/main.cpp
+--- a/main.cpp
++++ b/main.cpp
+@@ -385,7 +385,7 @@
+             }
+             if (cuff.enabled())
+                 cuffLog << timeInfo.tstart << ',' << cuff.protocol().command(timeInfo.tstart)
+-                        << ',' << cuffPressure << ',' << cuff.displacement() << ',' << maxCuffResidual << '\n';
++                        << ',' << cuffPressure << ',' << cuff.displacementAt(cuffPressure) << ',' << maxCuffResidual << '\n';
+ #ifndef USE_ADIOS2
+             output.sample(view, timeInfo);
+ #else
+diff --git a/CoupledNetwork.cpp b/CoupledNetwork.cpp
+--- a/CoupledNetwork.cpp
++++ b/CoupledNetwork.cpp
+@@ -732,7 +732,7 @@
+             i.plan->validateState(next);
+             if (i.cuff->enabled()) {
+                 result.cuffPressureMmHg=i.cuff->apply(end);
+-                result.cuffDisplacementMl=i.cuff->displacement();
++                result.cuffDisplacementMl=i.cuff->displacementAt(result.cuffPressureMmHg);
+                 if (monitor) i.cuff->sampleWindow(*monitor,end,h);
+             }
+             limit=i.limit(); ++result.substeps;

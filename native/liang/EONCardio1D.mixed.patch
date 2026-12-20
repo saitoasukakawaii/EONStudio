@@ -1,0 +1,72 @@
+--- a/CoupledNetwork.cpp
++++ b/CoupledNetwork.cpp
+@@ -9,6 +9,7 @@
+ #include "eoncardio1d/TerminalPortTangent.hpp"
+ #include <algorithm>
+ #include <array>
++#include <mutex>
+ #include <bit>
+ #include <cstdint>
+ #include <climits>
+@@ -279,6 +280,13 @@
+ } // namespace
+ 
+ struct CoupledNetwork::Impl {
++    // Reuse only fully constructed meshes in the same clone family. Never
++    // share mutable vessel fields across simultaneous Newton trials.
++    struct Pool {
++        std::mutex lock;
++        std::array<std::unique_ptr<Impl>,4> spare{};
++    };
++    std::shared_ptr<Pool> pool;
+     YAML::Node configuration;
+     std::string identity;
+     struct InternalValve {std::size_t node; int upstream,downstream; ValveLaw law;};
+@@ -388,12 +396,20 @@
+             }
+         }
+         cuff=std::make_unique<CuffDriver>(config,plan->view());
++        if(cuff->enabled())pool=std::make_shared<Pool>();
+         junctions=std::make_unique<jrs::Driver>(config,plan->view(),nodes);
+         acceptedVolume=currentVolume(); acceptedDt=limit();
+     }
+ };
+ CoupledNetwork::CoupledNetwork(const YAML::Node& config) : impl(std::make_unique<Impl>(config)) {}
+-CoupledNetwork::~CoupledNetwork()=default;
++CoupledNetwork::CoupledNetwork(std::unique_ptr<Impl> value):impl(std::move(value)) {}
++CoupledNetwork::~CoupledNetwork(){
++    if(!impl || !impl->pool || impl->trial)return;
++    auto pool=std::move(impl->pool); // cached members never own the pool
++    if(pool.use_count()==1)return;
++    std::lock_guard<std::mutex> guard(pool->lock);
++    for(auto& slot:pool->spare)if(!slot){slot=std::move(impl);break;}
++}
+ const std::vector<PortInfo>& CoupledNetwork::ports() const noexcept { return impl->ports; }
+ double CoupledNetwork::time() const noexcept { return impl->clock.tstart; }
+ double CoupledNetwork::volume() const noexcept { return impl->acceptedVolume; }
+@@ -401,7 +417,14 @@
+ bool CoupledNetwork::hasTrial() const noexcept { return impl->trial.has_value(); }
+ std::unique_ptr<CoupledNetwork> CoupledNetwork::cloneCommitted() const {
+     if(hasTrial())throw std::logic_error("clone requires accepted 1D state");
+-    auto result=std::make_unique<CoupledNetwork>(impl->configuration);
++    std::unique_ptr<Impl> mesh;
++    if(impl->pool){
++        std::lock_guard<std::mutex> guard(impl->pool->lock);
++        for(auto& slot:impl->pool->spare)if(slot){mesh=std::move(slot);break;}
++    }
++    if(!mesh)mesh=std::make_unique<Impl>(impl->configuration);
++    mesh->pool=impl->pool;
++    auto result=std::unique_ptr<CoupledNetwork>(new CoupledNetwork(std::move(mesh)));
+     auto& dst=*result->impl; const auto& src=*impl;
+     if(dst.plan->view().size()!=src.plan->view().size())throw std::logic_error("clone topology mismatch");
+     for(std::size_t k=0;k<src.plan->view().size();++k) {
+--- a/include/eoncardio1d/CoupledNetwork.hpp
++++ b/include/eoncardio1d/CoupledNetwork.hpp
+@@ -182,6 +182,7 @@
+                                   double fraction,std::size_t maxTicks,std::span<const Outlet> loads,
+                                   const PressureWaveform* waveform=nullptr);
+     struct Impl;
++    explicit CoupledNetwork(std::unique_ptr<Impl>);
+     std::unique_ptr<Impl> impl;
+ };
+ // Reusable reference spatial evaluator. Each call supplies the complete

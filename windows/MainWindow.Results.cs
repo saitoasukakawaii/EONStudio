@@ -10,24 +10,78 @@ public partial class MainWindow
 {
     Result? displayed;
     readonly List<Trace> curves=[];
+    readonly Dictionary<string,List<Trace>> channelsByUnit=[];
     static string RunsRoot => Path.Combine(Tools.Home,"runs");
 
     void SetBusy(CancellationTokenSource? job)
     {
         active=job;
         Stop.IsEnabled=job!=null;
+        Stop.Visibility=job!=null?Visibility.Visible:Visibility.Collapsed;
+        RunSettings.IsEnabled=job==null;
         Start.IsEnabled=Validate.IsEnabled=Toolbar.IsEnabled=Explorer.IsEnabled=
             Inspector.IsEnabled=Editor.IsEnabled=job==null;
         ResultTools.IsEnabled=job==null && displayed!=null;
     }
 
+    Window AuditWindow(PeriodicAudit audit)
+    {
+        var window=new Window { Owner=this, Title="周期收敛检查",Width=882,Height=464,MinWidth=660,MinHeight=344,
+            FontFamily=FontFamily,FontSize=13,Foreground=Foreground,Background=System.Windows.Media.Brushes.White,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner };
+        var pane=new DockPanel{Margin=new Thickness(22,18,22,16)};
+        var title=new TextBlock{Text=$"{(audit.Converged?"周期已收敛":"达到拍数上限，未收敛")}   ·   第 {audit.Rows.Count} 拍   ·   连续稳定 {audit.Rows[^1].Stable}/{audit.Required} 拍",
+            FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=audit.Converged?System.Windows.Media.Brushes.Teal:System.Windows.Media.Brushes.DarkOrange};
+        DockPanel.SetDock(title,Dock.Top);pane.Children.Add(title);
+        var hint=new TextBlock{Text="相邻两拍在相同相位逐通道比较。最大归一化误差 ≤ 1 记为稳定一拍。容积差单独列出。\n"+audit.Summary,
+            Margin=new Thickness(0,8,0,16),TextWrapping=TextWrapping.Wrap,LineHeight=21};
+        DockPanel.SetDock(hint,Dock.Top);pane.Children.Add(hint);
+        var bar=new DockPanel{Margin=new Thickness(0,14,0,0)};
+        var jump=new Button{Content="查看所选通道",Style=(Style)FindResource("Primary")};
+        DockPanel.SetDock(jump,Dock.Right);bar.Children.Add(jump);
+        bar.Children.Add(new TextBlock{Text="表中容积差为累计储量变化减外部净流入量。首拍仅作基准。",VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
+        DockPanel.SetDock(bar,Dock.Bottom);pane.Children.Add(bar);
+        var table=new DataGrid{IsReadOnly=true,AutoGenerateColumns=false,CanUserAddRows=false,CanUserSortColumns=false,
+            HeadersVisibility=DataGridHeadersVisibility.Column,SelectionMode=DataGridSelectionMode.Single,
+            Background=System.Windows.Media.Brushes.White,BorderThickness=new Thickness(0),
+            GridLinesVisibility=DataGridGridLinesVisibility.Horizontal,HorizontalGridLinesBrush=(System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#E7EEF8")!,
+            RowHeight=29,ColumnHeaderHeight=32};
+        void Column(string header,string key,double w,string? format=null){
+            table.Columns.Add(new DataGridTextColumn{Header=header,Width=new DataGridLength(w,DataGridLengthUnitType.Star),
+                Binding=new System.Windows.Data.Binding(key){StringFormat=format,TargetNullValue="—"}});
+        }
+        Column("拍数","Cycle",.65);Column("连续稳定","Stable",.91);Column("最大误差","Worst",1.13,"G5");
+        Column("相位","Phase",.64);Column("最大误差通道","Channel",2.35);
+        Column("累计步数","Accepted",.95);Column("拒绝步","Rejected",.78);Column("容积差 (m³)","Budget",1.4,"E3");
+        table.ItemsSource=audit.Rows;
+        void Jump(){
+            if(table.SelectedItem is BeatCheck row&&displayed?.Traces.FirstOrDefault(t=>t.Name==row.Channel) is Trace curve){
+                Channels.SelectedItem=curve;PreviewVisible(true);window.Close();
+            }
+        }
+        table.SelectionChanged+=(_,_)=>jump.IsEnabled=table.SelectedItem is BeatCheck {Cycle:>1};
+        table.SelectedIndex=audit.Rows.Count-1;
+        table.Loaded+=(_,_)=>table.ScrollIntoView(audit.Rows[^1]);
+        jump.Click+=(_,_)=>Jump();table.MouseDoubleClick+=(_,_)=>Jump();
+        table.Resources[SystemColors.InactiveSelectionHighlightBrushKey]=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(224,239,255));
+        table.Resources[SystemColors.InactiveSelectionHighlightTextBrushKey]=Foreground;
+        pane.Children.Add(table);window.Content=new Border{Background=System.Windows.Media.Brushes.White,Child=pane};
+        return window;
+    }
+    void ShowAudit(object sender,RoutedEventArgs e){
+        if(active==null&&displayed?.Audit is PeriodicAudit audit)AuditWindow(audit).ShowDialog();
+    }
+
     void ClearChart()
     {
+        channelsByUnit.Clear();
         displayed=null;
+        AuditButton.Visibility=Visibility.Collapsed;
+        PreviewVisible(false);ComparePanel.Visibility=Visibility.Collapsed;
         curves.Clear();
         Channels.ItemsSource=Comparison.ItemsSource=null;
         ResultTools.IsEnabled=false;
-        ResultSource.Text="运行工程或打开运行历史以查看曲线";
+        ResultSource.Text="拖动端口连线   ·   滚轮缩放   ·   右键拖动画布   ·   F5 运行";
         ResultSource.ToolTip=null;
         ResultSummary.Text="";
         Chart.Plot.Clear();
@@ -37,23 +91,31 @@ public partial class MainWindow
         Chart.Refresh();
     }
 
-    void DisplayResult(Result result,string folder,bool historical)
+    void DisplayResult(Result result,string folder,bool historical,bool zero=false)
     {
         ClearChart();
         displayed=result;
         lastRun=folder;
         ResultSource.Text=(historical ? "历史结果" : "本次运行")+"   ·   "+result.Status+"   ·   "+Path.GetFileName(folder);
-        ResultSource.ToolTip=folder;
+        AuditButton.Visibility=result.Audit==null?Visibility.Collapsed:Visibility.Visible;
+        AuditButton.ToolTip=result.Audit?.Summary;
+        ResultSource.ToolTip=result.Steps is VariableStep steps?$"{result.Status}\n最大归一化步长误差 {steps.Worst:G5}\n{folder}":folder;
         ResultTools.IsEnabled=active==null;
+        ProfileButton.IsEnabled=!zero;
+        CompareRun.Visibility=zero?Visibility.Collapsed:Visibility.Visible;
         Channels.ItemsSource=result.Traces;
-        Channels.SelectedIndex=0;
-        PlotTab.IsActive=true;
+        var bed=result.Traces.FindIndex(t=>t.Name.EndsWith("_bed_arterial_in",StringComparison.Ordinal));
+        Channels.SelectedIndex=Math.Max(0,bed);
+        LogPane.Visibility=Visibility.Collapsed;
+        PreviewVisible(true);
+        FitLater();
     }
 
     void PlotChannel(object sender,SelectionChangedEventArgs e)
     {
         if (displayed==null || Channels.SelectedItem is not Trace trace) return;
         curves.Clear();
+        Channels.ToolTip=trace.Label;
         curves.Add(trace);
         DrawCurves();
     }
@@ -95,7 +157,11 @@ public partial class MainWindow
     {
         if (displayed==null || curves.Count==0) return;
         var main=curves[0];
-        var options=displayed.Traces.Where(t=>!curves.Contains(t) && Waveforms.Compatible(main,t)).ToList();
+        if(!channelsByUnit.TryGetValue(main.Unit,out var candidates)){
+            candidates=displayed.Traces.Where(t=>t.Unit==main.Unit).ToList();
+            channelsByUnit[main.Unit]=candidates;
+        }
+        var options=candidates.Where(t=>!curves.Contains(t)&&Waveforms.Compatible(main,t)).ToList();
         Comparison.ItemsSource=options;
         Comparison.SelectedIndex=options.Count>0 ? 0 : -1;
         Comparison.IsEnabled=OverlayButton.IsEnabled=options.Count>0 && curves.Count<Waveforms.Limit;
@@ -110,9 +176,11 @@ public partial class MainWindow
         {
             var line=Chart.Plot.Add.Scatter(trace.X,trace.Y);
             int suffix=trace.Name.IndexOf(" @ ",StringComparison.Ordinal);
-            line.LegendText=suffix<0 ? trace.Name : trace.Name[..Math.Min(trace.Name.Length,suffix+25)];
+            line.LegendText=suffix<0 ? trace.Caption : trace.Name[..Math.Min(trace.Name.Length,suffix+25)];
+            line.LineWidth=2;
             line.MarkerSize=trace.X.Length>100 ? 0 : 3;
         }
+        Chart.Plot.Legend.FontName="Microsoft YaHei UI";
         if (curves.Count>1) Chart.Plot.ShowLegend();
         else Chart.Plot.HideLegend();
         Chart.Plot.XLabel(displayed.Periodic ? "Phase [s]" : "Time [s]");

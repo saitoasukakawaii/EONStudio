@@ -1,0 +1,569 @@
+{
+  "build": "2026-12-20 FastStep, Windows x64, GCC 12.2.0. HREATS-TFBLAB standalone only.",
+  "sha256": {
+    "previous_cpp": "64284a15058df1797bd960fe2e6b8f63db6faa487e6356791c594a0a26aee147",
+    "current_cpp": "5519463853cd960c0c64bdc2455b1e4c4c1526791f8e92a38c121b613f4e8bf4",
+    "fortran_baseline": "fccb60b90b9da9e3322152b750873d866c30330d30c8ae30e411a0bf3ce0cef9",
+    "mc_fortran_control": "5a4d78153fd94f3b99850da5f7b0e97d4486e1b83bb5c19f7911e2a384746a87",
+    "archive": "879cdc16e0783c41d4681999d8ce4b7e3c9a847aea87808f3b1012b8a8d98a13",
+    "case": "388964e609e1010357c098bca6f460c30f35cf2c52b987bbe03d9e6509a0ccbf",
+    "mc_case": "7371d9e391ec4f0e18a2a1aa4e6195d7573e1a12b0caa7a5143394f49c44426b",
+    "inlet": "1bad7426e63d8e4f4e99ff4f7b9375c6e745d8fc856ae5cee6f69a72d182310e"
+  },
+  "case": {
+    "name": "jcjST55",
+    "vessels": 55,
+    "outlets": 28,
+    "cells": 7415,
+    "cycles": 2,
+    "steps_per_cycle": 16384,
+    "output_stride": 1024,
+    "workers": 8
+  },
+  "seconds": {
+    "previous_cpp": [
+      118.15535680018365,
+      117.5347158999648
+    ],
+    "faststep": [
+      38.86599570000544,
+      38.956722599919885
+    ],
+    "median_speedup": 3.028551017606572,
+    "mc": 45.94485140009783
+  },
+  "microbenchmark": {
+    "outlets": 28,
+    "ring_length": 16384,
+    "slots": 2048,
+    "seconds": {
+      "scalar": [
+        0.401508,
+        0.401973,
+        0.416024
+      ],
+      "batch": [
+        0.298034,
+        0.300882,
+        0.30065
+      ],
+      "batch-7": [
+        0.114283,
+        0.133589,
+        0.11429
+      ]
+    },
+    "median_batch_speedup": 1.3370131382005657,
+    "median_threaded_speedup": 3.517131857555342
+  },
+  "wk9": {
+    "cells": 64,
+    "nsteps": 8192,
+    "workers": 1,
+    "identical_files": 36,
+    "previous_seconds": 0.3855274999514222,
+    "seconds": 0.36680219997651875
+  },
+  "cpp_comparison": {
+    "files": 266,
+    "different_files": 0,
+    "over_tolerance": 0
+  },
+  "fortran_legacy": {
+    "fields": {
+      "Z": {
+        "files": 9,
+        "samples": 147456,
+        "max_absolute": 2.1910136514636292e-07,
+        "max_relative_to_peak": 1.6177940829307105e-12
+      },
+      "Y": {
+        "files": 9,
+        "samples": 147456,
+        "max_absolute": 1.9673151996357774e-13,
+        "max_relative_to_peak": 5.981301514196515e-15
+      },
+      "P": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.00149992009937705,
+        "max_relative_to_peak": 6.408059007197474e-08
+      },
+      "Q": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 1.0000000000021927e-10,
+        "max_relative_to_peak": 8.48876257612037e-07
+      },
+      "A": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.0,
+        "max_relative_to_peak": 0.0
+      },
+      "U": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 2.1689999999546794e-07,
+        "max_relative_to_peak": 3.812447369756719e-07
+      },
+      "pL": {
+        "files": 28,
+        "samples": 917504,
+        "max_absolute": 4.979799999915713e-06,
+        "max_relative_to_peak": 5.338872258034185e-08
+      }
+    },
+    "failures": [
+      {
+        "file": "results/LeftFemoralB_P.dat",
+        "maximum": 0.00149992009937705,
+        "peak": 23406.777273623,
+        "relative": 6.408059007197474e-08
+      },
+      {
+        "file": "results/AbdominalAortaD_U.dat",
+        "maximum": 1.5399999997445235e-08,
+        "peak": 0.6844945927,
+        "relative": 2.2498351574553254e-08
+      },
+      {
+        "file": "results/AbdominalAortaE_U.dat",
+        "maximum": 1.2900000012638912e-08,
+        "peak": 0.7413071502,
+        "relative": 1.740169376372341e-08
+      },
+      {
+        "file": "results/InferiorMesenteric_U.dat",
+        "maximum": 1.2799999990487088e-08,
+        "peak": 0.6231065188,
+        "relative": 2.0542234119356943e-08
+      },
+      {
+        "file": "results/LeftFemoralA_U.dat",
+        "maximum": 1.0600000016625089e-08,
+        "peak": 0.7412519397,
+        "relative": 1.4300131235966987e-08
+      },
+      {
+        "file": "results/LeftFemoralB_U.dat",
+        "maximum": 2.1689999999546794e-07,
+        "peak": 0.5689258866,
+        "relative": 3.812447369756719e-07
+      },
+      {
+        "file": "results/RightAnteriorTibal_U.dat",
+        "maximum": 5.2999999944347564e-09,
+        "peak": 0.4314108485,
+        "relative": 1.2285272873555836e-08
+      },
+      {
+        "file": "results/RightDeepFemoral_U.dat",
+        "maximum": 8.500000009403763e-09,
+        "peak": 0.6288246033,
+        "relative": 1.351728282385379e-08
+      },
+      {
+        "file": "results/RightFemoralB_U.dat",
+        "maximum": 3.0400000003427685e-08,
+        "peak": 0.5689258866,
+        "relative": 5.343402492212715e-08
+      },
+      {
+        "file": "results/RightInternalIliac_U.dat",
+        "maximum": 7.600000004326368e-09,
+        "peak": 0.6195882416,
+        "relative": 1.2266210838185746e-08
+      },
+      {
+        "file": "results/RightPosteriorTibal_U.dat",
+        "maximum": 5.2999999944347564e-09,
+        "peak": 0.4314108485,
+        "relative": 1.2285272873555836e-08
+      },
+      {
+        "file": "results/Gastric_pL.dat",
+        "maximum": 9.387999995169594e-07,
+        "peak": 78.0412344897,
+        "relative": 1.2029538046849625e-08
+      },
+      {
+        "file": "results/InferiorMesenteric_pL.dat",
+        "maximum": 2.9977000011172095e-06,
+        "peak": 89.075984467,
+        "relative": 3.3653290716396945e-08
+      },
+      {
+        "file": "results/Intercostals_pL.dat",
+        "maximum": 8.579000017050475e-07,
+        "peak": 79.6859675328,
+        "relative": 1.0766010983702021e-08
+      },
+      {
+        "file": "results/LeftAnteriorTibal_pL.dat",
+        "maximum": 8.831999999958651e-07,
+        "peak": 77.3806350684,
+        "relative": 1.141370834208284e-08
+      },
+      {
+        "file": "results/LeftDeepFemoral_pL.dat",
+        "maximum": 1.51929999958611e-06,
+        "peak": 95.5424584871,
+        "relative": 1.590183070065382e-08
+      },
+      {
+        "file": "results/LeftInternalIliac_pL.dat",
+        "maximum": 3.361500002796447e-06,
+        "peak": 93.274380042,
+        "relative": 3.603883511509608e-08
+      },
+      {
+        "file": "results/LeftPosteriorTibal_pL.dat",
+        "maximum": 8.831999999958651e-07,
+        "peak": 77.3806350684,
+        "relative": 1.141370834208284e-08
+      },
+      {
+        "file": "results/LeftRenal_pL.dat",
+        "maximum": 1.965700000994275e-06,
+        "peak": 86.3684059318,
+        "relative": 2.275947992540781e-08
+      },
+      {
+        "file": "results/RightAnteriorTibal_pL.dat",
+        "maximum": 1.0119000000002876e-06,
+        "peak": 77.3806350684,
+        "relative": 1.3076915162376563e-08
+      },
+      {
+        "file": "results/RightDeepFemoral_pL.dat",
+        "maximum": 1.8274999997736074e-06,
+        "peak": 95.5424584871,
+        "relative": 1.912762167429838e-08
+      },
+      {
+        "file": "results/RightInternalIliac_pL.dat",
+        "maximum": 4.979799999915713e-06,
+        "peak": 93.274380042,
+        "relative": 5.338872258034185e-08
+      },
+      {
+        "file": "results/RightPosteriorTibal_pL.dat",
+        "maximum": 1.0119000000002876e-06,
+        "peak": 77.3806350684,
+        "relative": 1.3076915162376563e-08
+      },
+      {
+        "file": "results/RightRenal_pL.dat",
+        "maximum": 1.6705000014383131e-06,
+        "peak": 85.8036755433,
+        "relative": 1.9468862969574202e-08
+      },
+      {
+        "file": "results/Splenic_pL.dat",
+        "maximum": 8.120999979155386e-07,
+        "peak": 79.3888514488,
+        "relative": 1.0229395980609238e-08
+      },
+      {
+        "file": "results/SuperiorMesenteric_pL.dat",
+        "maximum": 1.487900000540776e-06,
+        "peak": 85.6385796741,
+        "relative": 1.7374178859610014e-08
+      }
+    ]
+  },
+  "fortran_mc": {
+    "fields": {
+      "Z": {
+        "files": 9,
+        "samples": 147456,
+        "max_absolute": 2.1910136514636292e-07,
+        "max_relative_to_peak": 1.6177940829307105e-12
+      },
+      "Y": {
+        "files": 9,
+        "samples": 147456,
+        "max_absolute": 1.9673151996357774e-13,
+        "max_relative_to_peak": 5.981301514196515e-15
+      },
+      "P": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 3.001332515850663e-10,
+        "max_relative_to_peak": 1.5778993860667097e-14
+      },
+      "Q": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.0,
+        "max_relative_to_peak": 0.0
+      },
+      "A": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.0,
+        "max_relative_to_peak": 0.0
+      },
+      "U": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.0,
+        "max_relative_to_peak": 0.0
+      },
+      "pL": {
+        "files": 28,
+        "samples": 917504,
+        "max_absolute": 1.000017846308765e-10,
+        "max_relative_to_peak": 1.5421776854239995e-12
+      }
+    },
+    "failures": []
+  },
+  "diagnostic_zero_term_replay": {
+    "fields": {
+      "Z": {
+        "files": 9,
+        "samples": 147456,
+        "max_absolute": 2.1910136514636292e-07,
+        "max_relative_to_peak": 1.6177940829307105e-12
+      },
+      "Y": {
+        "files": 9,
+        "samples": 147456,
+        "max_absolute": 1.9673151996357774e-13,
+        "max_relative_to_peak": 5.981301514196515e-15
+      },
+      "P": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.00014398059829545673,
+        "max_relative_to_peak": 6.96925636988132e-09
+      },
+      "Q": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.0,
+        "max_relative_to_peak": 0.0
+      },
+      "A": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 0.0,
+        "max_relative_to_peak": 0.0
+      },
+      "U": {
+        "files": 55,
+        "samples": 19397,
+        "max_absolute": 1.6999999997990844e-08,
+        "max_relative_to_peak": 2.9880869192973093e-08
+      },
+      "pL": {
+        "files": 28,
+        "samples": 917504,
+        "max_absolute": 3.8242999984561266e-06,
+        "max_relative_to_peak": 4.1000540520710014e-08
+      }
+    },
+    "failures": [
+      {
+        "file": "results/AbdominalAortaD_U.dat",
+        "maximum": 1.2200000010231804e-08,
+        "peak": 0.6844945927,
+        "relative": 1.7823369447096298e-08
+      },
+      {
+        "file": "results/AbdominalAortaE_U.dat",
+        "maximum": 9.800000005943943e-09,
+        "peak": 0.7413071502,
+        "relative": 1.321989138146039e-08
+      },
+      {
+        "file": "results/LeftDeepFemoral_U.dat",
+        "maximum": 6.600000004852724e-09,
+        "peak": 0.6288246033,
+        "relative": 1.0495772541685987e-08
+      },
+      {
+        "file": "results/LeftExternalIliac_U.dat",
+        "maximum": 1.4899999983830625e-08,
+        "peak": 0.7394468077,
+        "relative": 2.0150198538521087e-08
+      },
+      {
+        "file": "results/LeftFemoralA_U.dat",
+        "maximum": 1.4600000014519665e-08,
+        "peak": 0.7412519397,
+        "relative": 1.9696407162763833e-08
+      },
+      {
+        "file": "results/LeftFemoralB_U.dat",
+        "maximum": 1.6200000001187487e-08,
+        "peak": 0.5689258866,
+        "relative": 2.8474710648168083e-08
+      },
+      {
+        "file": "results/LeftInternalIliac_U.dat",
+        "maximum": 6.90000000191926e-09,
+        "peak": 0.6195882416,
+        "relative": 1.1136428257742552e-08
+      },
+      {
+        "file": "results/RightExternalIliac_U.dat",
+        "maximum": 1.5300000016926774e-08,
+        "peak": 0.7394468077,
+        "relative": 2.0691143511074722e-08
+      },
+      {
+        "file": "results/RightFemoralB_U.dat",
+        "maximum": 1.6999999997990844e-08,
+        "peak": 0.5689258866,
+        "relative": 2.9880869192973093e-08
+      },
+      {
+        "file": "results/InferiorMesenteric_pL.dat",
+        "maximum": 1.2908000002198605e-06,
+        "peak": 89.075984467,
+        "relative": 1.4490998981864338e-08
+      },
+      {
+        "file": "results/LeftDeepFemoral_pL.dat",
+        "maximum": 1.5385999998507316e-06,
+        "peak": 95.5424584871,
+        "relative": 1.610383513481047e-08
+      },
+      {
+        "file": "results/LeftInternalIliac_pL.dat",
+        "maximum": 3.8242999984561266e-06,
+        "peak": 93.274380042,
+        "relative": 4.1000540520710014e-08
+      },
+      {
+        "file": "results/RightInternalIliac_pL.dat",
+        "maximum": 1.1225000000614216e-06,
+        "peak": 93.274380042,
+        "relative": 1.2034387144208059e-08
+      }
+    ]
+  },
+  "cpp_legacy_vs_mc_max_absolute": {
+    "Z": 0.0,
+    "Y": 0.0,
+    "P": 27.36465383560062,
+    "Q": 3.352000000000002e-07,
+    "A": 4.6200000000006436e-08,
+    "U": 0.0034520998000000004,
+    "pL": 0.6602556147
+  },
+  "instrumented_vs_fortran": {
+    "first_difference": {
+      "yy0": {
+        "step": 1,
+        "node": 7,
+        "cpp": 12.63738020463261,
+        "reference": 12.637380204632615
+      },
+      "W2M": {
+        "step": 149,
+        "node": 28,
+        "cpp": 0.010125006663906484,
+        "reference": 0.010125006663907421
+      },
+      "iterations": null,
+      "area": {
+        "step": 148,
+        "node": 28,
+        "cpp": 7.073326780584222e-06,
+        "reference": 7.073326780584221e-06
+      },
+      "pL": {
+        "step": 150,
+        "node": 28,
+        "cpp": 0.624767139280179,
+        "reference": 0.6247671392797417
+      },
+      "QStar": {
+        "step": 1,
+        "node": 17,
+        "cpp": 3.3159243319849344e-07,
+        "reference": 3.315924331984934e-07
+      },
+      "weighted_history": {
+        "step": 16385,
+        "node": 7,
+        "cpp": 0.015415575662720001,
+        "reference": 0.01541557566266756
+      },
+      "residual": {
+        "step": 1,
+        "node": 28,
+        "cpp": 8.035576197495953e-11,
+        "reference": 8.035575850551258e-11
+      }
+    },
+    "first_period_exact": false,
+    "different_zero_terms": 21,
+    "maximum_zero_term_difference": 2.842170943040401e-14,
+    "pL_first_period_maximum": 4.0712780489116085e-06,
+    "first_active_history_difference_maximum": 3.763322986571893e-12,
+    "iteration_count_mismatches": 0
+  },
+  "replay_vs_fortran": {
+    "first_difference": {
+      "yy0": null,
+      "W2M": {
+        "step": 16386,
+        "node": 12,
+        "cpp": 0.015410965775152783,
+        "reference": 0.015410965775152781
+      },
+      "iterations": null,
+      "area": {
+        "step": 16385,
+        "node": 17,
+        "cpp": 7.823380803943453e-05,
+        "reference": 7.823380803943455e-05
+      },
+      "pL": {
+        "step": 16385,
+        "node": 17,
+        "cpp": -2.1640720962485025,
+        "reference": -2.1640720962482574
+      },
+      "QStar": {
+        "step": 16385,
+        "node": 7,
+        "cpp": 2.512713650435513e-07,
+        "reference": 2.512713650435508e-07
+      },
+      "weighted_history": {
+        "step": 16385,
+        "node": 7,
+        "cpp": 0.015415575662667606,
+        "reference": 0.01541557566266756
+      },
+      "residual": {
+        "step": 16385,
+        "node": 7,
+        "cpp": 3.5054736891027005e-12,
+        "reference": 3.505501444678316e-12
+      }
+    },
+    "first_period_exact": true,
+    "different_zero_terms": 0,
+    "maximum_zero_term_difference": 0.0,
+    "pL_first_period_maximum": 0.0,
+    "first_active_history_difference_maximum": 8.770761894538737e-15,
+    "iteration_count_mismatches": 0
+  },
+  "package_checks": {
+    "archive_files": 842,
+    "engine_checksums": 342,
+    "PE_files": 495,
+    "CCA_steps": [
+      16384,
+      16000,
+      16001
+    ]
+  }
+}

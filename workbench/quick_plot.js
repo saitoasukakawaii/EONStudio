@@ -1,3 +1,4 @@
+import {plotView} from "./unit_system.js";
 import {add,preview} from "./studio_results.js";
 
 export function quickPlot(out,...specs){
@@ -10,13 +11,18 @@ export function quickPlot(out,...specs){
     const canvas=add(box,"canvas"),legend=add(box,"div");
     canvas.width=900;canvas.height=400;canvas.style.cssText="display:block;width:100%;max-width:760px";
     list.onchange=()=>{
-        const spec=specs[list.value];
+        const spec=plotView(specs[list.value]);
         channel.replaceChildren(new Option("全部曲线","all"));
         spec.series.forEach((s,i)=>channel.add(new Option(s.name,i)));
         if(spec.series.length>8)channel.value="0";
         channel.onchange=()=>preview(canvas,legend,channel.value==="all"?spec:{...spec,series:[spec.series[channel.value]]});
         channel.onchange();
     };
+    box.refreshUnits=()=>{
+        specs.forEach((s,i)=>list.options[i].textContent=s.title+" · "+plotView({...s,series:[]}).ylabel);
+        const old=channel.value;list.onchange();
+        if(old){channel.value=old;channel.onchange();}
+    };
     open.onclick=()=>canvas.ondblclick();
-    list.onchange();
+    box.refreshUnits();
 }

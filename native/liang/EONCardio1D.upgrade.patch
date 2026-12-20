@@ -1,0 +1,159 @@
+--- a/Artery.cpp
++++ b/Artery.cpp
+@@ -191,7 +191,17 @@
+     if(node["reflection_about_pd"] && !node["RT"])invalid("reflection_about_pd requires RT");
+     const auto kind = configValue(node, "vesselType", std::string("artery"),
+                                   node["label"].as<std::string>());
++    if(node["contact_ratio"] || node["open_ratio"] || node["contact_face"]){
++        if(kind!="cuff" || !node["liang_level"] || !node["contact_ratio"] || !node["open_ratio"])
++            invalid("Contact requires Liang and both contact_ratio and open_ratio");
++        contactRatio=node["contact_ratio"].as<double>();
++        openRatio=node["open_ratio"].as<double>();
++        cuffFace=node["contact_face"].as<int>(M/2);
++        if(!(0<contactRatio && contactRatio<openRatio && openRatio<1 && cuffFace>0 && cuffFace<M))
++            invalid("Invalid contact ratios or contact face");
++    }
+     if (kind == "cuff") {
++        if(!cuffFace)cuffFace=M/2;
+         EType = CUFF;
+         if (!config["Cuff"] || !node["Pinit"] || node["inlet"] || node["outletType"] ||
+             node["pressurization"] || node["wellBalancedArtery"] || node["stenosis"] ||
+@@ -1258,6 +1268,31 @@
+ 
+ 
+     if (isVein() || isCuff() || wellBalancedArtery) {
++        // Optional engineering closure at one specified interior face.
++        // Blend the shared HLL flux with two mirrored, impermeable walls.
++        // Both adjacent cells use the SAME volume flux. Wall reactions are
++        // one-sided, so a sealed face can sustain a jump in pressure.
++        double leftReaction=0.,rightReaction=0.;
++        if(isCuff() && cuffFace>0){
++            const int j=cuffFace;
++            double aperture=1.;
++            if(contactRatio>0. && Pext[j-1]-memory(j-1)>Pext0 &&
++                                  Pext[j]-memory(j)>Pext0){
++                const double r=std::max(A[j-1]/A0[j-1],A[j]/A0[j]);
++                const double z=std::clamp((r-contactRatio)/(openRatio-contactRatio),0.,1.);
++                aperture=z*z*(3-2*z);
++                if(aperture<1.){
++                    const auto wallFlux=[&](double a,double q){
++                        const double speed=std::abs(q)/a+cuff.speed(a,A0Interface[j],rho);
++                        return q*q/a+cuff.phi(a,A0Interface[j],rho)+speed*q;
++                    };
++                    leftReaction=(1-aperture)*(wallFlux(cellAr_hat[j-1],cellQr_hat[j-1])-fluxQ[j]);
++                    rightReaction=(1-aperture)*(wallFlux(cellAl_hat[j],-cellQl_hat[j])-fluxQ[j]);
++                    fluxA[j]*=aperture;
++                }
++            }
++            cuffSample={aperture,fluxA[j]};
++        }
+         const auto facePressure = [&](double a,int j) {
+             if (isCuff()) return cuffFacePressure(j)+cuff.pressure(a,A0Interface[j]);
+             return isVein() ? vein::pressure(a,A0Interface[j],betaInterface[j])
+@@ -1287,11 +1322,12 @@
+                 geometry = equilibrium(i+1) - equilibrium(i);
+             }
+             RHSA[i] = -(fluxA[i+1]-fluxA[i])/dx;
+-            RHSQ[i] = (geometry - (fluxQ[i+1]-fluxQ[i]))/dx + Cf*qm/am;
++            const double correction=i+1==cuffFace ? -leftReaction : (i==cuffFace ? rightReaction : 0.);
++            const double drive=(geometry-(fluxQ[i+1]-fluxQ[i])+correction)/dx;
++            RHSQ[i] = drive + Cf*qm/am;
+             if(isCuff() && cuff.wall.liang.active() && am<A0[i]){
+                 // Eq. (4). Backward friction solve at the predicted midpoint
+                 // area prevents an explicit A^-2 restriction in a collapsed cell.
+-                const double drive=(geometry-(fluxQ[i+1]-fluxQ[i]))/dx;
+                 const double lambda=-Cf*A0[i]/(am*am);
+                 RHSQ[i]=(drive-lambda*Q[i])/(1+dt*lambda);
+             }
+--- a/include/Artery.h
++++ b/include/Artery.h
+@@ -70,6 +70,10 @@
+     StiffnessType EType;
+     bool mcReconstruction=false; // opt-in symmetric slope, legacy is default
+     eon::cardio1d::CuffLaw cuff;
++    // A single internal face may model local occlusion, disabled by default.
++    int cuffFace=0;
++    double contactRatio=0., openRatio=0.;
++    struct FaceSample {double aperture=1., flux=0.;} cuffSample;
+     std::vector<double> cuffMemory; // Pa, Pt - (tau_e/tau_s) phi(A)
+     double memory(int i) const {return cuffMemory.empty()?0.:cuffMemory[i];}
+     // Boundary solvers read the adjacent cell's Pext at either endpoint.
+--- a/include/eoncardio1d/CuffDriver.hpp
++++ b/include/eoncardio1d/CuffDriver.hpp
+@@ -17,9 +17,10 @@
+     std::array<std::vector<double>,12> fields;
+     std::vector<double> previousArea, external, memory;
+     double a0,am,q0,qm,maxSpeed,c0d;
++    Artery::FaceSample faceSample;
+     int badCell;
+     explicit SavedVessel(Artery& v) : a0(v.A0Star),am(v.AMStar),q0(v.Q0Star),qm(v.QMStar),
+-        maxSpeed(v.maxCharacteristicSpeed),c0d(v.C0D),badCell(v.badCell) {
++        maxSpeed(v.maxCharacteristicSpeed),c0d(v.C0D),faceSample(v.cuffSample),badCell(v.badCell) {
+         auto f=mutableFields(v);
+         for (std::size_t i=0;i<f.size();++i) fields[i].assign(f[i].begin(),f[i].end());
+         memory=v.cuffMemory;
+@@ -33,6 +34,7 @@
+         if (v.isCuff()) std::copy(external.begin(),external.end(),v.Pext.begin());
+         if (v.visco) std::copy(previousArea.begin(),previousArea.end(),v.visco->previousArea.begin());
+         v.A0Star=a0; v.AMStar=am; v.Q0Star=q0; v.QMStar=qm;
++        v.cuffSample=faceSample;
+         v.maxCharacteristicSpeed=maxSpeed; v.C0D=c0d; v.badCell=badCell;
+     }
+ };
+@@ -120,6 +122,8 @@
+                     std::max(pos-.5*v->dx,0.))/v->dx,0.,1.):1.;
+                 s.volumeWeight.push_back(protocol_.liang ? v->cuff.wall.transmission*overlap : s.transfer.back());
+             }
++            if(v->contactRatio>0 && (!(s.transfer[v->cuffFace-1]>0.) || !(s.transfer[v->cuffFace]>0.)))
++                throw std::invalid_argument("Contact face must lie within the loaded region");
+             s.reference_ml = s.weightedVolume();
+             s.initial_ml = s.volume();
+             segments_.push_back(std::move(s));
+@@ -175,6 +179,14 @@
+         for (std::size_t j=0;j<segments_.size();++j) {
+             const auto& v=*segments_[j].vessel;
+             auto& sample=window.segments.at(j);
++            sample.face=v.cuffFace;
++            sample.aperture=v.cuffSample.aperture;
++            sample.faceFlow=v.cuffSample.flux;
++            sample.faceVolume+=sample.faceFlow*dt;
++            if(sample.aperture==0.){
++                sample.closedSeconds+=dt;
++                sample.leak+=std::abs(sample.faceFlow)*dt;
++            }
+             const auto k=sample.cell;
+             sample.sample(end,dt,v.Aold[k],v.A0[k],(v.cuff.pressure(v.Aold[k],v.A0[k])+v.memory(k))/cuff::pa_per_mmhg,v.Qold[k]);
+         }
+--- a/include/eoncardio1d/CuffWindow.hpp
++++ b/include/eoncardio1d/CuffWindow.hpp
+@@ -25,6 +25,8 @@
+         std::size_t vessel=0, cell=0;
+         double area=0., ratio=0., ptmMmHg=0., flow=0.;
+         double compressedSeconds=0., peakRadialVelocity=0., peakTime=0.;
++        int face=0;
++        double aperture=1., faceFlow=0., faceVolume=0., closedSeconds=0., leak=0.;
+         void sample(double end,double dt,double a,double a0,double ptm,double q) {
+             // Integrate time below A0 with a linear area interpolant.
+             if (area<a0 && a<a0) compressedSeconds+=dt;
+--- a/RunOutput.cpp
++++ b/RunOutput.cpp
+@@ -202,7 +202,7 @@
+              "last_mid_s,last_head_Pa,peak_jump_Pa,peak_s,peak_vessel,peak_at_start,peak_speed_m_s\n";
+     segments.open(directory/"cuff_segments.csv");
+     segments << "start_s,end_s,vessel,cell,cuff_mmhg,area_m2,area_ratio,ptm_mmhg,flow_m3_s,"
+-                "compressed_s,peak_radial_velocity_m_s,peak_s\n";
++                "compressed_s,peak_radial_velocity_m_s,peak_s,face,aperture,face_flux_m3_s,face_volume_m3,closed_s,closed_leak_m3\n";
+ }
+ 
+ void CuffOutput::write(const eon::cardio1d::CuffWindow& window,double end,double pressureMmHg) {
+@@ -219,7 +219,9 @@
+     for (const auto& s : window.segments)
+         segments << start << ',' << end << ',' << s.vessel << ',' << s.cell << ',' << pressureMmHg
+                  << ',' << s.area << ',' << s.ratio << ',' << s.ptmMmHg << ',' << s.flow
+-                 << ',' << s.compressedSeconds << ',' << s.peakRadialVelocity << ',' << s.peakTime << '\n';
++                 << ',' << s.compressedSeconds << ',' << s.peakRadialVelocity << ',' << s.peakTime
++                 << ',' << s.face << ',' << s.aperture << ',' << s.faceFlow << ',' << s.faceVolume
++                 << ',' << s.closedSeconds << ',' << s.leak << '\n';
+     start=end;
+ }
+ 

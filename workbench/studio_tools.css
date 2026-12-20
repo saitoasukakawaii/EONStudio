@@ -1,5 +1,8 @@
 body #studio-tools,body .studio-example{box-sizing:border-box;border:1px solid #c3d3df;border-radius:12px;color:#173850;background:#f8fbfe;padding:22px;max-height:92vh;overflow:auto;font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif}
 #studio-tools{width:min(560px,94vw);max-width:94vw}
+body #module-menu{position:fixed;inset:auto;margin:0;padding:4px;border:1px solid #c4d3df;border-radius:7px;background:white;box-shadow:0 5px 20px #17385026}
+body #module-menu button{display:block;float:none;text-align:left;width:100%;min-width:145px;color:#173850;background:white;padding:8px 14px;border:0}
+body #module-menu button:is(:focus,:hover){background:#edf5fb;outline:none}
 body .studio-example{width:min(1180px,94vw);max-width:94vw}
 body #studio-tools button{float:none}
 body.studio-pure-tree #plot:empty{display:none}
@@ -32,4 +35,262 @@ body .studio-tree #tree-data{display:block;box-sizing:border-box;width:100%;padd
 body .studio-tree .research-row{flex-wrap:wrap;gap:8px}
 body .studio-tree input[type=number]:not(.artery-grid input){width:84px}
 body .studio-tree input[type=file]{max-width:200px}
+.studio-tree .topo-stage{display:block;box-sizing:border-box;width:100%;height:clamp(246px,39vh,470px);border:1px solid #b8cfdc;border-radius:8px;background:radial-gradient(#ccdee8 1px,transparent 1px) 0 0 / 18px 18px,#f7fbfd;cursor:grab;touch-action:none;user-select:none}
+.studio-tree .topo-stage:focus{outline:2px solid #92bfd3;outline-offset:-2px}
+.studio-tree .topo-stage g[data-vessel] rect{fill:white;stroke:#7ba7bb;stroke-width:1.4}
+.studio-tree .topo-stage g[data-vessel]:hover rect,.studio-tree .topo-stage g.chosen rect{fill:#dff6f0;stroke:#12897c;stroke-width:2}
+.studio-tree .topo-stage text{font:600 12px "Segoe UI",sans-serif;fill:#183d57;pointer-events:none}
+.studio-tree .topo-stage .sub{fill:#486e83;font:11px "Segoe UI",sans-serif}
+.studio-tree .topo-stage [data-end]{cursor:crosshair;stroke:#176a78;stroke-width:2}
+.studio-tree .topo-stage [data-end]:hover{stroke:#e07b20;stroke-width:4}
+.studio-tree .topo-note{font-size:13px;color:#155e67;padding:6px 0}
+body .studio-tree .topo-bar{gap:5px;margin:8px 0}
+body .studio-tree .topo-bar button{padding:5px 8px;font-size:13px}
+body .studio-tree .topo-bar [data-act=delete]{color:#a43027}
+body .studio-tree > .artery-grid{max-height:24vh}
+body .research-dialog.studio-junction{width:min(520px,90vw);padding:20px;color:#23425c}
+.studio-junction input{width:74px}
+.studio-junction .junction-hint{background:#edf6f9;line-height:1.65;padding:12px}
+.studio-tree .source-note{margin-bottom:10px}
+.studio-tree .wave-library{border-bottom:1px solid #cddfe6;padding-bottom:6px;margin-bottom:8px}
+.studio-tree .wave-library select{max-width:260px}
+.studio-tree .wave-library input{max-width:160px}
+.studio-tree .wave-library .research-row{margin:4px 0}
 @media(max-width:760px){.studio-tree .boundary-editor{grid-template-columns:1fr}}
+
+/* Reserve no plot height until monitoring or a real result is available. */
+body.flat-workbench footer #plot:empty,
+body.flat-workbench footer:has(#plot:empty):has(#joint-profile[hidden])>p:last-child{display:none}
+@media(min-width:851px){
+  body.flat-workbench:has(footer #plot:empty):has(#native-monitor[hidden]):has(#plot-controls[hidden]):has(#periodic-controls[hidden]):has(#compile-details[hidden]){
+    display:flex;flex-direction:column;min-height:100dvh
+  }
+  body.flat-workbench:has(footer #plot:empty) main{flex:1 0 370px;min-height:370px;height:auto}
+  body.flat-workbench:has(footer #plot:empty) footer{padding-block:6px}
+}
+
+.studio-tree .boundary-editor>div{min-width:0}
+.studio-tree #tree-port{width:100%;height:100%;min-height:165px;max-height:420px}
+.studio-tree #load-controls{padding:0 0 8px}
+.studio-tree #load-controls select{max-width:100%}
+.studio-tree #load-body small{display:block;line-height:1.55;color:#496076;margin-top:6px}
+.load-fields,.load-ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:8px;margin:10px 0}
+.load-fields label{display:flex;flex-direction:column;font-size:12px;gap:4px}
+.studio-tree .load-fields input[type=number]{width:100%;min-width:0}
+.load-fields input:invalid,.load-sections input:invalid{border-color:#b43828;background:#fff5f4}
+.load-sections,.load-ports{max-height:245px;overflow:auto}
+.load-sections table{font-variant-numeric:tabular-nums;background:white;white-space:nowrap;border-collapse:collapse}
+.load-sections th{position:sticky;top:0;background:#dbe7f0;padding:5px}
+.load-sections td{padding:4px;border-bottom:1px solid #dbe6ef}
+.studio-tree .load-sections input[type=number]{min-width:145px;width:180px}
+.studio-tree .load-sections label{font-size:0}
+.studio-tree .load-sections input{font-size:13px}
+.load-batch{border:1px solid #c6d8e3;background:white;border-radius:6px}
+.load-ports{grid-template-columns:repeat(auto-fit,minmax(235px,1fr))}
+.load-ports label{font-size:12px}
+.studio-tree #wave-controls[hidden],.studio-tree #load-step[hidden]{display:none}
+
+.studio-tree #tree-simulation{scroll-margin-top:66px;padding:10px 12px;border:1px solid #c6d9e6;background:#f4f9fb;border-radius:8px}
+.studio-tree #tree-period{font-size:13px;color:#125f66}
+.studio-tree #tree-preset-info:not(:empty){color:#17645d;margin-top:5px}
+.studio-tree #tree-ten[hidden],.studio-tree #tree-cancel[hidden],.studio-tree #tree-wave-result[hidden],.studio-tree #wave-controls label[hidden]{display:none}
+.studio-tree .artery-results>.research-save{margin-right:8px}
+
+/* Workbench boundaries and the shared 0D/1D editor. */
+.bc-head{font-size:13px;color:#22645c;margin:15px 0 7px}
+.node.boundary-module,.palette-item[data-type^="BC_"]{background:#e7f6f3;border-color:#56a99a}
+.network-port-label.connected{color:#106357;font-weight:650}
+.port.connected:not(.active){background:#2c997a;border-color:#14614e}
+dialog.bc-dialog{width:min(780px,94vw);height:auto;max-height:88vh;overflow:auto;padding:20px}
+.bc-dialog .research-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
+.bc-dialog .research-row:first-child{justify-content:space-between}
+.bc-dialog input[type=number]{width:140px}
+.bc-dialog textarea{width:100%;min-height:140px;resize:vertical;line-height:1.55;font:14px Consolas,monospace}
+.bc-dialog [hidden],#wave-controls [hidden]{display:none!important}
+.bc-dialog [role=status]{color:#b33a30;white-space:pre-wrap}
+.bc-zero{display:grid;gap:5px;margin:8px 0}
+#load-controls select:disabled{opacity:1;color:#175849;max-width:100%}
+#load-body input[readonly]{background:#f1f6f8}
+#edit-bc{display:block;margin:10px 0}
+
+/* Shared canvas. Keep the solver choice and its reason alongside Run. */
+.studio-unified #solver-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:7px 14px;border-bottom:1px solid #ccdbe5;background:#f5f9fb;color:#19374d;font-size:13px}
+.studio-unified #solver-bar label{font-weight:600}
+#solver-mode,.palette-search>*{font:inherit;border:1px solid #a6bbca;border-radius:5px;padding:5px 7px;background:white;color:#19374d}
+#solver-bar #solver-route{flex:1 1 200px;font-weight:550;color:#126552;line-height:1.4}
+#solver-bar #solver-route.warning{color:#995120}
+#solver-bar #run{background:#087466;color:white;min-width:86px}
+#solver-bar #run:disabled{opacity:.48}
+#solver-bar button{padding:5px 10px;font:inherit;white-space:nowrap}
+#studio-examples{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+#studio-examples select{max-width:145px}
+.studio-unified .palette-search{display:grid;gap:6px;position:sticky;top:0;background:white;z-index:2;padding:5px 0}
+.studio-unified .palette-search>*{width:100%;min-width:0}
+.studio-unified #palette{display:block}
+.studio-unified #palette h3{font-size:12px;font-weight:650;color:#375774;padding-top:10px;border-top:1px solid #d9e3ea;margin:10px 0 7px}
+.studio-unified :is(#palette,#solver-bar) [hidden],#zero-result[hidden]{display:none!important}
+.studio-unified .studio-slot{position:absolute;left:12px;font-size:12px}
+.studio-unified .node .port.in.p{left:-8px;right:auto}
+.studio-unified #zero-result{padding:14px;background:white;border:1px solid #c0d3de;border-radius:7px}
+.studio-unified #zero-result .quick-plot{width:min(100%,800px)}
+.studio-unified .unified-fields .in-section,.studio-unified .unified-fields .in-heading-row{margin:8px 0;font-weight:600}
+.studio-unified .unified-fields .in-section label{font-weight:400;font-size:12px}
+.studio-unified .unified-fields .in-control{display:flex;align-items:center;gap:4px;max-width:62%}
+.studio-unified .unified-fields .in-control input,.studio-unified .unified-fields select{min-width:0;max-width:100%}
+.studio-unified .unified-fields .in-unit{font-size:11px}
+.studio-unified .unified-fields svg{max-width:100%;max-height:95px}
+.studio-unified:not([data-solver=mixed]) #coupling-controls,.studio-unified:not([data-solver=mixed]) #manifest{display:none}
+
+.studio-unified:not([data-solver=mixed]) .interface-field{display:none!important}
+.studio-unified #zero-result:not([hidden]){display:grid;grid-template-columns:minmax(160px,210px) minmax(0,1fr);gap:15px;max-height:40vh;overflow:auto}
+.studio-unified #zero-result .research-row{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px}
+.studio-unified #zero-result .quick-plot{width:100%;max-width:100%}
+.studio-unified #zero-result .quick-plot canvas{width:100%!important;height:clamp(160px,26vh,295px);max-width:100%!important}
+.studio-unified #zero-result .quick-plot select{max-width:35%}
+.studio-unified #zero-result .quick-plot canvas{object-fit:contain;object-position:left center}
+@media(max-width:720px){.studio-unified #zero-result:not([hidden]){grid-template-columns:1fr}}
+
+.studio-unified header:has(#project-tools){overflow:visible}
+#project-tools{position:relative;display:block}
+#project-tools summary{border:1px solid #a9bdd4;color:#244a72;background:white;border-radius:5px;padding:6px 9px;cursor:pointer}
+#project-tools>div{position:absolute;right:0;top:100%;padding:6px;min-width:166px;background:white;z-index:80;box-shadow:0 6px 20px #17325128;border:1px solid #cad6e2;border-radius:6px}
+#project-tools button{display:block;text-align:left;width:100%;margin:2px 0;border:0}
+.studio-unified #studio-examples{order:5;border-left:1px solid #cddbe5;padding-left:8px}
+.studio-unified #studio-examples select{max-width:134px}
+.studio-unified #project-tools{order:4}
+.studio-unified #palette [data-type="BC_pressure"],.studio-unified #palette [data-type="BC_flow"]{border-left-color:#118776}
+.studio-unified #settings .in-section>div,.studio-unified #params .in-section>div{font-size:12px;font-weight:500;line-height:1.4}
+.studio-unified #params .in-control .in-unit{flex-shrink:0;font-size:10px}
+.studio-unified #params .in-row>span:first-child{display:flex;flex-wrap:wrap;gap:3px;align-items:baseline}
+.studio-unified #params .in-row>span:first-child small{color:#566e83}
+.studio-unified .in-heading-row{display:flex;align-items:center;gap:5px}
+.studio-unified .in-heading-row small{color:#61758a;font-size:11px}
+
+.studio-unified.flat-workbench>header{padding:7px 12px;gap:6px}
+.studio-unified.flat-workbench header #project-tools{margin:0;padding:0;border:0;background:none}
+.studio-unified #project-tools summary{font-size:13px;font-weight:500}
+.studio-unified #studio-examples{order:0;margin-right:auto}
+.studio-unified header .workbench-brand{margin-right:10px}
+.studio-unified #studio-examples button,.studio-unified header button{padding-inline:7px}
+.studio-unified #studio-examples select{max-width:124px}
+.studio-unified #project-tools>div{z-index:500}
+@media(max-width:1360px){.studio-unified #studio-examples{order:5;flex-basis:100%;border-left:0;padding-left:0}}
+
+#canvas-marquee{position:absolute;pointer-events:none;z-index:12;box-sizing:border-box;border:1px solid #1266b7;background:#2b83de1d;border-radius:2px}
+#canvas-marquee[hidden]{display:none}
+.studio-unified #workspace{user-select:none;outline-offset:-2px}
+.studio-unified #workspace:focus:not(:focus-visible){outline:none}
+.studio-unified #nodes .node.batch-selected{outline:2px solid #176cc3;outline-offset:1px;box-shadow:0 0 0 4px #297fc220}
+#canvas-selection{white-space:nowrap;color:#516a80;font-size:12px;padding:3px 7px;border-radius:4px}
+#canvas-selection.active{color:#134e8d;background:#e2effc;font-weight:600}
+#module-menu button:disabled{opacity:.55}
+
+.studio-unified .compliance-node .port.ref{border-color:#137665}
+.studio-unified .compliance-node small{white-space:pre;color:#245568}
+.studio-unified .ground-node svg{display:none}
+.studio-unified .ground-node::before{content:"⏚";font:22px/1 "Segoe UI Symbol",sans-serif;color:#126854}
+.studio-unified #nodes .ground-node::before{position:absolute;left:10px;top:18px}
+.studio-unified #palette .ground-node::before{display:inline-block;width:26px;margin-right:4px}
+.studio-unified #palette .palette-item[data-type^="BC_"]{font-size:12px}
+
+#units-dialog{width:min(420px,90vw);padding:20px 24px;border:1px solid #bdd2df;border-radius:12px;color:#19374d;box-shadow:0 18px 60px #132f4630}
+#units-dialog::backdrop{background:#142e4245}
+#units-dialog :is(h3,h4){margin:6px 0 16px}
+#units-dialog label{display:grid;align-items:center;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0}
+#units-dialog :is(select,input,output){width:100%;min-width:0;padding:7px;box-sizing:border-box;font-size:14px}
+#units-dialog output{color:#07695f;overflow-wrap:anywhere;font-weight:650;background:#e8f6f4;border-radius:5px}
+#units-dialog p{line-height:1.6;color:#526a7b;font-size:13px}
+#units-dialog hr{border:none;border-top:1px solid #d2dee8;margin:18px 0}
+#units-dialog .unit-actions{text-align:right}
+#units-dialog button{padding:7px 14px}
+#unit-apply{background:#087466;color:white}
+
+/* Keep both the canvas and the latest committed result in the viewport. */
+.studio-unified #palette-empty{padding:12px 2px;line-height:1.6;font-size:13px;color:#466178}
+.studio-unified #palette-empty button{display:block;margin-top:8px}
+.studio-unified #output-estimate{margin:8px 0 12px;padding:9px 10px;border-left:3px solid #148272;background:#eaf6f3;color:#104d48;line-height:1.65;font-size:12px}
+.studio-unified #output-estimate.warning{border-color:#b66a09;background:#fff6e3;color:#79420d}
+#output-estimate small{font-size:12px}
+#output-estimate button{display:block;margin-top:6px}
+.studio-unified :is(#output-estimate button,#result-panel,#result-view,#result-details,#field-options,#result-actions,#result-actions button)[hidden]{display:none!important}
+.studio-unified #field-hint:empty{display:none}
+.studio-unified #field-hint{font-size:12px;line-height:1.5;color:#934710;margin:4px 0}
+.studio-unified #cell[aria-invalid=true]{outline:2px solid #bd6414}
+#result-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#result-actions button{font-size:12px;padding:4px 9px}
+#result-actions :is(#result-waves,[aria-pressed=true]){background:#087466;color:#fff;border-color:#087466}
+#result-view{display:grid;grid-template-columns:minmax(220px,25%) minmax(0,1fr);gap:12px;padding-top:6px;border-top:1px solid #e0e8ec}
+#result-panel{position:relative;min-width:0}
+#result-channels{overflow:auto;min-width:0;font-size:12px}
+#field-options{display:grid;gap:4px}
+#field-options label{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:4px}
+#field-options :is(select,input),#result-panel #periodic-controls :is(select,input){max-width:100%;min-width:0;padding:3px 5px;font:inherit}
+#field-options #play{padding:4px;font:inherit}
+#result-graph{text-align:center;min-width:0}
+#result-graph #plot{margin:auto;width:100%;max-width:970px;height:clamp(132px,24vh,265px)}
+#result-graph .research-open{padding:3px 12px;font-size:12px;margin-top:4px}
+#result-graph #joint-info{margin:0 0 4px}
+#result-details{padding:8px 0;font-size:13px}
+#result-details #links:empty{display:none}
+#result-details #result-size{display:block;color:#116652;margin:6px 0}
+#result-details #links a{overflow-wrap:anywhere}
+#result-details select{max-width:100%}
+#field-options #frame{width:100%}
+#result-details #native-monitor pre{max-height:160px;overflow:auto}
+#result-details:has(#links:empty):not(:has(details:not([hidden]),#native-monitor:not([hidden]),#plot-controls:not([hidden]))){padding:0}
+body.studio-unified footer:not(.has-results) #result-details>p:last-child{display:none}
+body.studio-unified footer.has-results{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 10px;padding:6px 12px}
+footer.has-results #status{grid-column:1;grid-row:1;line-height:1.45;font-size:13px;max-height:70px;overflow:auto}
+footer.has-results #result-actions{grid-column:2;grid-row:1}
+footer.has-results #result-panel{grid-column:1/-1;overflow:auto;max-height:clamp(190px,33vh,355px)}
+footer.has-results #result-view{max-height:clamp(190px,33vh,355px);grid-template-rows:minmax(0,1fr)}
+footer.has-results #compile-details{grid-column:1/-1}
+footer.has-results.large-results{position:fixed;inset:0;z-index:90;grid-template-rows:auto minmax(0,1fr);align-content:start;align-items:start}
+footer.has-results.large-results #result-panel,footer.has-results.large-results #result-view{max-height:none;height:100%}
+footer.has-results.large-results #result-view{height:auto;min-height:45vh}
+footer.large-results #result-graph #plot{height:auto;max-width:none;min-height:40vh}
+@media(min-width:851px){
+  body.studio-unified.flat-workbench:has(footer.has-results),
+  body.studio-unified.flat-workbench:has(#zero-result:not([hidden])){display:flex;flex-direction:column;min-height:100dvh}
+  body.studio-unified.flat-workbench:has(footer.has-results) main,
+  body.studio-unified.flat-workbench:has(#zero-result:not([hidden])) main{flex:1 0 200px;min-height:200px;height:auto}
+  .studio-unified footer.has-results #status{padding:3px 0}
+  .studio-unified footer.has-results #result-details{padding-bottom:18px}
+}
+@media(min-width:851px) and (max-width:1180px){
+  .studio-unified.flat-workbench main{grid-template-columns:174px minmax(280px,1fr) 218px}
+  .studio-unified #canvas-map{width:82px;height:36px}
+  .studio-unified #canvas-toolbar #canvas-zoom{width:58px}
+  .studio-unified.flat-workbench header{gap:4px;padding:5px 8px}
+  .studio-unified.flat-workbench header button{font-size:12px;padding-inline:5px}
+  .studio-unified.flat-workbench #history-status{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #result-graph #plot{height:clamp(124px,23vh,220px)}
+}
+@media(max-width:850px){
+  #result-view,body.studio-unified footer.has-results{display:block;max-height:none}
+  #result-actions{margin-bottom:6px}
+  #result-channels{max-height:190px}
+  footer.has-results #result-panel{max-height:56vh}
+}
+
+.studio-unified #solver-bar #output-warning{background:#fff6e3;border-color:#d99834;color:#7a4710}
+.studio-unified #solver-bar #output-warning:hover{background:#ffeac0}
+.studio-unified #result-actions #result-waves:hover{background:#065e55}
+.studio-unified #result-actions #result-more[aria-expanded=true]{border-color:#087466;color:#086057}
+.studio-unified #result-panel #result-details:not(:has(:is(#links:not(:empty),details:not([hidden]),#native-monitor:not([hidden]),#plot-controls:not([hidden])))){padding:0}
+.studio-unified #result-graph #plot text{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;font-size:12px}
+.studio-unified #result-graph #plot text:first-of-type{font-weight:600}
+.studio-unified #result-graph #plot polyline{stroke-linejoin:round}
+.studio-unified #result-panel #field-options #cell{width:100%;max-width:100%}
+.studio-unified #result-panel #field-options label{font-size:12px;color:#385069}
+.studio-unified #field-hint:not(:empty){background:#fff5e7;padding:6px;border-left:3px solid #c27520}
+.studio-unified #zero-result .quick-plot{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.studio-unified #zero-result .quick-plot canvas{flex:0 0 100%;object-position:center}
+.studio-unified #zero-result .quick-plot>div{width:100%;text-align:center}
+.studio-unified #zero-result .quick-plot select{min-width:105px}
+.studio-unified #zero-result .quick-plot>button{padding:4px 8px;font-size:13px}
+.studio-unified #zero-result:not([hidden])~#status{font-size:12px;padding:4px 0}
+@media(min-width:851px) and (max-width:1180px){
+ .studio-unified.flat-workbench #palette .palette-item{gap:5px;font-size:12px;padding:5px 3px}
+ .studio-unified #solver-bar{padding-inline:8px;gap:5px}
+}

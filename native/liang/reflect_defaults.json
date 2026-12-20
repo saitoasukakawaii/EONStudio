@@ -1,0 +1,38 @@
+{
+  "cap": 5.9,
+  "ao": 0.478,
+  "r": 1.205,
+  "start": 0.026,
+  "hill": [
+    0.3,
+    0.32,
+    1.45,
+    18
+  ],
+  "eta": 0.912,
+  "delta": 0.0295,
+  "gas": {
+    "sheath_expansion_100_ml": 153.77246862088398,
+    "sheath_exponent": 5.463666474805245,
+    "tissue_compliance_ml_mmhg": 0.58,
+    "tissue_half_pressure_mmhg": 133,
+    "tissue_width_mmhg": 7
+  },
+  "k": 8,
+  "sb": 0.19,
+  "root": 1.7,
+  "subcells": 2,
+  "transfer": [
+    0.87,
+    0.996,
+    95
+  ],
+  "taper": [
+    1.24,
+    1.175,
+    1.11,
+    1.0,
+    0.91
+  ],
+  "gamma_sb": -0.84
+}

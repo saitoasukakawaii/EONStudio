@@ -7,10 +7,14 @@ namespace EONStudio;
 
 internal sealed record Trace(string Name, double[] X, double[] Y, string Unit)
 {
+    internal string? BedLabel {get;init;}
+    public string Caption=>BedLabel??Name;
     public string Label => $"{Name} [{Unit}]";
 }
 internal sealed record Result(string Status, List<Trace> Traces, bool Periodic)
 {
+    public VariableStep? Steps {get;init;}
+    public PeriodicAudit? Audit {get;init;}
     internal static double Number(string raw)
     {
         if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture,out var value)) throw new InvalidDataException("结果数值格式错误");
@@ -124,7 +128,14 @@ internal sealed record Result(string Status, List<Trace> Traces, bool Periodic)
                 throw new InvalidDataException("周期相位网格与计算参数不一致");
             status+=$" · 共 {cycles} 拍 · 连续稳定 {stable}/{required} 拍";
         }
-        return new(status, series.Select(p => new Trace(p.Key,p.Value.X.ToArray(),p.Value.Y.ToArray(),units[p.Key])).ToList(),periodic);
+        // Preserve one immutable time axis for channels on the same grid.
+        var shared=series.First().Value.X.ToArray();
+        var curves=new List<Trace>(series.Count);
+        foreach(var (key,points) in series){
+            var x=System.Runtime.InteropServices.CollectionsMarshal.AsSpan(points.X);
+            curves.Add(new(key,x.SequenceEqual(shared)?shared:x.ToArray(),points.Y.ToArray(),units[key]));
+        }
+        return new(status,curves,periodic);
     }
 }
 
@@ -133,7 +144,7 @@ internal static class Waveforms
     public const int Limit=4;
 
     public static bool Compatible(Trace first,Trace next) =>
-        first.Unit==next.Unit && first.X.AsSpan().SequenceEqual(next.X);
+        first.Unit==next.Unit && (ReferenceEquals(first.X,next.X)||first.X.AsSpan().SequenceEqual(next.X));
 
     public static void Export(string path,bool periodic,IReadOnlyList<Trace> selected,CancellationToken token) =>
         ExportTable(path,periodic ? "phase_s" : "time_s",selected,token);

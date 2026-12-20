@@ -1,0 +1,10 @@
+{
+  "C_AO_ml_mmhg": 0.938445,
+  "Rdist_factor": 1.072067,
+  "transmission": 0.893881,
+  "bladder": {
+    "sheath_expansion_100_ml": 153.77246862088398,
+    "sheath_exponent": 5.463666474805245,
+    "tissue_compliance_ml_mmhg": 0.654873
+  }
+}

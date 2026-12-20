@@ -1,0 +1,155 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace EONStudio;
+
+internal sealed record Terminal(int Number,string Label,bool Inlet)
+{
+    public string Name=>"n"+Number;
+    public string Key=>Label+(Inlet?".in":".out");
+    public override string ToString()=>Name+(Inlet?" 入口  ":" 出口  ")+Label;
+}
+
+// The numeric ID addresses the solver. Label + end follows the vessel when
+// editing topology, so a compacted junction can never inherit another load.
+internal static class TreeModel
+{
+    internal const string Kind="Network1D";
+    static readonly Lazy<JsonObject> Assets=new(()=>{
+        string path=Project.Asset("engine/native-trees.json");
+        return File.Exists(path)?JsonNode.Parse(File.ReadAllBytes(path))!.AsObject():new(){["trees"]=new JsonObject(),["outlets"]=new JsonObject()};
+    });
+    public static JsonObject Trees=>Assets.Value["trees"]!.AsObject();
+    public static JsonObject Loads=>Assets.Value["outlets"]!.AsObject();
+    public static double Value(JsonNode? node)=>BoundarySignal.Number(node?.ToString());
+    public static JsonArray Vessels(JsonObject p)=>p["config"]!["network"]!.AsArray();
+    public static JsonObject Trial(JsonObject p)=>p["trial"]!.AsObject();
+    public static JsonObject Preset(string type,string id)
+    {
+        var entry=Trees[type]??throw new InvalidDataException("缺少随包血管树预设");
+        var trial=entry["trial"]!.DeepClone();trial["id"]=id;
+        return new(){["config"]=entry["config"]!.DeepClone(),["trial"]=trial};
+    }
+    public static List<Terminal> Ports(JsonArray vessels)
+    {
+        var ends=new List<Terminal>();
+        foreach(var v in vessels){
+            var label=v!["label"]!.GetValue<string>();
+            ends.Add(new(v["sn"]!.GetValue<int>(),label,true));
+            ends.Add(new(v["tn"]!.GetValue<int>(),label,false));
+        }
+        return ends.GroupBy(e=>e.Number).Where(g=>g.Count()==1).Select(g=>g.First()).OrderBy(p=>p.Number).ToList();
+    }
+    public static Dictionary<string,JsonObject> States(JsonObject p)=>Trial(p)["states"]!.AsArray()
+        .ToDictionary(x=>x![0]!.GetValue<string>(),x=>x![1]!.AsObject());
+    public static string Source(string unit)=>unit switch{
+        "mL/s" or "cm³/s" or "m³/s" or "L/min"=>"BC_flow","m/s" or "cm/s"=>"BC_velocity",_=>"BC_pressure"};
+    public static BoundarySignal Signal(JsonObject state)
+    {
+        var clean=state.DeepClone().AsObject();clean.Remove("load");clean.Remove("auto");
+        return BoundarySignal.Read(Source(clean["unit"]!.ToString()),clean);
+    }
+    public static void ValidateTopology(JsonArray network)
+    {
+        if(network.Count is <1 or >256)throw new InvalidDataException("血管数须为 1–256");
+        var labels=new HashSet<string>();
+        var degree=new Dictionary<int,List<bool>>();
+        var neighbors=new Dictionary<int,List<int>>();
+        int cells=0;
+        foreach(var v in network){
+            string label=v!["label"]!.GetValue<string>();
+            if(!Regex.IsMatch(label,@"\A[A-Za-z][A-Za-z0-9_]{0,63}\z")||!labels.Add(label))
+                throw new InvalidDataException("血管标识非法或重复 "+label);
+            int a=v["sn"]!.GetValue<int>(),b=v["tn"]!.GetValue<int>();
+            if(a==b||a<1||b<1)throw new InvalidDataException(label+" 的两端应为不同的正整数节点");
+            foreach(var (x,y,input) in new[]{(a,b,true),(b,a,false)}){
+                if(!degree.ContainsKey(x)){degree[x]=[];neighbors[x]=[];}
+                degree[x].Add(input);neighbors[x].Add(y);
+            }
+            int m=v["M"]!.GetValue<int>();
+            if(m is <2 or >4000)throw new InvalidDataException(label+" 的网格数需在 2–4000 之间");
+            cells+=m;
+        }
+        if(cells>100000||degree.Keys.Max()!=degree.Count)throw new InvalidDataException("请检查总网格数与节点连续编号");
+        foreach(var (id,ends) in degree)
+            if(ends.Count>1&&(ends.Count>4||!ends.Contains(true)||!ends.Contains(false)))
+                throw new InvalidDataException($"n{id} 必须同时有流入、流出，单个连接点最多四端");
+        var visited=new HashSet<int>();var stack=new Stack<int>();stack.Push(1);
+        while(stack.TryPop(out int id))if(visited.Add(id))foreach(int n in neighbors[id])stack.Push(n);
+        if(visited.Count!=degree.Count)throw new InvalidDataException("存在孤立血管，请重新连线后应用");
+        if(Ports(network).Count is <1 or >64)throw new InvalidDataException("外部端口数量须为 1–64");
+    }
+    public static void CheckLoad(string kind,JsonObject values){
+        var meta=Loads[kind]!.AsObject();
+        void Fields(JsonObject data,JsonObject spec,bool main){
+            foreach(var key in data.Select(p=>p.Key))
+                if(!(main&&key=="sections")&&!spec.ContainsKey(key))throw new InvalidDataException("未识别的负载参数 "+key);
+            foreach(var (key,field) in spec){
+                if(field!["type"]!.ToString()=="boolean"){_ = data[key]!.GetValue<bool>();continue;}
+                if(data[key] is not JsonValue value||value.GetValueKind()!=JsonValueKind.Number)
+                    throw new InvalidDataException("负载需要数值 "+key);
+                double number=Value(value);var domain=field["domain"]?.ToString();
+                if(domain=="positive"&&number<=0||domain=="nonnegative"&&number<0)
+                    throw new InvalidDataException("请检查负载参数 "+key);
+            }
+        }
+        Fields(values,meta["fields"]!.AsObject(),true);
+        if(kind=="pairedTree"){
+            if(values.ContainsKey("sections")||Value(values["root"])<Value(values["cutoff"]))
+                throw new InvalidDataException("请检查结构树根半径与截止半径");
+        }else{
+            if(values["sections"] is not JsonArray {Count:>0 and <=64} sections)throw new InvalidDataException("多支路 WK 需 1–64 条支路");
+            foreach(var s in sections)Fields(s!.AsObject(),meta["section"]!.AsObject(),false);
+        }
+    }
+    public static void Validate(JsonObject p,bool solver)
+    {
+        var network=Vessels(p);ValidateTopology(network);
+        if(p.Count!=(solver?1:2)||p["config"]!.AsObject().Any(k=>k.Key is not ("network" or "solver" or "blood" or "project_name"))||
+           p["config"]!["solver"]?["couplingConservativeJunctions"]?.GetValue<bool>()!=true)
+            throw new InvalidDataException("需要明确采用守恒连接的血管树工程");
+        if(solver)return;
+        var trial=Trial(p);
+        var states=States(p);
+        var ports=Ports(network);
+        if(states.Count!=ports.Count||ports.Any(t=>!states.ContainsKey(t.Key)))throw new InvalidDataException("血管树端口与边界记录不一致");
+        var steps=Value(trial["steps"]);
+        if(steps!=Math.Truncate(steps)||steps is <1 or >10000||steps*ports.Count>100000||Value(trial["duration"]) is <=0 or >60)
+            throw new InvalidDataException("计算时长须在 60 秒内，区间数为 1–10000，端口总采样不超过 10 万");
+        foreach(var state in states.Values){
+            if(state["load"] is JsonObject load){
+                if(Loads[load["kind"]!.ToString()]?["paired"]?.GetValue<bool>()!=false)
+                    throw new InvalidDataException("成对负载请放在主画布上，并分别连接动脉出口和静脉入口");
+            }else Signal(state).Samples(null);
+        }
+    }
+
+    public static JsonObject Unwrap(JsonObject envelope)
+    {
+        if(envelope.Count!=4||envelope["version"]?.GetValue<int>()!=1)throw new InvalidDataException("不支持的血管树工程版本");
+        var graph=envelope["workspace"]!.AsObject();
+        if(graph["format"]?.ToString()=="eon-multiscale-workspace"){
+            var layout=graph["layout"]!.AsObject();
+            if(graph.Count!=4||graph["schema_version"]?.GetValue<int>()!=1||layout.Any(k=>k.Key=="routing"?k.Value?.ToString()!="orthogonal":k.Key!="groups"||k.Value is not JsonArray {Count:0}))
+                throw new InvalidDataException("此工程包含其他分组或布局，请在完整工作台打开");
+            graph=graph["graph"]!.AsObject();
+        }
+        foreach(var t in envelope["trials"]!.AsArray()){
+            var node=graph["nodes"]!.AsArray().SingleOrDefault(n=>n!["id"]!.ToString()==t!["id"]?.ToString()&&n["type"]!.ToString()==Kind)
+                ??throw new InvalidDataException("试算记录不属于单棵血管树，请在完整工作台打开");
+            if(node["params"]!.AsObject().ContainsKey("trial"))throw new InvalidDataException("同一血管树存在重复的工况记录");
+            node["params"]!.AsObject().Add("trial",t!.DeepClone());
+        }
+        return graph;
+    }
+    public static JsonObject Wrap(JsonObject doc)
+    {
+        var trials=new JsonArray();
+        foreach(var node in doc["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString()==Kind)){
+            var p=node!["params"]!.AsObject();var t=Trial(p);p.Remove("trial");t["id"]=node["id"]!.ToString();trials.Add(t);
+        }
+        return trials.Count==0?doc:new(){["format"]="eon-1d-workspace",["version"]=1,["workspace"]=doc,["trials"]=trials};
+    }
+}
