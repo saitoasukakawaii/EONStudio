@@ -26,6 +26,10 @@
    </DataTemplate>
    <ContextMenu x:Key="BlockMenu" x:Shared="False">
     <MenuItem Header="询问 AI · 节点参数" Click="AskBlock"/>
+    <Separator/>
+    <MenuItem Header="复制" InputGestureText="Ctrl+C" Tag="copy" Click="ClipboardMenu"/>
+    <MenuItem Header="剪切" InputGestureText="Ctrl+X" Tag="cut" Click="ClipboardMenu"/>
+    <MenuItem Header="粘贴" InputGestureText="Ctrl+V" Tag="paste" Click="ClipboardMenu"/>
     <Separator/><MenuItem Header="删除模块" Click="DeleteBlockFromMenu"/>
    </ContextMenu>
   </ResourceDictionary>
@@ -46,12 +50,18 @@
      <TextBlock FontWeight="Bold" FontSize="20" VerticalAlignment="Center" Margin="10,0,18,0">EON<Run Foreground="{StaticResource Brand}">Studio</Run></TextBlock>
      <Border Background="{StaticResource Line}" Width="1" Height="25" Margin="0,0,12,0"/>
      <StackPanel x:Name="Toolbar" Orientation="Horizontal">
-      <Button Content="＋  新建" Click="New" ToolTip="新建  Ctrl+N"/>
-      <Button Content="打开" Click="Open" ToolTip="打开原生工程  Ctrl+O"/>
-      <Button Content="保存" Click="Save" ToolTip="保存  Ctrl+S"/>
-      <Button Content="另存为" Click="SaveAs"/>
+      <Button Content="文件   ▾" Click="ShowExamples">
+       <Button.ContextMenu><ContextMenu>
+        <MenuItem Header="新建" Click="New" InputGestureText="Ctrl+N"/>
+        <MenuItem Header="打开" Click="Open" InputGestureText="Ctrl+O"/>
+        <MenuItem Header="保存" Click="Save" InputGestureText="Ctrl+S"/>
+        <MenuItem Header="导入 0D YAML / JSON" Click="ImportZero"/>
+        <MenuItem Header="另存为" Click="SaveAs" InputGestureText=""/>
+       </ContextMenu></Button.ContextMenu>
+      </Button>
       <Button Content="算例   ▾" Click="ShowExamples">
        <Button.ContextMenu><ContextMenu>
+        <MenuItem Header="0D    可编辑算例库" x:Name="ZeroCases"/>
         <MenuItem Header="0D    左心室与体循环" Click="LoopExample"/>
         <MenuItem Header="0D    时变流量与参考压力" Click="BoundaryExample"/>
         <MenuItem Header="1D    55 段动脉树" Click="TreeExample" Tag="Tree55"/>
@@ -66,15 +76,69 @@
         <MenuItem Header="耦合    时变驱动闭环" Click="OpenJoint" Tag="loop"/>
         <MenuItem Header="耦合    单段主动脉" Click="Example"/>
         <MenuItem Header="耦合    分叉血管" Click="ForkExample"/>
+        <Separator/>
+        <MenuItem Header="0D  袖带与受压腔室">
+        <MenuItem Header="0D    上臂袖带" Click="OpenModules" Tag="zero-arm"/>
+        <MenuItem Header="0D    腕部袖带" Click="OpenModules" Tag="zero-wrist"/>
+        <MenuItem Header="Liang 2013    0D 上臂" Click="OpenModules" Tag="liang-lumped"/>
+        <MenuItem Header="Liang 扩展    0D 分段复张" Click="OpenModules" Tag="liang-segmented"/>
+        </MenuItem>
+        <MenuItem Header="1D  袖带与微循环">
+        <MenuItem Header="1D    动静脉微循环" Click="OpenModules" Tag="micro"/>
+        <MenuItem Header="1D    上臂袖带" Click="OpenModules" Tag="one-arm"/>
+        <MenuItem Header="Liang 2012    肱动脉反射" Click="OpenModules" Tag="liang-reflection"/>
+        <MenuItem Header="Liang 2013    1D 上臂" Click="OpenModules" Tag="liang-arm"/>
+        <MenuItem Header="Liang 扩展    1D 局部闭塞" Click="OpenModules" Tag="liang-contact"/>
+        <MenuItem Header="1D    腕部袖带" Click="OpenModules" Tag="one-wrist"/>
+        </MenuItem>
+        <MenuItem Header="耦合  心脏与闭环">
+        <MenuItem Header="心脏与 55 段动脉" Click="OpenModules" Tag="heart"/>
+        <MenuItem Header="混合闭环    1D 袖带" Click="OpenModules" Tag="liang-loop"/>
+        <MenuItem Header="混合闭环    0D 袖带" Click="OpenModules" Tag="liang-zero-loop"/>
+        <MenuItem Header="混合闭环    55 段动脉" Click="OpenModules" Tag="liang-tree"/>
+        </MenuItem>
+       </ContextMenu></Button.ContextMenu>
+      </Button>
+      <Button Content="求解   ▾" Click="ShowExamples">
+       <Button.ContextMenu><ContextMenu>
+        <MenuItem Header="自动选择" Click="SetRoute" Tag="auto" IsCheckable="True"/>
+        <MenuItem Header="0D  集总模型" Click="SetRoute" Tag="zero" IsCheckable="True"/>
+        <MenuItem Header="1D  血管网络" Click="SetRoute" Tag="tree" IsCheckable="True"/>
+        <MenuItem Header="0D–1D  耦合" Click="SetRoute" Tag="mixed" IsCheckable="True"/>
+        <Separator/><MenuItem Header="计算参数" Click="Settings"/>
+        <MenuItem Header="时间步长与网格收敛" Click="OpenRefinement"/>
+       </ContextMenu></Button.ContextMenu>
+      </Button>
+      <Button Content="参数研究   ▾" Click="ShowExamples">
+       <Button.ContextMenu><ContextMenu>
+        <MenuItem Header="当前模型  ·  参数敏感性分析" Click="Study" Tag="sensitivity"/>
+        <MenuItem Header="当前模型  ·  参数反演" Click="Study" Tag="inverse"/>
+        <Separator/>
+        <MenuItem Header="RC 联合反演与置信区域" Click="OpenModules" Tag="fit"/>
+        <MenuItem Header="袖带与下游分叉响应" Click="OpenModules" Tag="branch"/>
+        <MenuItem Header="心脏与狭窄闭环" Click="OpenModules" Tag="heart-loss"/>
+        <MenuItem Header="病变与直管对照" Click="OpenModules" Tag="lesion"/>
+       </ContextMenu></Button.ContextMenu>
+      </Button>
+      <Button Content="后处理   ▾" Click="ShowExamples">
+       <Button.ContextMenu><ContextMenu>
+        <MenuItem Header="打开耦合结果包…" Click="Package" Tag="open"/>
+        <MenuItem Header="导出耦合结果包…" Click="Package" Tag="save"/>
+        <MenuItem Header="当前任务数据表" Click="BrowseRun"/>
+        <Separator/>
+        <MenuItem Header="当前曲线测量" Click="MeasureWave"/>
+        <MenuItem Header="当前 1D 网络  ·  全周期波分析" Click="OpenModules" Tag="wave-beat"/>
+        <MenuItem Header="当前 1D 网络  ·  路径追踪" Click="OpenModules" Tag="wave-track"/>
+        <MenuItem Header="病变三点波分析" Click="OpenModules" Tag="wave"/>
+        <MenuItem Header="55 段动脉周期频域响应" Click="OpenModules" Tag="periodic"/>
+        <MenuItem Header="五段树多路径波反射" Click="OpenModules" Tag="paths"/>
        </ContextMenu></Button.ContextMenu>
       </Button>
       <Button Content="工具   ▾" Click="ShowExamples">
        <Button.ContextMenu><ContextMenu>
-        <MenuItem Header="时间步长与网格收敛" Click="OpenRefinement"/>
         <MenuItem Header="网格检查" Click="InspectMesh"/>
         <MenuItem Header="耦合运行历史" Click="History"/><MenuItem Header="打开任务目录" Click="ShowFolder"/>
-        <Separator/><MenuItem Header="独立工具" Click="OpenModules"/><MenuItem Header="耦合工具路径" Click="Configure"/>
-        <MenuItem Header="兼容研究工具" Click="OpenLegacy"/>
+        <Separator/><MenuItem Header="耦合工具路径" Click="Configure"/>
        </ContextMenu></Button.ContextMenu>
       </Button>
      </StackPanel>
@@ -125,9 +189,12 @@
      </StackPanel>
     </DockPanel>
     <Grid Grid.Row="1">
-     <n:NodifyEditor x:Name="Editor" Background="{StaticResource Dots}" MaxViewportZoom="1.35" MinViewportZoom="0.2"
+     <n:NodifyEditor x:Name="Editor" CanSelectMultipleItems="True" Background="{StaticResource Dots}" MaxViewportZoom="1.35" MinViewportZoom="0.2"
        ItemsSource="{Binding Nodes}" Connections="{Binding Edges}" AllowDrop="True" Drop="DropModule" DragOver="DragModule"
        ConnectionCompletedCommand="{Binding Connect}" RemoveConnectionCommand="{Binding Disconnect}" PendingConnection="{Binding}">
+      <n:NodifyEditor.ContextMenu><ContextMenu>
+       <MenuItem Header="粘贴模块" Tag="paste" InputGestureText="Ctrl+V" Click="ClipboardMenu"/>
+      </ContextMenu></n:NodifyEditor.ContextMenu>
       <n:NodifyEditor.ItemContainerStyle>
        <Style TargetType="n:ItemContainer" BasedOn="{StaticResource {x:Type n:ItemContainer}}">
         <Setter Property="Background" Value="Transparent"/>
@@ -163,8 +230,8 @@
            </StackPanel>
           </Grid>
          </Border>
-         <n:Connector HorizontalAlignment="{Binding Side}" VerticalAlignment="Center" DataContext="{Binding Left}" Anchor="{Binding Anchor,Mode=OneWayToSource}" IsConnected="True" ToolTip="{Binding Label}" BorderBrush="#6283AF"/>
-         <n:Connector HorizontalAlignment="{Binding Side}" VerticalAlignment="Center" DataContext="{Binding Output}" Anchor="{Binding Anchor,Mode=OneWayToSource}" IsConnected="True" ToolTip="{Binding Label}" BorderBrush="#6283AF"/>
+         <n:Connector x:Name="LeftContact" HorizontalAlignment="{Binding Side}" VerticalAlignment="Center" DataContext="{Binding Left}" Anchor="{Binding Anchor,Mode=OneWayToSource}" IsConnected="True" ToolTip="{Binding Label}" BorderBrush="#6283AF"/>
+         <n:Connector x:Name="RightContact" HorizontalAlignment="{Binding Side}" VerticalAlignment="Center" DataContext="{Binding Output}" Anchor="{Binding Anchor,Mode=OneWayToSource}" IsConnected="True" ToolTip="{Binding Label}" BorderBrush="#6283AF"/>
          <TextBlock x:Name="RefLabel" Visibility="Collapsed" Text="ref" FontSize="11" FontWeight="SemiBold" Foreground="#7950A5" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,45,4"/>
          <ContentControl x:Name="RefContact" Visibility="Collapsed" Content="{Binding Reference}" HorizontalAlignment="Center" VerticalAlignment="Bottom">
           <ContentControl.ContentTemplate>
@@ -187,6 +254,10 @@
          </Grid>
         </Grid>
         <DataTemplate.Triggers>
+         <DataTrigger Binding="{Binding NoHydraulicPorts}" Value="True">
+          <Setter TargetName="LeftContact" Property="Visibility" Value="Collapsed"/>
+          <Setter TargetName="RightContact" Property="Visibility" Value="Collapsed"/>
+         </DataTrigger>
          <DataTrigger Binding="{Binding IsTree}" Value="True">
           <Setter TargetName="Compact" Property="Visibility" Value="Collapsed"/>
           <Setter TargetName="Network" Property="Visibility" Value="Visible"/>
@@ -225,6 +296,7 @@
         <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
        </ComboBox>
        <CheckBox x:Name="Practical" Margin="8,0" VerticalAlignment="Center" Content="常用单位" Checked="ChangeUnits" Unchecked="ChangeUnits"/>
+       <CheckBox x:Name="Cgs" VerticalAlignment="Center" Content="CGS" Checked="ChangeUnits" Unchecked="ChangeUnits"/>
        <Button Content="波形测量" Click="MeasureWave"/><Button Content="沿程分布" Click="ShowProfiles" x:Name="ProfileButton"/>
        <Button Content="导出 CSV" Click="ExportCurves"/>
        <Button Content="叠加与比较" Click="MoreCurves"/>

@@ -17,6 +17,12 @@ public sealed record ModuleIcon(string Title,string Ink,string Tint,string Shape
     static ModuleIcon Teal(string title,string path)=>new(title,"#00978B","#DEF7F4",path);
 
     public static ModuleIcon For(string kind)=>kind switch {
+        "Z_Cuff"=>Violet("袖带时程","M3 18H6L10 5H15L21 18"),
+        "Z_CuffSegment"=>Teal("袖带受压段","M2 9H22 M2 15H22 M7 4H17V20H7Z"),
+        "Z_MynardHeart"=>Rose("四腔心相互作用","M3 6H21V18H3Z M12 6V18 M3 12H21"),
+        "Z_Net"=>For("Junction"),
+        _ when kind.StartsWith("Z_Chamber_")=>For("Chamber") with{Title="心腔 · "+kind[10..]},
+        _ when ZeroModels.Extended(kind)=>For(kind[2..]),
         "Chamber"=>Rose("心腔","M12 21 L3 12 C-3 4 7 -1 12 6 C17 -1 27 4 21 12 Z M12 6 Q8 11 12 20"),
         "Valve"=>Rose("单向瓣膜","M2 12 H6 M6 5 L18 12 L6 19 Z M18 5 V19 M18 12 H22"),
         "C"=>Blue("顺应性","M2 12 H9 M9 5 V19 M15 5 V19 M15 12 H22"),
@@ -64,7 +70,20 @@ public partial class MainWindow
 
     void FilterPalette(object sender,TextChangedEventArgs e)
     {
-        if(Palette!=null)BuildPalette();
+        if(Palette==null)return;
+        if(paletteDelay==null){
+            paletteDelay=new(){Interval=TimeSpan.FromMilliseconds(110)};
+            paletteDelay.Tick+=(_,_)=>{paletteDelay.Stop();BuildPalette();};
+        }
+        paletteDelay.Stop();paletteDelay.Start();
+    }
+    System.Windows.Threading.DispatcherTimer? paletteDelay;
+    void SetRoute(object sender,RoutedEventArgs e){
+        if(active!=null||invalidField)return;
+        graph.Solver=(string)((MenuItem)sender).Tag;
+        RecordEdit();
+        try{graph.ValidateRoute();Message("已更新求解器选择");}
+        catch(Exception ex){Message(ex.Message,true);}
     }
     void BuildPalette()
     {
@@ -74,6 +93,7 @@ public partial class MainWindow
         var entries=Project.Kinds.Concat(TreeModel.Trees.Select(p=>p.Key));
         var items=entries.Where(k=>(k+" "+ModuleIcon.For(k).Title).Contains(query,StringComparison.OrdinalIgnoreCase));
         string Category(string key)=>key switch {
+            _ when key.StartsWith("Z_Chamber_")||key is "Z_Leaflet" or "Z_MynardValve" or "Z_MynardHeart"=>"心腔与瓣膜",
             "Chamber" or "Valve"=>"心腔与瓣膜","Junction" or "BC_pressure" or "BC_flow" or "Ground"=>"节点与边界",
             _ when JointNetwork.Pair(key)=>"节点与边界",
             _ when TreeModel.Trees[key]!=null=>"1D 血管树",
@@ -215,6 +235,8 @@ public partial class MainWindow
     void ShowExamples(object sender,RoutedEventArgs e)
     {
         var button=(Button)sender;
+        foreach(var item in button.ContextMenu.Items.OfType<MenuItem>().Where(i=>i.IsCheckable))
+            item.IsChecked=Equals(item.Tag,graph.Solver);
         button.ContextMenu.PlacementTarget=button;
         button.ContextMenu.Placement=PlacementMode.Bottom;
         button.ContextMenu.IsOpen=true;
@@ -246,18 +268,16 @@ public partial class MainWindow
     void TogglePreview(object sender,RoutedEventArgs e)=>PreviewVisible(!ResultPane.IsVisible);
     void MoreCurves(object sender,RoutedEventArgs e)=>ComparePanel.Visibility=ComparePanel.IsVisible?Visibility.Collapsed:Visibility.Visible;
     void OpenDetail(object sender,RoutedEventArgs e)=>NativeFigure.Open(this,Chart);
-    void OpenLegacy(object sender,RoutedEventArgs e)
-    {
-        var tools=Application.Current.Windows.OfType<WorkbenchWindow>().FirstOrDefault();
-        if(tools==null){new WorkbenchWindow().Show();return;}
-        if(tools.WindowState==WindowState.Minimized)tools.WindowState=WindowState.Normal;
-        tools.Activate();
-    }
     void Shortcuts(object sender,KeyEventArgs e)
     {
         if(e.Handled||active!=null||e.IsRepeat||Editor.IsDragging)return;
         if(Keyboard.Modifiers==ModifierKeys.Control)
         {
+            if(Keyboard.FocusedElement is not TextBoxBase&&e.Key is Key.C or Key.X or Key.V or Key.A){
+                if(e.Key==Key.A)Editor.SelectAll();
+                else SelectionAction(e.Key==Key.C?"copy":e.Key==Key.X?"cut":"paste");
+                e.Handled=true;return;
+            }
             switch(e.Key){
                 case Key.S: SaveProject(false);break;
                 case Key.N: New(sender,e);break;

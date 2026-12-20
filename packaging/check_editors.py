@@ -64,7 +64,7 @@ def check_editors(root, env):
             assert all(p['max_abs_imposed_mean_error_si']<1e-8 for p in ports if p['prescribed']=='velocity')
             assert ports[0]['mean_axial_flow_m3_s']>0 and ports[1]['mean_axial_flow_m3_s']<0
             print('Verified 55 arteries and moving-face velocity at inlet and outlet')
-            assert "webview.postMessage" in (static/"research_plot.js").read_text(encoding="utf-8")
+            assert (static/"research_plot.js").is_file()
             assert "/api/plot" not in (engine/"gui/server.py").read_text(encoding="utf-8")
             for name in ("eon-plot.exe","plot_bridge.py","Matplot++.txt","plot_window.js","figure_formats.js","figure_editor.js","plot_scene.js"):
                 assert not any(engine.rglob(name)), name

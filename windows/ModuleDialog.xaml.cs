@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows.Controls;
 using System.Windows;
 
 namespace EONStudio;
@@ -12,10 +14,14 @@ public partial class MainWindow
     {
         if (!File.Exists(Path.Combine(RuntimeFiles.Root,"native","lab.py")))
         {
-            MessageBox.Show(this,"请完整解压含 engine 文件夹的 0.6 便携包。","模块中心");
+            MessageBox.Show(this,"请完整解压含 engine 文件夹的便携包。","模型与分析");
             return;
         }
-        new ModuleDialog { Owner=this }.ShowDialog();
+        try{
+            string id=(string)((FrameworkElement)sender).Tag;
+            var panel=new ModuleDialog(this,id,graph,displayed);
+            panel.ShowDialog();
+        }catch(Exception ex){Message(ex.Message,true);}
     }
 }
 
@@ -63,10 +69,11 @@ public partial class ModuleDialog : Window
         Heading.Text=Current.Title+"     ·     "+Current.Module;
         Hint.Text=Current.Help;
         bool network=Current.Id is "heart" or "periodic";
-        FactorBox.Visibility=Current.Id is "fit" or "paths" or "micro" or "liang-reflection" ? Visibility.Collapsed : Visibility.Visible;
+        FactorBox.Visibility=Current.Id is "fit" or "paths" or "micro" or "liang-reflection" or "branch" or "heart-loss" or "wave" or "lesion" or "wave-beat" or "wave-track" ? Visibility.Collapsed : Visibility.Visible;
         FitBox.Visibility=Current.Id=="fit" ? Visibility.Visible : Visibility.Collapsed;
         LabelText.Text=network ? "末端总阻力倍率  (1–1.5)" : "指令峰值  (50–180 mmHg)";
         Factor.Text=network ? "1" : Current.Id.StartsWith("liang-",StringComparison.Ordinal) ? (Current.Id=="liang-tree"?"180":"160") : "150";
+        ConfigureStudy();
         InvalidatePlot(sender,e);
     }
 
@@ -77,7 +84,7 @@ public partial class ModuleDialog : Window
         Chart.Visibility=Visibility.Hidden;
         Picture.IsEnabled=Folder.IsEnabled=false;
         Empty.Text="运行后可在此切换结果曲线";
-        Summary.Text="就绪    ·    采用便携包内的独立工具";
+        Summary.Text="就绪    ·    采用随包求解器";
         Footer.Text="结果与日志按任务分开保存。原始数据请在运行后打开任务目录查看。";
     }
 
@@ -142,7 +149,7 @@ public partial class ModuleDialog : Window
         }
     }
 
-    async Task Execute(string dir)
+    internal async Task Execute(string dir)
     {
         double factor=1;
         if (FactorBox.Visibility==Visibility.Visible &&
@@ -161,10 +168,12 @@ public partial class ModuleDialog : Window
         Empty.Text="正在等待求解器输出";
         try
         {
-            var result=await Task.Run(()=>Compute(mode.Id,factor,csv,dir,token),token);
+            var request=ReadRequest(factor,csv);
+            var result=request==null?await Task.Run(()=>Compute(mode.Id,factor,csv,dir,token),token):
+                await Task.Run(()=>Analyze(request,dir,token),token);
             token.ThrowIfCancellationRequested();
             Summary.Text=result.Summary;
-            Footer.Text=mode.Module+"   "+result.Modules[mode.Module][..10]+"     ·     数据与日志已保存到独立任务目录";
+            Footer.Text=mode.Module+"   "+(result.Modules.TryGetValue(mode.Module,out var hash)?hash[..10]:"")+"     ·     数据与设置保存在任务目录";
             Empty.Text="";
             Picture.IsEnabled=true;
             View.ItemsSource=result.Plots;
@@ -197,6 +206,8 @@ public partial class ModuleDialog : Window
         Summary.Text="正在停止，进程退出后可关闭窗口";
     }
 
+    void BrowseTables(object sender,RoutedEventArgs e){if(folder!=null)new ResultTable(this,folder).ShowDialog();}
+
     void OpenFolder(object sender,RoutedEventArgs e)
     {
         try { if (folder!=null) Process.Start(new ProcessStartInfo(folder){UseShellExecute=true}); }
@@ -214,16 +225,16 @@ public partial class ModuleDialog : Window
         plot.YLabel(curve.YLabel);
         var legend=curve.Legend.Split("  /  ");
         Key1.Text="━━  "+legend[0];
-        Key2.Text=curve.Z==null ? "" : "━━  "+legend[1];
+        Key2.Text=curve.Z==null ? "" : "━━  "+(legend.ElementAtOrDefault(1)??"参考");
         void Add(double[] y,string color)
         {
             var line=plot.Add.Scatter(curve.X,y);
-            line.LegendText=legend[ReferenceEquals(y,curve.Y)?0:1];
+            line.LegendText=ReferenceEquals(y,curve.Y)?legend[0]:legend.ElementAtOrDefault(1)??"Reference";
             line.Color=ScottPlot.Color.FromHex(color);
             line.LineWidth=Current.Id=="paths" ? 0 : 2;
             line.MarkerSize=Current.Id=="paths" ? 5 : 0;
         }
-        Add(curve.Y,"#00786E");
+        Add(curve.Y,"#2563EB");
         if (curve.Z!=null) Add(curve.Z,"#C34F26");
         plot.Axes.AutoScale();
         Chart.Refresh();

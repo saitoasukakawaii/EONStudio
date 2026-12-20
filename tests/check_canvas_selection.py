@@ -1,4 +1,4 @@
-"""Real drag selection and clipboard tests, with and without the WebView2 selection script."""
+"""Real drag selection and clipboard tests, with and without the optional selection script."""
 import json
 import os
 import sys

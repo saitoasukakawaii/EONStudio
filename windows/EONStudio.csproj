@@ -10,13 +10,19 @@
     <Version>0.8.1</Version>
     <NativeDir Condition="'$(NativeDir)' == ''">$(MSBuildProjectDirectory)\..\build\Release</NativeDir>
   </PropertyGroup>
+  <PropertyGroup>
+    <StudioCatalog Condition="'$(StudioPreviewRuntime)' == ''">..\native\catalog.json</StudioCatalog>
+    <StudioCatalog Condition="'$(StudioPreviewRuntime)' != ''">$(StudioPreviewRuntime)\catalog.json</StudioCatalog>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(StudioPreviewRuntime)' != ''">
+    <Content Include="$(StudioPreviewRuntime)\engine\**\*" Link="engine\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="DesktopWorker.py" LogicalName="DesktopWorker.py" />
     <Content Include="$(NativeDir)\eonmesh_sdk.dll" Condition="Exists('$(NativeDir)\eonmesh_sdk.dll')" Link="eonmesh_sdk.dll" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="../workbench/selection.js" LogicalName="Studio.Selection.js" />
     <PackageReference Include="Dirkster.AvalonDock" Version="4.74.1" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="Nodify" Version="7.3.0" />
     <PackageReference Include="ScottPlot.WPF" Version="5.1.59" />
-    <Content Include="$(NativeDir)\eon_studio.dll;..\native\catalog.json;..\examples\pulse.eon;..\examples\fork.eon" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NativeDir)\eon_studio.dll;$(StudioCatalog);..\examples\pulse.eon;..\examples\fork.eon" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

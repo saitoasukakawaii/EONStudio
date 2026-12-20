@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace EONStudio;
 
-internal sealed class TreeWindow:Window
+internal sealed partial class TreeWindow:Window
 {
     readonly Graph graph;
     readonly Block tree;
@@ -113,7 +113,7 @@ internal sealed class TreeWindow:Window
         list.SelectionChanged+=(_,_)=>{
             if(!populating&&list.SelectedItem is VesselItem { Name:string id})Try(()=>Select(id,true));
         };
-        current=original.Values.FirstOrDefault(t=>t.Name==focus)?.Label??original.Values.FirstOrDefault(t=>t.Inlet)?.Label??Id(Vessels[0]);
+        current=original.Values.FirstOrDefault(t=>t.Name==focus)?.Label??Vessels.Select(Id).FirstOrDefault(id=>id==focus)??original.Values.FirstOrDefault(t=>t.Inlet)?.Label??Id(Vessels[0]);
         Refresh(Trial["layout"] as JsonArray);
         Loaded+=(_,_)=>Select(current,true);
         Tip(TreeRun.Standalone(g)&&g.Nodes.Count(n=>n.IsTree)>1?
@@ -244,6 +244,7 @@ internal sealed class TreeWindow:Window
         Heading(current);
         details.Children.Add(Text($"n{vessel["sn"]}  →  n{vessel["tn"]}    ·    血管参数采用 SI",12,"#007D77"));
         foreach(var port in ports.Where(p=>p.Label==current))Condition(port);
+        GeometryActions(vessel);
         Heading("血管参数");
         string kind=vessel.ContainsKey("Rp")?"TaperedVessel1D":vessel.ContainsKey("vesselType")?"Vein1D":"Vessel1D";
         Numbers(vessel,Project.Catalog[kind]!["fields"]!.AsObject());
@@ -272,6 +273,7 @@ internal sealed class TreeWindow:Window
             }
             return;
         }
+        if(end==null&&!ports.Any(p=>p.Label==id))EditShape();
     }
     void LoadButton(Terminal p,bool linked){
         var edit=Button(linked?"查看外接负载示意图":"结构示意与参数",()=>OpenLoad(p.Label,p.Inlet?"sn":"tn"),"Outline");
@@ -302,6 +304,7 @@ internal sealed class TreeWindow:Window
         var kind=state?["load"]?["kind"]?.ToString()??(state==null?"":TreeModel.Source(state["unit"]!.ToString()));
         var pick=new ComboBox{ItemsSource=choices,DisplayMemberPath="Value",SelectedValuePath="Key",SelectedValue=kind,Height=31};
         details.Children.Add(pick);
+        if(state!=null)details.Children.Add(Button("批量复制到同类端口",()=>Batch(p)));
         pick.SelectionChanged+=(_,_)=>Try(()=>{
             if(pick.SelectedValue is not string key||key==kind)return;
             Flush();

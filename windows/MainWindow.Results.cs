@@ -135,12 +135,23 @@ public partial class MainWindow
         DrawCurves();
     }
 
-    void ChangeUnits(object sender,RoutedEventArgs e) => DrawCurves();
+    static Trace CgsDisplay(Trace t){
+        var (unit,scale)=t.Unit switch{
+            "Pa"=>("dyn/cm²",10d),"m³/s"=>("cm³/s",1e6),"m³"=>("cm³",1e6),"m²"=>("cm²",1e4),"m/s"=>("cm/s",100d),_=>(t.Unit,1d)};
+        return scale==1?t:new Trace(t.Name,t.X,t.Y.Select(v=>v*scale).ToArray(),unit);
+    }
+    void ChangeUnits(object sender,RoutedEventArgs e){
+        if(Practical==null||Cgs==null)return;
+        if(Cgs.IsChecked==true&&Practical.IsChecked==true){
+            (sender==Cgs?Practical:Cgs).IsChecked=false;return;
+        }
+        DrawCurves();
+    }
 
     Trace[] VisibleCurves()
     {
         bool practical=Practical.IsChecked==true;
-        return curves.Select(t=>Analysis.Display(t,practical)).ToArray();
+        return curves.Select(t=>Cgs.IsChecked==true?CgsDisplay(t):Analysis.Display(t,practical)).ToArray();
     }
 
     void CompareWith(Result other,string id)

@@ -9,7 +9,7 @@ using System.Windows.Threading;
 
 namespace EONStudio;
 
-internal sealed class BoundaryDialog:Window
+internal sealed partial class BoundaryDialog:Window
 {
     readonly TextBox scalar=new(),csv=new(){AcceptsReturn=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
         HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,FontFamily=new FontFamily("Consolas"),FontSize=14,
@@ -80,6 +80,7 @@ internal sealed class BoundaryDialog:Window
             button.Click+=(_,_)=>{try{action();}catch(Exception ex){Error(ex.Message);}};
             actions.Children.Add(button);
         }
+        Action("波形库",OpenLibrary);
         Action("导入 CSV",()=>{
             var file=new OpenFileDialog{Filter="采样表|*.csv;*.txt|所有文件|*.*"};
             if(file.ShowDialog(this)!=true)return;

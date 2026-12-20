@@ -23,9 +23,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Editor.SelectedItems=new System.Collections.ObjectModel.ObservableCollection<Block>();
         InitializeEditing();
         AddSelectionMenu(Log);
         AddSelectionMenu(Errors);
+        PopulateZeroExamples();
         BuildPalette();
         PreviewKeyDown+=Shortcuts;
         Editor.SetBinding(Nodify.NodifyEditor.SelectedItemProperty,
@@ -57,7 +59,7 @@ public partial class MainWindow : Window
             RecordEdit();Inspect(node);return true;
         }
         AssistantWindow.Open(this,"插入节点参数",SelectedParameters)
-            .AskAbout(node.Label+"  "+snapshot+"  "+Project.Catalog[node.Kind]?["fields"]?.ToJsonString(),node.Label,edit=>Task.FromResult(Apply(edit)));
+            .AskAbout(node.Label+"  "+snapshot+"  "+Project.Entry(node.Kind)?["fields"]?.ToJsonString(),node.Label,edit=>Task.FromResult(Apply(edit)));
     }
 
     void AddSelectionMenu(TextBox box)
@@ -76,7 +78,7 @@ public partial class MainWindow : Window
     }
 
     Task<string> SelectedParameters() => Task.FromResult(Tree.SelectedItem is Block block
-        ? block.Kind+"  "+ContextParameters(block)+"  "+Project.Catalog[block.Kind]?["fields"]?.ToJsonString() : "");
+        ? block.Kind+"  "+ContextParameters(block)+"  "+Project.Entry(block.Kind)?["fields"]?.ToJsonString() : "");
 
     void LoadGraph(Graph next, string? path, bool recovered=false)
     {
@@ -217,13 +219,13 @@ public partial class MainWindow : Window
 
     void Remove(object sender,RoutedEventArgs e)
     {
-        if (Tree.SelectedItem is Block item) DeleteBlock(item);
+        SelectionAction("delete");
     }
 
     void DeleteBlockFromMenu(object sender,RoutedEventArgs e)
     {
         if (sender is MenuItem { Parent: ContextMenu { PlacementTarget: FrameworkElement { DataContext: Block item } } })
-            DeleteBlock(item);
+            SelectionAction("delete",item);
     }
 
     void DeleteBlock(Block item)
@@ -260,7 +262,7 @@ public partial class MainWindow : Window
 
     internal static string Unit(string key,bool vessel) => key switch
     {
-        "P" or "Pext" when !vessel => "mmHg","Pext" => "Pa","K"=>"mmHg·s²/mL²","Qinit"=>"mL/s",
+        "peak_mmhg" or "Pinit" when !vessel=>"mmHg","air_ml"=>"mL","P" or "Pext" when !vessel => "mmHg","Pext" => "Pa","K"=>"mmHg·s²/mL²","Qinit"=>"mL/s",
         "S"=>"mmHg·s/mL","Slope"=>"s/mL","beta"=>"1/mmHg", "Pd" or "Pinit" or "P_pa" or "initial_pressure_pa" => "Pa",
         "E" => "Pa", "R0" or "h0" => "m", "V0" or "Vinit" => "mL",
         "L" when vessel => "m", "Rp" or "Rd" when vessel => "m",
@@ -271,7 +273,7 @@ public partial class MainWindow : Window
 
     static bool ValidScalar(string key,double number,Block? item)
     {
-        if(item!=null && Project.Catalog[item.Kind]?["fields"] is JsonObject definitions)
+        if(item!=null && Project.Entry(item.Kind)?["fields"] is JsonObject definitions)
         {
             if(definitions[key] is not JsonObject field || !double.IsFinite(number))return false;
             if(field["type"]?.ToString()=="integer")return number==Math.Truncate(number) && number is >=2 and <=4000;
@@ -308,6 +310,8 @@ public partial class MainWindow : Window
         if(JointNetwork.Pair(item.Kind)){PairInspector(item);return;}
         if(item.IsTree){ShowTreeInspector(item);return;}
         if(item.Kind=="C")NodeHint.Text="左右共用血流端 p。下方 ref 接地或压力边界，未接时参考压力为零。参考压力与外压 Pext 相加。";
+        if(item.NoHydraulicPorts)NodeHint.Text=item.Kind=="Z_Cuff"?"当前回路的受压段共用此时程，无需连线。":"通过下方腔室名称关联，无需单独连线。";
+        if(item.Kind=="Z_Net")NodeHint.Text="支路之间的隐式连接节点。";
         if(item.Kind=="Ground"){
             NodeHint.Text="接地为 0 mmHg，可连接支路或 C.ref。";
             return;
@@ -333,7 +337,7 @@ public partial class MainWindow : Window
         foreach (var (key,value) in display)
         {
             var vessel=item.Kind.EndsWith("1D");
-            string unit = Project.Catalog[item.Kind]?["fields"]?[key]?["unit"]?.ToString()??Unit(key,vessel);
+            string unit = Project.Entry(item.Kind)?["fields"]?[key]?["unit"]?.ToString()??Unit(key,vessel);
             var caption=FieldTitle(key,vessel);
             Fields.Children.Add(new TextBlock { Text = (caption.Length==0?key:caption+"   "+key)+(unit is "" or "1"?"":"   ("+unit+")"),Foreground=Brushes.SlateGray,FontSize=12,
                 Margin=new Thickness(2,6,2,3) });
@@ -341,6 +345,11 @@ public partial class MainWindow : Window
             {
                 Fields.Children.Add(new TextBlock { Text=value?.ToJsonString(),TextWrapping=TextWrapping.Wrap });
                 continue;
+            }
+            if(ZeroModels.Extended(item.Kind)&&scalar.GetValueKind()==System.Text.Json.JsonValueKind.String){
+                var text=new TextBox{Text=value.ToString(),IsReadOnly=key=="activation"};
+                text.TextChanged+=(_,_)=>{if(!string.IsNullOrWhiteSpace(text.Text)){values[key]=text.Text;RecordEdit(item.Id+"."+key);}};
+                Fields.Children.Add(text);continue;
             }
             if (key=="activation")
             {
@@ -436,6 +445,7 @@ public partial class MainWindow : Window
         try
         {
             if (invalidField) throw new InvalidDataException("请先修正红色输入框");
+            graph.ValidateRoute();
             byte[] input;
             var dir=Path.Combine(Tools.Home,"runs",DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
             if(TreeRun.Standalone(graph)){

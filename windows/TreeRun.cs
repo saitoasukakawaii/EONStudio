@@ -121,7 +121,7 @@ internal static class TreeRun
     }
     internal static JsonObject Body(Graph g,JsonObject trial,JsonArray vessels,JsonArray waves,double duration,int steps){
         var blood=new JsonObject{["sigma"]=.5};
-        foreach(var pair in Project.Catalog["Network1D"]!["globalFields"]!.AsObject())
+        foreach(var pair in Project.Catalog["Network1D"]?["globalFields"]?.AsObject()??throw new InvalidDataException("缺少求解器生成的全局参数目录，请使用完整的 WPF 便携包"))
             if(pair.Key!="hr")blood[pair.Key]=g.Settings[pair.Key]?.DeepClone()??pair.Value!["default"]!.DeepClone();
         JsonObject solver=new(){["Period"]=BoundaryPorts.Period(g),["Ccfl"]=g.Settings["cfl"]?.DeepClone()??.5,["couplingConservativeJunctions"]=true};
         // Never silently replace imported network-specific material or solver values.
@@ -148,9 +148,9 @@ from pathlib import Path
 from types import SimpleNamespace
 root=Path.cwd()
 dest=Path(sys.argv[1])
-server=runpy.run_path(str(root/'serve.py'))['server']
+tree_wave=runpy.run_path(str(root/'gui'/'server.py'))['tree_wave']
 job=SimpleNamespace(available=True,slot=threading.Lock(),runner=root/'native/eon-multiscale.exe')
-result=server.tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),cancelled=lambda:False)
+result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),cancelled=lambda:False)
 (dest/'ports.csv').write_text(result['csv'],encoding='ascii')
 (dest/'summary.json').write_text(json.dumps(result['summary'],allow_nan=False),encoding='utf8')
 """;

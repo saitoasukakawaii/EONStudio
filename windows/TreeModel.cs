@@ -139,12 +139,12 @@ internal static class TreeModel
         if(graph["format"]?.ToString()=="eon-multiscale-workspace"){
             var layout=graph["layout"]!.AsObject();
             if(graph.Count!=4||graph["schema_version"]?.GetValue<int>()!=1||layout.Any(k=>k.Key=="routing"?k.Value?.ToString()!="orthogonal":k.Key!="groups"||k.Value is not JsonArray {Count:0}))
-                throw new InvalidDataException("此工程包含其他分组或布局，请在完整工作台打开");
+                throw new InvalidDataException("此工程包含其他分组或布局，未修改当前画布");
             graph=graph["graph"]!.AsObject();
         }
         foreach(var t in envelope["trials"]!.AsArray()){
             var node=graph["nodes"]!.AsArray().SingleOrDefault(n=>n!["id"]!.ToString()==t!["id"]?.ToString()&&n["type"]!.ToString()==Kind)
-                ??throw new InvalidDataException("试算记录不属于单棵血管树，请在完整工作台打开");
+                ??throw new InvalidDataException("试算记录不属于单棵血管树，未修改当前画布");
             if(node["params"]!.AsObject().ContainsKey("trial"))throw new InvalidDataException("同一血管树存在重复的工况记录");
             node["params"]!.AsObject().Add("trial",t!.DeepClone());
         }

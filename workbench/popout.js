@@ -15,7 +15,7 @@ export function popout(kind,launch){
     const token=crypto.randomUUID();
     pending.set(token,launch);
     const popup=window.open("/studio_window.html?view="+kind+"#"+token,"_blank","popup,width=1240,height=840,resizable=yes,scrollbars=yes");
-    // WebView2 can defer creation of a native child until its view is ready.
+    // Allow the new window time to load and connect.
     setTimeout(()=>{
         if(pending.delete(token))alert("窗口未能打开，请允许本机工作台弹出窗口后重试。");
     },15000);

@@ -63,6 +63,12 @@ def audit(root, jobs, evidence, env):
             raw=('results/cuff_'+site+'.csv' if prefix=='zero' else 'results_'+site+'/cuff.csv')
             for x,y,row in zip(p['X'],p['Y'],table(jobs/mode/raw),strict=True):
                 assert x==float(row['time_s']) and y==float(row['cuff_mmhg'])
+    for mode in ("liang-reflection", "liang-arm", "liang-lumped", "liang-segmented",
+                 "liang-contact", "liang-loop", "liang-zero-loop", "liang-tree"):
+        assert charts(mode), mode
+    for mode in result:
+        assert (evidence/(mode+".png")).stat().st_size > 1024, mode
+    assert len(result)==17
     native=root/'engine/native'
     def invoke(name,*args):
         return subprocess.check_output([str(native/(name+'.exe')),*args],env=env,cwd=jobs,timeout=60)

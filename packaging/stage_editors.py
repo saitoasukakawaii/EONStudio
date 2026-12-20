@@ -61,11 +61,7 @@ _plot_spec.loader.exec_module(plot_bridge)
 def plot_hooks(static, desktop):
     plot = static/'research_plot.js'
     source = plot.read_text(encoding='utf-8')
-    if desktop:
-        # The Windows runtime only sends data to the WPF figure window.
-        bridge = (BASE/'packaging/wpf_figure.js').read_text(encoding='utf-8')
-        replace(plot, source[:source.index('const bindings=')], bridge+'\n')
-    else:
+    if not desktop:
         # Standalone browser tests run without a desktop process.
         replace(plot, source[source.index('async function project('):source.index('const bindings=')], '''import {popout} from "./popout.js";
 export {range,ticks,colors};
