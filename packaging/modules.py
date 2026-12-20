@@ -20,7 +20,7 @@ from install import digest as liang_digest
 (native/'liang-overlay.json').write_text(json.dumps(liang_digest(),sort_keys=True))
 shutil.copyfile('native/liang/oscillations.py',native/'oscillations.py')
 sources = dict(EONCardio0D='upstream-cardio0d', EONCardio1D='upstream-cardio1d',
-               EONCardioCoupling='coupling', EONOpt='opt', EONWaveAnalysis='wave')
+               EONCardioCoupling='coupling', EONOpt='opt', EONWaveAnalysis='wave', EONMesh='mesh-source')
 pins = json.loads(Path('packaging/modules.json').read_text())
 for name, directory in sources.items():
     actual = subprocess.check_output(['git', '-C', directory, 'rev-parse', 'HEAD'], text=True).strip()
@@ -28,7 +28,7 @@ for name, directory in sources.items():
         raise ValueError(f'{name} revision mismatch')
 executables = {
     'build-mixed-win': ['eon-transient', 'eon-cardio0d', 'HREATS-TFBLAB', 'eon-micro', 'eon-outlets'],
-    'wave-build': ['eon-wave', 'eon-heart', 'eon-periodic', 'eon-track', 'eon-pwdb', 'eon-lesion'],
+    'wave-build': ['eon-wave', 'eon-heart', 'eon-periodic', 'eon-track', 'eon-pwdb', 'eon-lesion', 'eon-infer'],
     'opt-build': ['eonopt_cli', 'eonopt_windkessel', 'eon-rc-fit'],
 }
 for folder, names in executables.items():

@@ -199,7 +199,7 @@ def generate(zero,one,compiler,out):
             if k not in defaults:
                 mixed[name]["defaults"][k]=p["default"]
     mixed["Network1D"]={"dimension":"1d","ports":[],"defaults":{},"importOnly":True,"globalFields":shared}
-    files=[zero/"src/config.cpp",zero/"include/eoncardio0d/cardio.hpp",one/"Artery.cpp",compiler]
+    files=[zero/"src/config.cpp",zero/"include/eoncardio0d/core.hpp",zero/"src/config_document.cpp",one/"Artery.cpp",compiler]
     result={"version":1,"sources":{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in files},
             "outlets":outlets.catalog(one),"zero":models,"mixed":mixed,"global":globals_,"blood":blood,"shared":shared}
     (out/"parameters.json").write_text(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")

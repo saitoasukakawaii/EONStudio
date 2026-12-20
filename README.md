@@ -1,5 +1,7 @@
 # EON Studio
 
+[跨仓库同步与原生集成](docs/module-sync.zh-CN.md) · 依赖版本、工作台入口、验收方法和集成范围
+
 [开发规范与验收清单](docs/development-requirements.zh-CN.md) · 工作台、血管树、边界、参数、分析、AI 与 Windows 交付
 
 [工程审查与设计决策](docs/engineering-review.zh-CN.md) · 工程恢复、输出预算、预览与原始数据、测试入口
@@ -60,7 +62,7 @@
 
 在图形窗口内双击文字可单独设置内容、位置、颜色和字号。右侧可以编辑图题、轴名、单位、范围、刻度、图例、背景、网格、各曲线样式、显隐及标注。绘图数据副本可按 `x,y` 逐点修改，按原输入顺序连线。更改仅随当前预览暂存，重新计算或关闭工程前请导出。图形编辑不会修改原生结果或反演观测。矢量图如需继续编辑文字，建议保存 SVG。
 
-首页算例库收录 [10 个已有验证记录的 0D 模型](https://github.com/saitoasukakawaii/EONCardio0D/tree/f7b6626fcbb5312e84d9032d8e1c4be82cd4736e/examples/verified) 和 7 个数值回归模板。验收范围限定在原始输入及记录中的观测量，修改后的工程需另行核验。软件供研究使用，未经临床验证。
+首页算例库收录 [10 个已有验证记录的 0D 模型](https://github.com/saitoasukakawaii/EONCardio0D/tree/fe97d8bea9857b1b222fe0b861efb96c65e772b5/examples/verified) 和 7 个数值回归模板。验收范围限定在原始输入及记录中的观测量，修改后的工程需另行核验。软件供研究使用，未经临床验证。
 
 [打包脚本](packaging/stage_editors.py) 组合固定版本的编辑器和求解器源码。开发构建需要 Python、PyYAML 以及支持 C++20 的 GCC 12 或更高版本，可将 `EON_REFLECT_CXX` 指向本机的 `g++`。便携包运行时无需编译器。先将耦合仓库的 `tools/multiscale_graph.py` 复制到 `engine/native/`，再执行以下命令。完整构建及测试见 [工作流](.github/workflows/studio.yml)。
 
@@ -89,7 +91,7 @@ python tests/reflect_inputs.py zero one coupling/tools/multiscale_graph.py
 
 分叉从选中血管自由出口生成，汇聚从自由入口生成。模块库也提供分叉、汇聚和 N 进 M 出模块。端口各带一段可编辑的弹性支管。内核使用流量守恒及总压连续条件，单节点同时有进、出端，最多四端。更多端口通过显式多级分叉、汇聚与有限长 Link 管实现，这些连接管会影响容积、阻力及传播时间。总外端口上限 64，单树上限 256 段。自定义项为端口数、管段参数、拓扑，节点方程固定。
 
-模块库包含 JCJ 9、55、58 段，ADAN 17、77 段，Matthys 37 段、Willis 环 33 段，以及上肢 5 段和腕部 7 段。源数据来自固定版本的 EONCardio1D，路径与转换规则见 [导入脚本](packaging/import_trees.py)。[上游 v11 核验](https://github.com/saitoasukakawaii/EONCardio1D/blob/33dbcd2de5e5a055765caa39cbdb8f1a445aaca4/validation/native-v11.md)记录了 Matthys 和 ADAN 原始算例的守恒及周期性结果。这里采用外端口、工作台全局血液参数及弹性壁，使用原有 E 和 h0 或按平均半径换算壁厚，缺少 E 时取 700000 Pa。上肢和腕部带有入口压力和出口阻力，未加入主动袖带协议。验证结论限于上游原始模型。
+模块库包含 JCJ 9、55、58 段，ADAN 17、77 段，Matthys 37 段、Willis 环 33 段，以及上肢 5 段和腕部 7 段。源数据来自固定版本的 EONCardio1D，路径与转换规则见 [导入脚本](packaging/import_trees.py)。[上游 v11 核验](https://github.com/saitoasukakawaii/EONCardio1D/blob/fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e/validation/native-v11.md)记录了 Matthys 和 ADAN 原始算例的守恒及周期性结果。这里采用外端口、工作台全局血液参数及弹性壁，使用原有 E 和 h0 或按平均半径换算壁厚，缺少 E 时取 700000 Pa。上肢和腕部带有入口压力和出口阻力，未加入主动袖带协议。验证结论限于上游原始模型。
 
 新建空画布，点选或拖入任一内置动脉树即可运行 1D。默认 1 周期、200 个输出区间。双击树修改各端口。外部连线优先，断开后恢复本地条件。已有试算草稿优先于预设。旧工程可在端口匹配时点击「恢复预设边界」。
 
@@ -115,7 +117,7 @@ python tests/reflect_inputs.py zero one coupling/tools/multiscale_graph.py
 
 0D–1D 耦合画布会在建模时收起空图，计算时显示运行监控，有结果后显示预览。双击预览可编辑详细图形。
 
-原始几何和标签来自 [EONCardio1D 的 jcjWK55](https://github.com/saitoasukakawaii/EONCardio1D/blob/33dbcd2de5e5a055765caa39cbdb8f1a445aaca4/input/jcjWK55/jcjWK55.yaml)。保留 55 段、1 个入口、28 个出口和 27 个分叉。为适配可编辑的原生外端口，采用 Studio 线性变径弹性管，默认 E 为 700000 Pa，参考压力为 10000 Pa，壁厚取平均半径的 10%，网格间距目标 5 mm，每段至少 8 个单元。升主动脉使用 Morbiducci 入口流量，各出口按原始总阻力和顺应性初始化 28 个 WK3。未移植原算例的变刚度与外压。
+原始几何和标签来自 [EONCardio1D 的 jcjWK55](https://github.com/saitoasukakawaii/EONCardio1D/blob/fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e/input/jcjWK55/jcjWK55.yaml)。保留 55 段、1 个入口、28 个出口和 27 个分叉。为适配可编辑的原生外端口，采用 Studio 线性变径弹性管，默认 E 为 700000 Pa，参考压力为 10000 Pa，壁厚取平均半径的 10%，网格间距目标 5 mm，每段至少 8 个单元。升主动脉使用 Morbiducci 入口流量，各出口按原始总阻力和顺应性初始化 28 个 WK3。未移植原算例的变刚度与外压。
 
 ## 工作台工具与引导
 
@@ -131,9 +133,9 @@ Windows 版开发记录包括[微循环与 FFT 性能复测](docs/solver-speed.z
 
 ### 0.8.1 监测与压损
 
-在 1D 的模型工具中进入「下游分叉响应」，在耦合工作台中进入「心脏与狭窄闭环」。1D 袖带可查看节点总压和各受压段的中心面积、跨壁压、流量及窗内径向速度峰值。分叉模板另跑零传压对照，调用 EONCardio1D 的原生配套脚本计算给定阈值下的响应时差。详见[监测量定义](https://github.com/saitoasukakawaii/EONCardio1D/blob/33dbcd2de5e5a055765caa39cbdb8f1a445aaca4/docs/cuff.md)。
+在 1D 的模型工具中进入「下游分叉响应」，在耦合工作台中进入「心脏与狭窄闭环」。1D 袖带可查看节点总压和各受压段的中心面积、跨壁压、流量及窗内径向速度峰值。分叉模板另跑零传压对照，调用 EONCardio1D 的原生配套脚本计算给定阈值下的响应时差。详见[监测量定义](https://github.com/saitoasukakawaii/EONCardio1D/blob/fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e/docs/cuff.md)。
 
-狭窄压损可从三点分析中按近端流量回放，也可在独立的 55 段动脉闭环第 5 段入口参与求解。面积损失、等效长度、黏度和分离系数独立设置。详见[闭环模型](https://github.com/saitoasukakawaii/EONWaveAnalysis/blob/b0f7eb72a2d1cf1ea923c6b4b00b63ded5c8b403/docs/stenosis.md)。两者没有改变画布上分段近似几何的方程。
+狭窄压损可从三点分析中按近端流量回放，也可在独立的 55 段动脉闭环第 5 段入口参与求解。面积损失、等效长度、黏度和分离系数独立设置。详见[闭环模型](https://github.com/saitoasukakawaii/EONWaveAnalysis/blob/55009427badfe66542d5f8749437085d5301b8c0/docs/stenosis.md)。两者没有改变画布上分段近似几何的方程。
 
 ## AI 助手
 
@@ -281,4 +283,4 @@ Windows 验证先解压并清理开发环境路径，再用 WPF 依次启动所�
 
 研究工作台与传统工程窗口均有“网格检查”入口。打开以米为单位的 Gmsh 2.2 ASCII 单域文件（如 fluid.msh），可查看体积、材料界面、最小平均比及对应的原始单元编号，并导出 JSON。检查从 Tet4 重建外表面，不验证 Tri3 边界条件。仅支持正物理标签、最多 200 万节点和 500 万条单元记录。
 
-Windows 构建时将 saitoasukakawaii/EONMesh 的 acac4a4d647c0055dd44a279f04228f40b8ecb14 检出到仓库根目录的 mesh-source，再执行标准 CMake 和 dotnet publish 命令。CI 自动构建并随应用复制 eonmesh_sdk.dll，使用 --smoke-mesh 检查有效与倒置单元。独立构建缺少此组件时仍可使用其他模块。
+Windows 构建时将 saitoasukakawaii/EONMesh 的 be97cefd07c0e62535c22056aec52a9e7ace29c1 检出到仓库根目录的 mesh-source，再执行标准 CMake 和 dotnet publish 命令。CI 自动构建并随应用复制 eonmesh_sdk.dll，使用 --smoke-mesh 检查有效与倒置单元。独立构建缺少此组件时仍可使用其他模块。

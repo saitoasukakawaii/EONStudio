@@ -1,4 +1,4 @@
-// Geometry only, SI units. EONCardio1D @ 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
+// Geometry only, SI units. EONCardio1D @ fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e
 // input/jcjWK55/jcjWK55.yaml. Keep the original order and vessel labels.
 export const arteries55=[
     ["AscendingAorta", 1, 2, 0.04, 0.01525, 0.014199999999999999],

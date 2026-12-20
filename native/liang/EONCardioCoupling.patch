@@ -22,4 +22,4 @@
 +    }
      return s.str();
  }
- // Shared primal/tangent grid, including long-clock rounding. No difference
+ // Check finite values before held equality. NaN also compares unequal to

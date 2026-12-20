@@ -20,7 +20,8 @@ params=[dict(node="@global",key="rho",lower=990.,upper=1150.),
         dict(node="inR",key="K",lower=0,upper=.0003),
         dict(node="artery",key="gamma_profile",lower=5.,upper=13.)]
 with tempfile.TemporaryDirectory() as folder:
-    root=Path(folder)
+    root=Path(folder)/"耦合模型 Unicode"
+    root.mkdir()
     def solve(doc):
         file=root/"model.json"
         file.write_text(json.dumps(compile_graph(doc)),encoding="utf-8")

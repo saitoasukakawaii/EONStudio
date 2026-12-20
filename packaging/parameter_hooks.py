@@ -124,20 +124,18 @@ CATALOG={k:(m["dimension"],m["ports"],m["defaults"]) for k,m in _models.items() 
     replace(file,'params={k:v[k] for k in defaults}','params={k:v.get(k,d) for k,d in defaults.items()}')
     replace(file,'number(v,i+"."+k,k not in ("P","P_pa","Pd","V0"))',
             'require(_valid_scalar(_models[t]["fields"][k],v),"invalid "+i+"."+k)')
-    replace(file,'                if kind=="C":','''                for key,field in _models[kind]["fields"].items():
+    replace(file,'                ep=1/params["C"] if kind=="C" else chamber_elastance[direct[j]]','''                for key,field in _models[kind]["fields"].items():
                     if field["optional"] and params.get(key,field["default"])!=field["default"]:
                         raise ValueError("直接接口使用简化储血方程，无法使用 "+kind+"."+key+"，请在接口与储血腔之间接入物理支路")
-                if kind=="C":''')
+                ep=1/params["C"] if kind=="C" else chamber_elastance[direct[j]]''')
     # Top-level physical inputs use the same names in the solver domains and
     # the graph. Keep numerical controls in their respective solver contracts.
-    replace(file,'settings={**{"rho":1060.,"mu":.004,"hr":75.,"cfl":.5}',
-            'settings={**{k:d["default"] for k,d in _inputs["shared"].items()},"cfl":.5')
     replace(file,'set(blood)<= {"rho","mu","sigma"}','set(blood)<=set(_inputs["blood"])|{"sigma"}')
     replace(file,'for key in ("rho","mu"):','for key in _inputs["blood"]:')
-    replace(file,'set(settings)<= {"hr","duration_s","macro_dt_s","max_0d_dt_s","rho","mu","cfl",',
-            'set(settings)<=set(_inputs["shared"])|{"duration_s","macro_dt_s","max_0d_dt_s","cfl",')
-    replace(file,'settings = {"hr":75.,"duration_s":.02,"macro_dt_s":.0004,"max_0d_dt_s":.0002,"rho":1060.,"mu":.004,',
-            'settings = {**{k:d["default"] for k,d in _inputs["shared"].items()},"duration_s":.02,"macro_dt_s":.0004,"max_0d_dt_s":.0002,')
+    replace(file,'defaults={"hr":75.,"duration_s":.02,"macro_dt_s":.0004,"max_0d_dt_s":.0002,',
+            'defaults={**{k:d["default"] for k,d in _inputs["shared"].items()},"duration_s":.02,"macro_dt_s":.0004,"max_0d_dt_s":.0002,')
+    replace(file,'"rho":1060.,"mu":.004,"cfl":.5,"initial_pressure_pa":10000.,',
+            '"cfl":.5,"initial_pressure_pa":10000.,')
     replace(file,'        else: number(v,k,k!="initial_pressure_pa")',
             '''        elif k in _inputs["shared"]:require(_valid_scalar(_inputs["shared"][k],v),"invalid "+k)
         else: number(v,k,k!="initial_pressure_pa")''')

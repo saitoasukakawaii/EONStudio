@@ -140,23 +140,54 @@
      // Explicit global junction indices retained in the dense reduced Schur
 --- a/src/coupling.cpp
 +++ b/src/coupling.cpp
-@@ -222,6 +222,16 @@
-             const auto w=boundary(i,p);const auto m=w.end_pa.size();
-             auto jac=o.analytic_jacobian?models_[i]->volume_jacobian(time_,h,w):Matrix{};
-             if(o.analytic_jacobian&&jac.empty())jac=e.models[i]->trial_volume_jacobian();
-+            if(jac.empty() && iter<8 && o.waveform==Waveform::held &&
-+               i<o.port_admittance.size() && !o.port_admittance[i].empty()){
-+                const auto& y=o.port_admittance[i];
-+                if(y.size()!=m)throw std::invalid_argument("port admittance count mismatch");
-+                jac.assign(m,Vector(m));
-+                for(std::size_t k=0;k<m;++k){
-+                    if(!finite(y[k])||y[k]<=0.)throw std::invalid_argument("invalid port admittance");
-+                    jac[k][k]=h*y[k];
-+                }
-+            }
-             if(jac.empty()){
-                 jac.assign(m,Vector(m));
-                 for(std::size_t k=0;k<m;++k){
+@@ -183,7 +183,7 @@
+         // be nonzero. Multiple ports on the same junction accumulate by chain rule.
+         for(std::size_t i=0;i<models.size();++i){
+             const auto m = map[i].size();
+-            auto jac = trials.jacobian(i, p, e);
++            auto jac = trials.jacobian(i, p, e, iter);
+             if(jac.size()!=m)throw std::logic_error("Incorrect model Jacobian size");
+             for(std::size_t l=0;l<m;++l){
+                 if(jac[l].size()!=m)throw std::logic_error("Incorrect model Jacobian row size");
+--- a/src/coupling_trials.hpp
++++ b/src/coupling_trials.hpp
+@@ -21,7 +21,7 @@
+           end_(end), h_(end-start), options_(options) {}
+
+     Evaluation evaluate(const Vector& pressure);
+-    Matrix jacobian(std::size_t model, const Vector& pressure, const Evaluation& base);
++    Matrix jacobian(std::size_t model, const Vector& pressure, const Evaluation& base, std::size_t iteration);
+     std::size_t evaluations() const noexcept { return evaluations_; }
+     std::size_t model_trials() const noexcept { return trials_; }
+
+--- a/src/coupling_trials.cpp
++++ b/src/coupling_trials.cpp
+@@ -87,7 +87,7 @@
+     return e;
+ }
+
+-Matrix WindowTrials::jacobian(std::size_t i, const Vector& pressure, const Evaluation& base) {
++Matrix WindowTrials::jacobian(std::size_t i, const Vector& pressure, const Evaluation& base, std::size_t iteration) {
+     const auto wave = boundary(i, pressure);
+     if (options_.analytic_jacobian) {
+         auto jac = models_[i]->volume_jacobian(start_, h_, wave);
+@@ -98,6 +98,16 @@
+     // Only perturb this model. For a ramp the committed start stays fixed.
+     const auto m = wave.end_pa.size();
+     Matrix jac(m, Vector(m));
++    if (iteration < 8 && options_.waveform == Waveform::held &&
++        i < options_.port_admittance.size() && !options_.port_admittance[i].empty()) {
++        const auto& y = options_.port_admittance[i];
++        if (y.size()!=m) throw std::invalid_argument("port admittance count mismatch");
++        for (std::size_t k=0; k<m; ++k) {
++            if (!std::isfinite(y[k]) || y[k]<=0.) throw std::invalid_argument("invalid port admittance");
++            jac[k][k] = h_*y[k];
++        }
++        return jac;
++    }
+     for (std::size_t k = 0; k < m; ++k) {
+         const double dp = options_.fd_relative_step *
+                           std::max(options_.pressure_scale_pa, std::abs(wave.end_pa[k]));
 --- a/src/cardio1d_adapter.cpp
 +++ b/src/cardio1d_adapter.cpp
 @@ -173,7 +173,10 @@
@@ -212,9 +243,9 @@
        catch(...) {net_->rollback();throw;}
 --- a/tools/multiscale_graph.py
 +++ b/tools/multiscale_graph.py
-@@ -148,14 +148,69 @@
-         if k in raw:require(type(raw[k]) is int and lo<=raw[k]<=hi,"invalid coupling "+k)
-     return dict(raw)
+@@ -180,10 +180,67 @@
+         activation=math.exp(-(T-tv)/tau)
+     return number(params["Ep"]+params["Ea"]*activation,"initial chamber elastance",True)
  
 +def attach_cuff(domains,settings,spec):
 +    '''Transform exactly one eligible component after topology compilation.'''
@@ -271,19 +302,17 @@
 +        c["modules"].insert(0,dict(type="Cuff",adaptive_rtol=1e-6,**p))
 +
  def compile_graph(doc):
-     doc=expand_networks(doc)
      require(isinstance(doc,dict) and doc.get("version")==2 and type(doc.get("version")) is int, "expected .eon version 2")
      require(set(doc)<= {"version","nodes","edges","settings"}, "unknown graph field")
-     nodes, edges, settings = doc.get("nodes"),doc.get("edges"),doc.get("settings",{})
+-    settings=validate_settings(doc.get("settings",{}))
++    raw=doc.get("settings",{})
++    require(isinstance(raw,dict),"invalid settings")
++    cuff=raw.get("cuff")
++    settings=validate_settings({k:v for k,v in raw.items() if k!="cuff"})
+     doc=expand_networks(doc,settings)
+     nodes,edges=doc.get("nodes"),doc.get("edges")
      require(isinstance(nodes,list) and 1<=len(nodes)<=MAX_NODES and isinstance(edges,list) and len(edges)<=1024, "graph size")
--    require(isinstance(settings,dict) and set(settings)<= {"hr","duration_s","macro_dt_s","max_0d_dt_s","rho","mu","cfl","initial_pressure_pa","integrator","field_stride","periodic","coupling"}, "unknown settings")
-+    require(isinstance(settings,dict) and set(settings)<= {"hr","duration_s","macro_dt_s","max_0d_dt_s","rho","mu","cfl","initial_pressure_pa","integrator","field_stride","periodic","coupling","cuff"}, "unknown settings")
-     settings = {"hr":75.,"duration_s":.02,"macro_dt_s":.0004,"max_0d_dt_s":.0002,"rho":1060.,"mu":.004,"cfl":.5,"initial_pressure_pa":10000.,"integrator":"backward_euler","field_stride":10,**settings}
-+    cuff=settings.pop("cuff",None)
-     for k,v in settings.items():
-         if k in ("periodic","coupling"): continue
-         if k=="integrator": require(v in ("backward_euler","rk4"),"unsupported integrator")
-@@ -339,6 +394,7 @@
+@@ -360,6 +417,7 @@
              q["storage_initial"]=storage_index[j]
              if j not in explicit_initial:q["initial_pressure_pa"]=None
          junctions.append(q)

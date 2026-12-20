@@ -4,6 +4,7 @@
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -12,7 +13,7 @@
 #include <string>
 #include <vector>
 
-int eon_mixed_main(int, char**);
+int eon_mixed_main(int, std::filesystem::path::value_type**);
 namespace {
 using namespace eon::cardio1d;
 void require(bool ok,const char* msg) {
@@ -132,8 +133,12 @@ void solve(const YAML::Node& doc) {
     out.close();
 }
 }
+#ifdef _WIN32
+int wmain(int argc,wchar_t** argv) {
+#else
 int main(int argc,char** argv) {
-    if (argc!=2 || std::string(argv[1])!="--tree-wave") return eon_mixed_main(argc,argv);
+#endif
+    if (argc!=2 || std::filesystem::path(argv[1])!="--tree-wave") return eon_mixed_main(argc,argv);
     try {
         solve(YAML::LoadFile("waves.json"));
         return 0;

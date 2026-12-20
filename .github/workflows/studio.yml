@@ -12,23 +12,24 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio0D
-          ref: f7b6626fcbb5312e84d9032d8e1c4be82cd4736e
+          ref: fe97d8bea9857b1b222fe0b861efb96c65e772b5
           path: zero
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardioCoupling
-          ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
+          ref: 930e2422fef1bf422ac8930619efcb2b03e9c827
           path: coupling
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio1D
-          ref: 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
+          ref: fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e
           path: one
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: |
           python -m pip install pyyaml playwright
+          python tests/check_module_pins.py
           mkdir -p engine/native
           cp coupling/tools/multiscale_graph.py engine/native/
           python packaging/stage_editors.py zero engine one
@@ -49,7 +50,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardioCoupling
-          ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
+          ref: 930e2422fef1bf422ac8930619efcb2b03e9c827
           path: upstream
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --parallel 2
@@ -62,13 +63,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONMesh
-          ref: acac4a4d647c0055dd44a279f04228f40b8ecb14
+          ref: be97cefd07c0e62535c22056aec52a9e7ace29c1
           path: mesh-source
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardioCoupling
-          ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
+          ref: 930e2422fef1bf422ac8930619efcb2b03e9c827
           path: upstream
       - uses: actions/setup-dotnet@v5
         with:
@@ -110,17 +111,17 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardioCoupling
-          ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
+          ref: 930e2422fef1bf422ac8930619efcb2b03e9c827
           path: upstream
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio0D
-          ref: f7b6626fcbb5312e84d9032d8e1c4be82cd4736e
+          ref: fe97d8bea9857b1b222fe0b861efb96c65e772b5
           path: zero
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio1D
-          ref: 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
+          ref: fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e
           path: one
       - uses: actions/setup-dotnet@v5
         with:
@@ -184,33 +185,33 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONMesh
-          ref: acac4a4d647c0055dd44a279f04228f40b8ecb14
+          ref: be97cefd07c0e62535c22056aec52a9e7ace29c1
           path: mesh-source
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardioCoupling
-          ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
+          ref: 930e2422fef1bf422ac8930619efcb2b03e9c827
           path: coupling
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio0D
-          ref: f7b6626fcbb5312e84d9032d8e1c4be82cd4736e
+          ref: fe97d8bea9857b1b222fe0b861efb96c65e772b5
           path: upstream-cardio0d
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio1D
-          ref: 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
+          ref: fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e
           path: upstream-cardio1d
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONOpt
-          ref: 3a4465f2e3e387c30bfe9f6a7fcab8af248d9958
+          ref: e128a2f147081e8b8136a79975a4e5175666afc5
           path: opt
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONWaveAnalysis
-          ref: b0f7eb72a2d1cf1ea923c6b4b00b63ded5c8b403
+          ref: 55009427badfe66542d5f8749437085d5301b8c0
           path: wave
       # Match the dependency revisions already declared by the pinned 0D/1D sources.
       - uses: actions/checkout@v5
@@ -242,7 +243,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardio0D
-          ref: f7b6626fcbb5312e84d9032d8e1c4be82cd4736e
+          ref: fe97d8bea9857b1b222fe0b861efb96c65e772b5
           path: staging
           sparse-checkout: tools/windows
       - uses: msys2/setup-msys2@v2
@@ -315,9 +316,9 @@ jobs:
           python staging/tools/windows/stage_native_candidate.py --runner build-mixed-win/eon-multiscale.exe `
             --compiler coupling/tools/multiscale_graph.py --prefix-bin "$prefix" `
             --objdump "$prefix/objdump.exe" --package-receipt native-dependency-packages.txt `
-            --output mixed-payload --coupling-revision c223b898974ca1a7efc2667b9a3823cd633c2b24 `
-            --cardio0d-revision f7b6626fcbb5312e84d9032d8e1c4be82cd4736e `
-            --cardio1d-revision 33dbcd2de5e5a055765caa39cbdb8f1a445aaca4
+            --output mixed-payload --coupling-revision 930e2422fef1bf422ac8930619efcb2b03e9c827 `
+            --cardio0d-revision fe97d8bea9857b1b222fe0b861efb96c65e772b5 `
+            --cardio1d-revision fcc798a4fb11fbdaa15e1a2d2eb947f101cd438e
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B packaging/modules.py "$prefix"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

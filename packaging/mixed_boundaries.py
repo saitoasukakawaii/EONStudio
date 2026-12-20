@@ -81,6 +81,20 @@ private:
 
     import paired_domains
     paired_domains.install(root,patch)
+    native_paths(root)
+
+def native_paths(root):
+    # Keep Windows paths wide from wmain to the filesystem. YAML::LoadFile
+    # takes a narrow string, so let the native stream open the file instead.
+    flags=("coupling-options","studio-drive","studio-bed","studio-variable")
+    patch(root,"apps/multiscale.cpp",[
+        ("int main(int argc,char** argv)try{",
+         "int main(int argc,fs::path::value_type** argv)try{"),
+        *((f'std::string(argv[1])=="--{flag}-version"',
+           f'fs::path(argv[1])=="--{flag}-version"') for flag in flags),
+        ("const auto doc=YAML::LoadFile(argv[1]),",'''std::ifstream manifest{fs::path(argv[1]),std::ios::binary};
+    check(bool(manifest),"Cannot open multiscale manifest");
+    const auto doc=YAML::Load(manifest),''')])
 
 if __name__=="__main__":
     install(Path(sys.argv[1]))

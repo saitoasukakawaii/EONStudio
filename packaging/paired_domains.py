@@ -76,7 +76,10 @@ def reuse_mesh(one,patch):
 
 def compiler(path,patch):
     patch(path.parent,path.name,[
-        ('"periodic","coupling","cuff"', '"periodic","coupling","cuff","adaptive","study_substeps"'),
+        ('def validate_settings(settings):', 'def validate_settings(settings,cuff=None):'),
+        ('set(defaults)|{"periodic","coupling"}', 'set(defaults)|{"periodic","coupling","adaptive","study_substeps"}'),
+        ('settings=validate_settings({k:v for k,v in raw.items() if k!="cuff"})',
+         'settings=validate_settings({k:v for k,v in raw.items() if k!="cuff"},cuff)'),
         ('        if k in ("periodic","coupling"): continue','''        if k=="study_substeps":
             require(cuff is None and "adaptive" not in settings and type(v) is int and 2<=v<=512,"invalid study substeps")
             continue

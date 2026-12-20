@@ -92,8 +92,8 @@
              cfg.cuff_protocol->liang=true;
          }
          cfg.cuff_rtol=m.optional("adaptive_rtol");
-+        if(m.data.isMember("sheath_expansion_100_ml") || m.data.isMember("sheath_exponent") ||
-+           m.data.isMember("tissue_compliance_ml_mmhg")){
++        if(m.has("sheath_expansion_100_ml") || m.has("sheath_exponent") ||
++           m.has("tissue_compliance_ml_mmhg")){
 +            cfg.cuff_protocol->fitted={m.number("sheath_expansion_100_ml"),m.number("sheath_exponent"),
 +                m.optional("tissue_compliance_ml_mmhg")};
 +            if(!cfg.cuff_protocol->fitted.active())m.fail("Invalid zero fit");

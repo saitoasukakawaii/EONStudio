@@ -63,9 +63,9 @@
          return r <= 1 ? 1./(a*r) : 1./(a-b*(r-1.));
      }
  };
---- a/include/eoncardio0d/cardio.hpp
-+++ b/include/eoncardio0d/cardio.hpp
-@@ -26,6 +26,8 @@
+--- a/include/eoncardio0d/core.hpp
++++ b/include/eoncardio0d/core.hpp
+@@ -25,6 +25,8 @@
      double qsource = 0; // Junction only, signed external supply (mL/s)
      // Mixed exponential-passive/linear-active chamber (RK4 only). ep=A*B, ea=Ees.
      double passive_amplitude = 0, passive_exponent = 0, transition = 0, relaxation = 0;
@@ -74,7 +74,7 @@
      std::optional<cuff::Wall> cuff_wall{}; // V0 is volume at zero transmural pressure
  };
  
-@@ -84,6 +86,7 @@
+@@ -88,6 +90,7 @@
      std::vector<CoronaryLayer> coronary;  // use add_coronary_layer to expand the ports too
      int stable_cycles = 1; // required consecutive phase-matched passes
      std::optional<cuff::Protocol> cuff_protocol{};
@@ -82,7 +82,7 @@
  };
  
  // Weighted volume change seen by a shared bladder, relative to initialization.
-@@ -91,7 +94,7 @@
+@@ -95,7 +98,7 @@
      double ml = 0;
      for (std::size_t i = 0; i < cfg.nodes.size(); ++i) {
          const auto& n = cfg.nodes[i];
@@ -91,7 +91,7 @@
      }
      return ml;
  }
-@@ -105,7 +108,7 @@
+@@ -106,7 +109,7 @@
  
  struct State {
      std::vector<double> p, v, q;  // node order for p,v and branch order for q
@@ -100,18 +100,26 @@
      std::vector<double> ppc;      // algebraic pericardial pressure, in heart order
      std::vector<double> qforward; // RK4 step mean of max(Q,0) at the stages
      std::vector<double> qmean;    // RK4 stage-weighted mean flows over this step
-@@ -123,7 +126,7 @@
+@@ -128,7 +131,7 @@
      struct Link { std::size_t from, to; };
      Config cfg_;
      std::vector<Link> links_, kg_links_;
 -    std::size_t n_motion_ = 0, zeta_offset_ = 0;
 +    std::size_t n_motion_ = 0, zeta_offset_ = 0, wall_offset_ = 0;
      std::vector<double> hill_norm_;
+     std::vector<std::size_t> constrained_;  // RK pressure unknowns, in node order
      std::vector<std::size_t> cardiac_, cardiac_index_; // LA, RA, LV, RV per heart
-     struct LayerPorts { std::size_t heart, a, v, inlet, mid, outlet; };
+@@ -138,6 +141,7 @@
+     void prepare_coronary();
+     void coronary_flow(State& y) const;
+     void check_step(double time, double h, const State& previous) const;
++    State adaptive_cuff(double t, double h, const State& old) const;
+     void elastance(double time, std::vector<double>& result) const;
+     void cardiac_pressure(State& y, detail::Stepper& work) const;
+     void rk_rates(State& y, State& dy, double h, detail::Stepper& work) const;
 --- a/src/config.cpp
 +++ b/src/config.cpp
-@@ -65,24 +65,86 @@
+@@ -11,24 +11,86 @@
  void expand(Config& cfg, const Object& m) {
      const auto type = m.text("type");
      if (type == "Cuff") {
@@ -120,7 +128,7 @@
          if (cfg.cuff_protocol) m.fail("only one shared cuff is supported");
          cfg.cuff_protocol = cuff::Protocol{m.number("start_s"), m.number("inflate_s"),
              m.number("hold_s"), m.number("deflate_s"), m.number("peak_mmhg"), m.optional("air_ml")};
-+        if(m.data.isMember("bladder")){
++        if(m.has("bladder")){
 +            if(m.text("bladder")!="liang2013") m.fail("Unknown bladder");
 +            cfg.cuff_protocol->liang=true;
 +        }
@@ -137,16 +145,16 @@
          n.v0 = m.number("V0");
          n.pext = m.optional("Pext");
 -        n.cuff_wall = cuff::Wall{m.number("a"), m.number("b"), m.number("transmission")};
-+        if(m.data.isMember("liang_level")){
-+            if(m.data.isMember("a") || m.data.isMember("b"))m.fail("Do not combine Liang and Babbs parameters");
-+            const auto& flag=m.data["relaxation"];
-+            if(m.data.isMember("relaxation") && !flag.isBool())m.fail("relaxation must be boolean");
-+            cuff::LiangWall law{m.count("liang_level",0,0), !m.data.isMember("relaxation") || flag.asBool(),
-+                m.optional("join_ratio"),m.data.isMember("wall_scale")?m.number("wall_scale"):1.};
++        if(m.has("liang_level")){
++            if(m.has("a") || m.has("b"))m.fail("Do not combine Liang and Babbs parameters");
++            const auto flag=m.has("relaxation") ? m.data.at("relaxation").boolean : std::optional<bool>(true);
++            if(!flag)m.fail("relaxation must be boolean");
++            cuff::LiangWall law{m.count("liang_level",0,0), *flag,
++                m.optional("join_ratio"),m.has("wall_scale")?m.number("wall_scale"):1.};
 +            law.validate();
 +            n.cuff_wall=cuff::Wall{0,0,m.number("transmission"),law};
 +        } else {
-+            if(m.data.isMember("join_ratio")||m.data.isMember("wall_scale")||m.data.isMember("relaxation"))
++            if(m.has("join_ratio")||m.has("wall_scale")||m.has("relaxation"))
 +                m.fail("Liang settings require liang_level");
 +            n.cuff_wall = cuff::Wall{m.number("a"), m.number("b"), m.number("transmission")};
 +        }
@@ -197,31 +205,42 @@
 +            cfg.branches.push_back(end);
 +            return;
 +        }
-+        if(m.data.isMember("edge_ratio") || m.data.isMember("inertance"))
++        if(m.has("edge_ratio") || m.has("inertance"))
 +            m.fail("edge_ratio and inertance require multiple cells");
          cfg.nodes.push_back(n);
          Branch inlet{name+"_in", m.text("from"), name};
          Branch outlet{name+"_out", name, m.text("to")};
-@@ -301,11 +363,14 @@
-             key == "from" || key == "to" || key == "atrium" || key == "ventricle" ||
-             key == "heart" || key == "wall" ||
-             key == "la" || key == "lv" || key == "ra" || key == "rv" ||
--            key == "integrator" || key == "cycle_norm" || key == "leaflet_contact") {
-+            key == "bladder" || key == "integrator" || key == "cycle_norm" || key == "leaflet_contact") {
-             result[key] = raw;
-         } else if (v.Tag() == "!" || v.Tag() == "tag:yaml.org,2002:str") {
-             fail("expected an unquoted number");
--        } else if (key == "steps_per_cycle" || key == "max_cycles" || key == "min_cycles" || key == "stable_cycles") {
-+        } else if (key == "relaxation") {
-+            if(raw!="true" && raw!="false")fail("expected true or false");
-+            result[key]=raw=="true";
-+        } else if (key == "liang_level" || key == "cells" || key == "steps_per_cycle" || key == "max_cycles" || key == "min_cycles" || key == "stable_cycles") {
-             int x = 0;
-             const auto end = raw.data()+raw.size();
-             const auto parsed = std::from_chars(raw.data(), end, x);
---- a/src/main.cpp
-+++ b/src/main.cpp
-@@ -56,6 +56,8 @@
+--- a/src/config_document.hpp
++++ b/src/config_document.hpp
+@@ -15,6 +15,7 @@
+     std::optional<std::string> text;
+     std::optional<double> number;
+     std::optional<int> integer;
++    std::optional<bool> boolean;
+ };
+
+ struct Object {
+--- a/src/config_document.cpp
++++ b/src/config_document.cpp
+@@ -66,6 +66,7 @@
+         const auto& v = map[key];
+         auto& field = object.data[key];
+         if (v.isString()) field.text = v.asString();
++        if (v.isBool()) field.boolean = v.asBool();
+         if (v.isNumeric()) field.number = v.asDouble();
+         // JsonCpp considers 2.0 convertible to int. Counts require integer syntax.
+         if (v.type() != Json::realValue && v.isInt()) field.integer = v.asInt();
+@@ -77,6 +78,7 @@
+     const auto& tag = v.Tag();
+     Scalar field;
+     const bool plain = tag == "?";
++    if ((plain || tag == "tag:yaml.org,2002:bool") && (raw=="true" || raw=="false")) field.boolean = raw=="true";
+     const bool integer = tag == "tag:yaml.org,2002:int";
+     if (plain || tag == "!" || tag == "tag:yaml.org,2002:str") field.text = raw;
+     if (plain || integer) {
+--- a/src/cli_output.cpp
++++ b/src/cli_output.cpp
+@@ -29,6 +29,8 @@
      }
      for (const auto& b : cfg.branches) if (b.dynamic_valve)
          names.push_back("Zeta_" + b.name);
@@ -230,168 +249,187 @@
      for (const auto& heart : cfg.hearts) names.push_back("Ppc_" + heart.name);
      if (cfg.rk4)
          for (const auto& b : cfg.branches) names.push_back("Mean_" + flow_column(b));
---- a/src/network.cpp
-+++ b/src/network.cpp
-@@ -93,6 +93,8 @@
-     require(finite(cfg_.hr) && cfg_.hr > 0 && finite(60/cfg_.hr), "Invalid heart rate");
-     std::unordered_map<std::string, std::size_t> index;
+--- a/src/model.cpp
++++ b/src/model.cpp
+@@ -151,10 +151,11 @@
+             e.r >= 0 && e.l >= 0 && e.k >= 0 && (e.r > 0 || e.l > 0 || e.cq > 0 || e.dynamic_valve || e.bed) &&
+             (e.l > 0 || e.dynamic_valve || e.qinit == 0) && (!e.valve || e.qinit >= 0),
+             "Invalid coefficients or initial flow on ", e.name);
+-    if (e.cuff_resistor)
+-        require(a.cuff_wall.has_value() != b.cuff_wall.has_value() &&
+-                e.r > 0 && !e.valve && e.k == 0 && e.l == 0,
+-                "Cuff resistor requires one cuff endpoint and pure resistance: ", e.name);
++    if (e.cuff_resistor) {
++        const bool inner = a.cuff_wall && b.cuff_wall && a.cuff_volume_weight && b.cuff_volume_weight;
++        require((inner || (a.cuff_wall.has_value()!=b.cuff_wall.has_value() && e.l==0))
++                && e.r>0 && !e.valve && e.k==0, "Invalid cuff branch: ", e.name);
++    }
+     if (a.activation == Activation::junction || b.activation == Activation::junction)
+         require(e.l == 0 && !e.valve && e.r > 0, "Junction requires positive static R branches: ", e.name);
+ }
+@@ -185,6 +186,8 @@
+     require(isfinite(cfg_.hr) && cfg_.hr > 0 && isfinite(60/cfg_.hr), "Invalid heart rate");
+     require(!cfg_.bounded_leaflet || cfg_.rk4, "Bounded leaflet contact requires RK4");
      if (cfg_.cuff_protocol) cfg_.cuff_protocol->validate();
 +    require(cfg_.cuff_rtol==0 || (cfg_.cuff_protocol && cfg_.rk4 && cfg_.cuff_rtol>=1e-10 && cfg_.cuff_rtol<=.01),
 +            "adaptive_rtol requires cuff RK4 and a tolerance between 1e-10 and 0.01");
-     bool has_cuff = false;
-     hill_norm_.resize(n, 1.0);
-     std::vector<std::size_t> connected;
-@@ -224,10 +226,13 @@
-                 (e.l > 0 || e.dynamic_valve || e.qinit == 0) && (!e.valve || e.qinit >= 0),
-                 "Invalid coefficients or initial flow on " + e.name);
-         const auto a = index.at(e.from), b = index.at(e.to);
--        if (e.cuff_resistor)
--            require(cfg_.nodes[a].cuff_wall.has_value() != cfg_.nodes[b].cuff_wall.has_value() &&
--                    e.r > 0 && !e.valve && e.k == 0 && e.l == 0,
--                    "Cuff resistor requires one cuff endpoint and pure resistance");
-+        if (e.cuff_resistor) {
-+            const auto &left=cfg_.nodes[a], &right=cfg_.nodes[b];
-+            const bool inner=left.cuff_wall && right.cuff_wall &&
-+                             left.cuff_volume_weight && right.cuff_volume_weight;
-+            require((inner || (left.cuff_wall.has_value()!=right.cuff_wall.has_value() && e.l==0))
-+                    && e.r>0 && !e.valve && e.k==0, "Invalid cuff branch");
-+        }
-         if (cfg_.nodes[a].activation == Activation::junction ||
-             cfg_.nodes[b].activation == Activation::junction)
-             require(e.l == 0 && !e.valve && e.r > 0, "Junction requires positive static R branches");
-@@ -256,6 +261,8 @@
+
+     std::unordered_map<std::string, std::size_t> index;
+     index.reserve(n);
+@@ -246,6 +249,8 @@
      }
      zeta_offset_ = n_motion_;
-     for (const auto& b : cfg_.branches) if (b.dynamic_valve) ++n_motion_;
+     n_motion_ += valves;
 +    wall_offset_=n_motion_;
 +    for(const auto& u:cfg_.nodes)if(u.cuff_wall && u.cuff_wall->liang.relax)++n_motion_;
      // A chamber belongs to one mechanical model. Its vascular connections
      // remain independent of the order in which the four slots are declared.
      cardiac_index_.assign(n, n);
-@@ -357,6 +364,8 @@
+--- a/src/network.cpp
++++ b/src/network.cpp
+@@ -144,10 +144,50 @@
      auto z = zeta_offset_;
      for (const auto& b : cfg_.branches) if (b.dynamic_valve)
          state.motion[z++] = b.dynamic_valve->zeta0;
 +    for(const auto& u:cfg_.nodes)if(u.cuff_wall && u.cuff_wall->liang.relax)
 +        state.motion[z++]=(1-u.cuff_wall->liang.gain())*u.cuff_wall->pressure(u.vinit/u.v0);
-     if (cfg_.rk4) return rk_step(0, 0, state);
-     return solve(0, 0, state, true);
- }
-@@ -377,9 +386,41 @@
-     if (old.motion.size() != n_motion_) throw std::invalid_argument("Invalid mechanical state size");
-     for (double x : old.motion)
-         if (!finite(x)) throw std::invalid_argument("Nonfinite mechanical state");
--    for (auto i = zeta_offset_; i < n_motion_; ++i)
-+    for (auto i = zeta_offset_; i < wall_offset_; ++i)
-         if (old.motion[i] < 0 || old.motion[i] > 1)
-             throw std::invalid_argument("Invalid Mynard valve opening");
-+    if(cfg_.cuff_rtol>0){
-+        // Embedded step-doubling check. Keep the public sample clock and the
-+        // exact integrated fluxes over both half steps, even after subdivision.
-+        auto combine=[](const State& a,State b){
-+            for(std::size_t j=0;j<b.qmean.size();++j){
-+                b.qmean[j]=.5*(a.qmean[j]+b.qmean[j]);
-+                b.qforward[j]=.5*(a.qforward[j]+b.qforward[j]);
+     detail::Stepper work;
+     if (cfg_.rk4) rk_step(0, 0, state, work);
+     else solve(0, 0, state, true, work);
+     return std::move(work.next);
++}
++
++State Network::adaptive_cuff(double t, double h, const State& old) const {
++    const auto trial = [this](double end, double span, const State& y) {
++        detail::Stepper work;
++        rk_step(end,span,y,work);
++        return std::move(work.next);
++    };
++    // Embedded step-doubling check. Keep the public sample clock and the
++    // exact integrated fluxes over both half steps, even after subdivision.
++    auto combine=[](const State& a,State b){
++        for(std::size_t j=0;j<b.qmean.size();++j){
++            b.qmean[j]=.5*(a.qmean[j]+b.qmean[j]);
++            b.qforward[j]=.5*(a.qforward[j]+b.qforward[j]);
++        }
++        return b;
++    };
++    auto adaptive=[&](auto& self,double end,double span,const State& y,int depth)->State{
++        const double d=.5*span;
++        if(!(end-d<end) || depth>14)throw std::runtime_error("Adaptive cuff RK4 failed to resolve substep");
++        try {
++            auto coarse=trial(end,span,y);
++            auto mid=trial(end-d,d,y);
++            auto fine=combine(mid,trial(end,d,mid));
++            double err=0.;
++            for(auto member:{&State::p,&State::v,&State::q,&State::motion,&State::qmean}){
++                const auto& a=coarse.*member;
++                const auto& b=fine.*member;
++                for(std::size_t j=0;j<a.size();++j)
++                    err=std::max(err,std::abs(a[j]-b[j])/(1.+std::abs(b[j])));
 +            }
-+            return b;
-+        };
-+        auto adaptive=[&](auto& self,double end,double span,const State& y,int depth)->State{
-+            const double d=.5*span;
-+            if(!(end-d<end) || depth>14)throw std::runtime_error("Adaptive cuff RK4 failed to resolve substep");
-+            try {
-+                auto coarse=rk_step(end,span,y);
-+                auto mid=rk_step(end-d,d,y);
-+                auto fine=combine(mid,rk_step(end,d,mid));
-+                double err=0.;
-+                for(auto member:{&State::p,&State::v,&State::q,&State::motion,&State::qmean}){
-+                    const auto& a=coarse.*member;
-+                    const auto& b=fine.*member;
-+                    for(std::size_t j=0;j<a.size();++j)
-+                        err=std::max(err,std::abs(a[j]-b[j])/(1.+std::abs(b[j])));
-+                }
-+                if(err<=15*cfg_.cuff_rtol)return fine;
-+            }catch(const std::domain_error&){if(depth>=14)throw;}
-+             catch(const std::runtime_error&){if(depth>=14)throw;}
-+            auto first=self(self,end-d,d,y,depth+1);
-+            return combine(first,self(self,end,d,first,depth+1));
-+        };
-+        return adaptive(adaptive,t,h,old,0);
-+    }
-     if (cfg_.rk4) return rk_step(t, h, old);
-     return solve(t, h, old, false);
++            if(err<=15*cfg_.cuff_rtol)return fine;
++        }catch(const std::domain_error&){if(depth>=14)throw;}
++         catch(const std::runtime_error&){if(depth>=14)throw;}
++        auto first=self(self,end-d,d,y,depth+1);
++        return combine(first,self(self,end,d,first,depth+1));
++    };
++    return adaptive(adaptive,t,h,old,0);
  }
+
+ State Network::step(double t, double h, const State& old) const {
+--- a/src/stepper.hpp
++++ b/src/stepper.hpp
+@@ -35,7 +35,8 @@
+
+     void step(const Network& net, double t, double h, const State& old) {
+         net.check_step(t, h, old);
+-        if (net.config().rk4) net.rk_step(t, h, old, *this);
++        if (net.config().cuff_rtol>0) next=net.adaptive_cuff(t,h,old);
++        else if (net.config().rk4) net.rk_step(t, h, old, *this);
+         else net.solve(t, h, old, false, *this);
+     }
+ };
 --- a/src/rk4.cpp
 +++ b/src/rk4.cpp
-@@ -24,6 +24,7 @@
-         dy.v.resize(y.v.size());
-         dy.q.resize(y.q.size());
-         dy.motion.resize(n_motion_);
-+        auto memory=wall_offset_;
-         for (std::size_t i = 0; i < y.v.size(); ++i) {
-             const auto& u = cfg_.nodes[i];
-             const double v=y.v[i]-u.v0;
-@@ -32,8 +33,14 @@
-                 const double r = y.v[i]/u.v0;
-                 if (!(r > 0 && r < wall.limit()))
-                     throw std::domain_error("Cuff wall outside volume domain at " + u.name + ". Reduce dt.");
--                y.p[i] = u.pext + wall.transmission*cuff_p + wall.pressure(r);
--                E[i] = wall.derivative(r)/u.v0;
-+                const double elastic=wall.pressure(r), gain=wall.liang.gain();
-+                y.p[i] = u.pext + wall.transmission*cuff_p + gain*elastic;
-+                if(wall.liang.relax) {
-+                    y.p[i]+=y.motion[memory];
-+                    dy.motion[memory]=((1-gain)*elastic-y.motion[memory])/wall.liang.stress;
-+                    ++memory;
+@@ -17,7 +17,9 @@
+     // Junction/viscous pressures may feed a Mynard chamber through R.
+     cardiac_pressure(y, work);
+     std::fill(dy.v.begin(),dy.v.end(),0.);
+-    std::fill(dy.motion.begin(),dy.motion.end(),0.);
++    // The wall memory derivative is independent of the algebraic junction solve.
++    std::fill(dy.motion.begin(),dy.motion.begin()+wall_offset_,0.);
++
+     if (!layers_.empty()) coronary_flow(y);
+     std::size_t k = 0, z = zeta_offset_;
+     for (std::size_t j = 0; j < links_.size(); ++j) {
+@@ -27,6 +29,32 @@
+         double& q = y.q[j];
+         if (!layers_.empty() && coronary_leg_[j]) {
+             // T17-T19 already evaluated with this stage’s tissue pressure.
++        } else if (e.cuff_resistor) {
++            const auto mobility=[&](std::size_t i){
++                const auto& n=cfg_.nodes[i];
++                const double z=y.v[i]/n.vinit;
++                return z*z/n.cuff_wall->liang.friction(y.v[i]/n.v0);
++            };
++            if(cfg_.nodes[a].cuff_wall && cfg_.nodes[b].cuff_wall){
++                // Add adjacent hydraulic half-resistances in series.
++                const double R=.5*e.r*(1/mobility(a)+1/mobility(b));
++                if(e.l>0){
++                    const double L=.5*e.l*(cfg_.nodes[a].vinit/y.v[a]+cfg_.nodes[b].vinit/y.v[b]);
++                    if(h*R>2.785293563*L)throw std::runtime_error("Unresolved cuff inertance at "+e.name);
++                    dy.q[j]=(dp-R*q)/L;
++                }else{
++                    if(h*(E[a]+E[b])>2.785293563*R)throw std::runtime_error("Unresolved cuff cell at "+e.name);
++                    q=dp/R;
 +                }
-+                E[i] = gain*wall.derivative(r)/u.v0;
-                 continue;
-             }
-             y.p[i] = u.pext + E[i]*v;
-@@ -62,7 +69,8 @@
-             // Junction/viscous pressures may feed a Mynard chamber through R.
-             cardiac_pressure(y,E);
-             std::fill(dy.v.begin(),dy.v.end(),0.);
--            std::fill(dy.motion.begin(),dy.motion.end(),0.);
-+            // The wall memory derivative is independent of the algebraic junction solve.
-+            std::fill(dy.motion.begin(),dy.motion.begin()+wall_offset_,0.);
-             if (!layers_.empty()) coronary_flow(y);
-             std::size_t k = 0, z = zeta_offset_;
-             for (std::size_t j = 0; j < links_.size(); ++j) {
-@@ -73,12 +81,31 @@
-                 if (!layers_.empty() && coronary_leg_[j]) {
-                     // T17-T19 already evaluated with this stage’s tissue pressure.
-                 } else if (e.cuff_resistor) {
--                    const auto i = cfg_.nodes[a].cuff_wall ? a : b;
--                    const double ratio = y.v[i]/cfg_.nodes[i].vinit;
--                    const double conductance = ratio*ratio/e.r;
--                    if (h*(E[a]+E[b])*conductance > 2.785293563)
--                        throw std::runtime_error("Unresolved cuff resistance at " + e.name + ". Reduce dt.");
--                    q = dp * conductance;
-+                    const auto mobility=[&](std::size_t i){
-+                        const auto& n=cfg_.nodes[i];
-+                        const double z=y.v[i]/n.vinit;
-+                        return z*z/n.cuff_wall->liang.friction(y.v[i]/n.v0);
-+                    };
-+                    if(cfg_.nodes[a].cuff_wall && cfg_.nodes[b].cuff_wall){
-+                        // Add adjacent hydraulic half-resistances in series.
-+                        const double R=.5*e.r*(1/mobility(a)+1/mobility(b));
-+                        if(e.l>0){
-+                            const double L=.5*e.l*(cfg_.nodes[a].vinit/y.v[a]+cfg_.nodes[b].vinit/y.v[b]);
-+                            if(h*R>2.785293563*L)throw std::runtime_error("Unresolved cuff inertance at "+e.name);
-+                            dy.q[j]=(dp-R*q)/L;
-+                        }else{
-+                            if(h*(E[a]+E[b])>2.785293563*R)throw std::runtime_error("Unresolved cuff cell at "+e.name);
-+                            q=dp/R;
-+                        }
-+                    }else{
-+                        const auto i = cfg_.nodes[a].cuff_wall ? a : b;
-+                        const auto& n=cfg_.nodes[i];
-+                        const double ratio=y.v[i]/n.vinit;
-+                        const double conductance=ratio*ratio/e.r/n.cuff_wall->liang.friction(y.v[i]/n.v0);
-+                        if (h*(E[a]+E[b])*conductance > 2.785293563)
-+                            throw std::runtime_error("Unresolved cuff resistance at " + e.name + ". Reduce dt.");
-+                        q = dp * conductance;
-+                    }
-                 } else if (e.dynamic_valve) {
-                     // T12-T15, in CGS. Evolve q, not q/A. The Bernoulli loss
-                     // permits signed closing flow and has a closed-contact limit.
++            }else{
++                const auto i = cfg_.nodes[a].cuff_wall ? a : b;
++                const auto& n=cfg_.nodes[i];
++                const double ratio=y.v[i]/n.vinit;
++                const double conductance=ratio*ratio/e.r/n.cuff_wall->liang.friction(y.v[i]/n.v0);
++                if (h*(E[a]+E[b])*conductance > 2.785293563)
++                    throw std::runtime_error("Unresolved cuff resistance at " + e.name + ". Reduce dt.");
++                q = dp * conductance;
++            }
+         } else if (e.dynamic_valve) {
+             // T12-T15, in CGS. Evolve q, not q/A. The Bernoulli loss
+             // permits signed closing flow and has a closed-contact limit.
+@@ -56,10 +84,7 @@
+             // RK4's negative-real-axis limit screens local linear relaxation.
+             // Passing it does not bound the full network spectrum.
+             constexpr double limit = 2.785293563;
+-            if (e.cuff_resistor) {
+-                if (h*(E[a]+E[b])*flux.da > limit)
+-                    throw std::runtime_error("Unresolved cuff resistance at " + e.name + ". Reduce dt.");
+-            } else if (e.r > 0 && e.k == 0 && (!e.valve || dp > 0) &&
++            if (e.r > 0 && e.k == 0 && (!e.valve || dp > 0) &&
+                        h*(E[a]+E[b]) > limit*e.r) {
+                 throw std::runtime_error("RK4 linear branch stability limit exceeded at " +
+                     e.name + ". Increase steps_per_cycle or use backward_euler.");
+@@ -113,6 +138,7 @@
+     dy.v.resize(y.v.size());
+     dy.q.assign(y.q.size(), 0.);
+     dy.motion.resize(n_motion_);
++    auto memory=wall_offset_;
+     for (std::size_t i = 0; i < y.v.size(); ++i) {
+         const auto& u = cfg_.nodes[i];
+         const double v=y.v[i]-u.v0;
+@@ -121,8 +147,14 @@
+             const double r = y.v[i]/u.v0;
+             if (!(r > 0 && r < wall.limit()))
+                 throw std::domain_error("Cuff wall outside volume domain at " + u.name + ". Reduce dt.");
+-            y.p[i] = u.pext + wall.transmission*cuff_p + wall.pressure(r);
+-            E[i] = wall.derivative(r)/u.v0;
++            const double elastic=wall.pressure(r), gain=wall.liang.gain();
++            y.p[i] = u.pext + wall.transmission*cuff_p + gain*elastic;
++            if(wall.liang.relax) {
++                y.p[i]+=y.motion[memory];
++                dy.motion[memory]=((1-gain)*elastic-y.motion[memory])/wall.liang.stress;
++                ++memory;
++            }
++            E[i] = gain*wall.derivative(r)/u.v0;
+             continue;
+         }
+         y.p[i] = u.pext + E[i]*v;

@@ -70,13 +70,13 @@
 @@ -75,9 +75,16 @@
          }
          cfg.cuff_rtol=m.optional("adaptive_rtol");
-         if(m.data.isMember("sheath_expansion_100_ml") || m.data.isMember("sheath_exponent") ||
--           m.data.isMember("tissue_compliance_ml_mmhg")){
-+           m.data.isMember("tissue_compliance_ml_mmhg") ||
-+           m.data.isMember("tissue_half_pressure_mmhg") || m.data.isMember("tissue_width_mmhg")){
+         if(m.has("sheath_expansion_100_ml") || m.has("sheath_exponent") ||
+-           m.has("tissue_compliance_ml_mmhg")){
++           m.has("tissue_compliance_ml_mmhg") ||
++           m.has("tissue_half_pressure_mmhg") || m.has("tissue_width_mmhg")){
              cfg.cuff_protocol->fitted={m.number("sheath_expansion_100_ml"),m.number("sheath_exponent"),
                  m.optional("tissue_compliance_ml_mmhg")};
-+            if(m.data.isMember("tissue_half_pressure_mmhg") || m.data.isMember("tissue_width_mmhg")){
++            if(m.has("tissue_half_pressure_mmhg") || m.has("tissue_width_mmhg")){
 +                auto& b=cfg.cuff_protocol->fitted;
 +                b.half=m.number("tissue_half_pressure_mmhg");
 +                b.width=m.number("tissue_width_mmhg");

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-PIN = "33dbcd2de5e5a055765caa39cbdb8f1a445aaca4"
+PIN = json.loads(Path(__file__).with_name("modules.json").read_bytes())["EONCardio1D"]
 SOURCES = {
     "Matthys37": "matthys2007/Matthys2007",
     "ADAN77": "adan56/adan56",

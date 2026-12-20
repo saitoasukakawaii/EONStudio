@@ -22,12 +22,16 @@
      YAML::Node configuration;
      std::string identity;
      struct InternalValve {std::size_t node; int upstream,downstream; ValveLaw law;};
-@@ -388,12 +396,20 @@
+@@ -388,16 +396,24 @@
              }
          }
          cuff=std::make_unique<CuffDriver>(config,plan->view());
 +        if(cuff->enabled())pool=std::make_shared<Pool>();
-         junctions=std::make_unique<jrs::Driver>(config,plan->view(),nodes);
+         if(shockMethod){
+             auto c=YAML::Clone(config);
+             c["solver"]["junctionRiemann"]=true;
+             junctions=std::make_unique<jrs::Driver>(c,plan->view(),nodes);
+         }else junctions=std::make_unique<jrs::Driver>(config,plan->view(),nodes);
          acceptedVolume=currentVolume(); acceptedDt=limit();
      }
  };
