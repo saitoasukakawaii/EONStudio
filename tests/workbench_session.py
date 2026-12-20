@@ -39,7 +39,11 @@ def workbench(engine):
             page.on("response", lambda r: print("HTTP", r.status, r.url, flush=True) if r.status >= 400 else None)
 
             def enter(name):
-                page.goto(base+name, wait_until="networkidle")
+                page.goto(base+name, wait_until="networkidle", timeout=30000)
+                if name.split("?", 1)[0] == "/multiscale.html":
+                    # The asynchronous capability probe can start after an idle
+                    # gap. Wait for mountWorkbench before dismissing the guide.
+                    page.locator("#module-search").wait_for(state="attached", timeout=30000)
                 page.keyboard.press("Escape")
 
             yield page, enter, errors
