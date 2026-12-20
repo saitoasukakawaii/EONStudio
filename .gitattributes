@@ -1,0 +1,2 @@
+# git apply treats a CR-only context line as a corrupt patch on Windows.
+native/liang/*.patch text eol=lf
