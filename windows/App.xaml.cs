@@ -20,6 +20,13 @@ public partial class App : Application
         DesktopPlot.Register();
         try
         {
+            if(e.Args is ["--smoke-mesh", var meshPath])
+            {
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                await new MeshWindow().Smoke(meshPath);
+                Shutdown(0);
+                return;
+            }
             if(e.Args is ["--liang"] or ["--smoke-liang",_])
             {
                 bool testing=e.Args.Length==2;
@@ -86,7 +93,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-editors")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-editors" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

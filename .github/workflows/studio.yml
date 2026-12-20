@@ -61,6 +61,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with:
+          repository: saitoasukakawaii/EONMesh
+          ref: acac4a4d647c0055dd44a279f04228f40b8ecb14
+          path: mesh-source
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
           repository: saitoasukakawaii/EONCardioCoupling
           ref: c223b898974ca1a7efc2667b9a3823cd633c2b24
           path: upstream
@@ -75,6 +81,15 @@ jobs:
           $env:PATH = "$pwd\build\Release;$env:PATH"
           dotnet run --project tests/RunnerTests.csproj -c Release -- upstream/tools/multiscale_graph.py "job tests"
       - run: dotnet publish windows/EONStudio.csproj -c Release -r win-x64 --self-contained true -o out
+      - name: Inspect a published Tet4 mesh and reject an inverted cell
+        shell: pwsh
+        run: |
+          (Get-Content tests/mesh-audit.msh).Replace('11 15 19 22','11 19 15 22') | Set-Content tests/mesh-audit.msh.invalid
+          $mesh = (Resolve-Path tests/mesh-audit.msh).Path
+          $app = Start-Process out/EONStudio.exe -ArgumentList "--smoke-mesh `"$mesh`"" -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Mesh timeout' }
+          if (Test-Path smoke-error.txt) { Get-Content smoke-error.txt }
+          if ($app.ExitCode -ne 0) { throw "Mesh smoke exit $($app.ExitCode)" }
       - name: Open the published WPF editor and compile a saved project
         run: |
           $compiler = (Resolve-Path upstream/tools/multiscale_graph.py).Path
@@ -166,6 +181,12 @@ jobs:
       STUDIO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: acac4a4d647c0055dd44a279f04228f40b8ecb14
+          path: mesh-source
+          persist-credentials: false
       - uses: actions/checkout@v5
         with:
           repository: saitoasukakawaii/EONCardioCoupling
@@ -345,6 +366,15 @@ jobs:
           name: workbench-failure
           path: ${{ runner.temp }}/studio-captures/
           if-no-files-found: ignore
+      - name: Inspect a published Tet4 mesh and reject an inverted cell
+        shell: pwsh
+        run: |
+          (Get-Content tests/mesh-audit.msh).Replace('11 15 19 22','11 19 15 22') | Set-Content tests/mesh-audit.msh.invalid
+          $mesh = (Resolve-Path tests/mesh-audit.msh).Path
+          $app = Start-Process portable/EONStudio.exe -ArgumentList "--smoke-mesh `"$mesh`"" -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Mesh timeout' }
+          if (Test-Path smoke-error.txt) { Get-Content smoke-error.txt }
+          if ($app.ExitCode -ne 0) { throw "Mesh smoke exit $($app.ExitCode)" }
       - name: Verify relocated WPF app, transient and periodic runs and raw SI exports
         shell: pwsh
         run: |

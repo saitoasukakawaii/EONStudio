@@ -42,6 +42,7 @@ internal sealed class WorkbenchWindow : Window
             }
         });
         ActionButton("原生 WPF 画布",(_,_)=>OpenDesktop());
+        ActionButton("网格检查",(_,_)=>new MeshWindow { Owner=this }.Show());
         ActionButton("AI 助手",(_,_)=>AssistantWindow.Open(this,"插入页面选文",SelectedText));
         DockPanel.SetDock(bar,Dock.Top);
         root.Children.Add(bar);

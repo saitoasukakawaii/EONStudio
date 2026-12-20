@@ -276,3 +276,9 @@ python -B tests/audit_exports.py evidence
 - EONOpt 以 pattern_search 最小化首点之后的压力均方误差。初值为 R=C=1，按分段常流的解析递推计算压力。拒绝非递增时刻、无效数据、预算耗尽和局部对数灵敏度近共线。CLI 另附 eonopt_cli、eonopt_windkessel 和 eon-pwdb。未启用外部 HPC 后端。
 
 Windows 验证先解压并清理开发环境路径，再用 WPF 依次启动所有任务。核对 55 段基线、逐点压力容积环、袖带原始 CSV、拟合真值和采样范围。研究测试包未签名，外部分发须另行审查许可。
+
+### EONMesh 四面体检查
+
+研究工作台与传统工程窗口均有“网格检查”入口。打开以米为单位的 Gmsh 2.2 ASCII 单域文件（如 fluid.msh），可查看体积、材料界面、最小平均比及对应的原始单元编号，并导出 JSON。检查从 Tet4 重建外表面，不验证 Tri3 边界条件。仅支持正物理标签、最多 200 万节点和 500 万条单元记录。
+
+Windows 构建时将 saitoasukakawaii/EONMesh 的 acac4a4d647c0055dd44a279f04228f40b8ecb14 检出到仓库根目录的 mesh-source，再执行标准 CMake 和 dotnet publish 命令。CI 自动构建并随应用复制 eonmesh_sdk.dll，使用 --smoke-mesh 检查有效与倒置单元。独立构建缺少此组件时仍可使用其他模块。

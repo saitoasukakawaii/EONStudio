@@ -71,6 +71,7 @@
       <Button Content="工具   ▾" Click="ShowExamples">
        <Button.ContextMenu><ContextMenu>
         <MenuItem Header="时间步长与网格收敛" Click="OpenRefinement"/>
+        <MenuItem Header="网格检查" Click="InspectMesh"/>
         <MenuItem Header="耦合运行历史" Click="History"/><MenuItem Header="打开任务目录" Click="ShowFolder"/>
         <Separator/><MenuItem Header="独立工具" Click="OpenModules"/><MenuItem Header="耦合工具路径" Click="Configure"/>
         <MenuItem Header="兼容研究工具" Click="OpenLegacy"/>
