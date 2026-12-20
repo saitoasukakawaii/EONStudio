@@ -1,0 +1,65 @@
+<Window x:Class="EONStudio.LoadDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:EONStudio"
+        MinWidth="840" MinHeight="550" Width="1040" Height="742"
+        WindowStartupLocation="CenterOwner" Background="White"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True">
+ <Window.Resources>
+  <ResourceDictionary Source="NativeTheme.xaml"/>
+ </Window.Resources>
+ <Grid Background="White">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="74"/><RowDefinition/><RowDefinition Height="64"/>
+  </Grid.RowDefinitions>
+  <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}" Padding="22,0">
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock x:Name="Heading" FontSize="18" Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Route" Foreground="{StaticResource Muted}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+   </StackPanel>
+  </Border>
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="378"/></Grid.ColumnDefinitions>
+   <Grid Background="{StaticResource Dots}">
+    <Border BorderThickness="1" BorderBrush="{StaticResource Line}" Background="White" CornerRadius="12" Margin="16" Padding="16">
+     <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+       <Border DockPanel.Dock="Right" Background="#EDF3FF" CornerRadius="6" Padding="9,4">
+        <TextBlock x:Name="Badge" Foreground="#265BC8" FontSize="12" FontWeight="SemiBold"/>
+       </Border>
+       <TextBlock Text="结构示意" Style="{StaticResource HeadingStyle}"/>
+      </DockPanel>
+      <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,8,0,0">
+       <TextBlock x:Name="Explanation" FontSize="12" Foreground="#526884" LineHeight="19" TextWrapping="Wrap"/>
+      </Border>
+      <local:LoadSchematic x:Name="Diagram" ClipToBounds="True" AutomationProperties.Name="微循环结构示意图"/>
+     </DockPanel>
+    </Border>
+   </Grid>
+   <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Line}">
+    <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="16,16,14,15">
+      <TextBlock Text="模型参数" Style="{StaticResource HeadingStyle}" Margin="0,0,0,8"/>
+      <StackPanel x:Name="Common"/>
+      <StackPanel x:Name="Sections" Visibility="Collapsed">
+       <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,12"/>
+       <DockPanel Margin="0,0,0,6">
+        <Button x:Name="Remove" DockPanel.Dock="Right" Content="删除末条" ToolTip="删除最后一条支路" Padding="8,4"/>
+        <Button x:Name="Add" DockPanel.Dock="Right" Content="＋ 添加" ToolTip="复制最后一条支路到末尾" Padding="8,4"/>
+        <ComboBox x:Name="Picker" VerticalContentAlignment="Center" Margin="0,0,8,0" MaxDropDownHeight="255" AutomationProperties.Name="选择微循环支路"/>
+       </DockPanel>
+       <StackPanel x:Name="Branch"/>
+      </StackPanel>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
+  </Grid>
+  <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="20,0">
+   <DockPanel VerticalAlignment="Center">
+    <Button x:Name="Apply" DockPanel.Dock="Right" Content="应用参数" Style="{StaticResource Primary}"/>
+    <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Margin="0,0,12,0"/>
+    <TextBlock x:Name="Hint" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+   </DockPanel>
+  </Border>
+ </Grid>
+</Window>

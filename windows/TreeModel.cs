@@ -96,12 +96,18 @@ internal static class TreeModel
             }
         }
         Fields(values,meta["fields"]!.AsObject(),true);
-        if(kind=="pairedTree"){
+        if(kind is "pairedTree" or "singleTree"){
             if(values.ContainsKey("sections")||Value(values["root"])<Value(values["cutoff"]))
                 throw new InvalidDataException("请检查结构树根半径与截止半径");
+            if(Value(values["asym"])>1)throw new InvalidDataException("分支面积比应大于 0 且不超过 1");
         }else{
             if(values["sections"] is not JsonArray {Count:>0 and <=64} sections)throw new InvalidDataException("多支路 WK 需 1–64 条支路");
-            foreach(var s in sections)Fields(s!.AsObject(),meta["section"]!.AsObject(),false);
+            for(int i=0;i<sections.Count;i++){
+                var s=sections[i]!.AsObject();
+                Fields(s,meta["section"]!.AsObject(),false);
+                if(s["parallel"]?.GetValue<bool>()==true&&Value(s["I"])<=0)
+                    throw new InvalidDataException($"并联支路 {i+1} 的惯性 I 必须大于 0");
+            }
         }
     }
     public static void Validate(JsonObject p,bool solver)

@@ -33,6 +33,10 @@ public partial class MainWindow
             Check(rejected,"invalid solver controls");
         }
         if(!onlyFigure){
+            await CheckLoadDiagrams(Capture);
+            if(Environment.GetEnvironmentVariable("EON_LOAD_ONLY")=="1"){
+                File.WriteAllText(Path.Combine(folder,"passed.txt"),"load schematics passed");return;
+            }
             await CheckVariable(folder,Capture);
             if(Environment.GetEnvironmentVariable("EON_VARIABLE_ONLY")=="1"){
                 File.WriteAllText(Path.Combine(folder,"passed.txt"),"variable passed");return;

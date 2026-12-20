@@ -100,6 +100,11 @@ internal sealed class TreeWindow:Window
         center.Children.Add(canvas);
         canvas.Zoomed=z=>percent.Text=$"{z:P0}";
         canvas.Selected=id=>Try(()=>Select(id,false));canvas.BeforeMove=SaveStep;
+        canvas.DoubleClicked=(id,end)=>Try(()=>OpenLoad(id,end));
+        list.MouseDoubleClick+=(_,e)=>{
+            if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(list,source) is ListBoxItem {Content:VesselItem row})
+                Try(()=>OpenLoad(row.Name,null));
+        };
         canvas.Rewire=(a,b,c,d)=>Try(()=>Rewire(a,b,c,d));
         Filter=filter;
         search.TextChanged+=(_,_)=>RefreshList();filter.SelectionChanged+=(_,_)=>RefreshList();
@@ -113,7 +118,7 @@ internal sealed class TreeWindow:Window
         Loaded+=(_,_)=>Select(current,true);
         Tip(TreeRun.Standalone(g)&&g.Nodes.Count(n=>n.IsTree)>1?
             "联合网络 · 应用时统一各树时长、输出区间和最大步长。外部连接优先。":
-            "拖动卡片移动血管，拖动端点连线，拖到空白处断开。滚轮缩放，拖动背景平移。");
+            "双击末端血管查看负载示意图。拖动端点连线，拖到空白处断开。滚轮缩放，拖动背景平移。");
     }
     sealed record VesselItem(string Name,string Caption,string Ink);
     readonly ComboBox Filter;
@@ -128,7 +133,9 @@ internal sealed class TreeWindow:Window
             if(Filter.SelectedIndex==1&&!ends.Contains(name)||Filter.SelectedIndex==2&&!external.Contains(name))continue;
             var sn="n"+v!["sn"];var tn="n"+v["tn"];
             if(!name.Contains(query,StringComparison.OrdinalIgnoreCase)&&query!=sn&&query!=tn&&query!=""+v["tn"]&&query!=""+v["sn"])continue;
-            items.Add(new(name,sn+"  →  "+tn+(external.Contains(name)?"  ·  外接":ends.Contains(name)?"  ·  边界":""),
+            string? kind=states.GetValueOrDefault(name+".out")?["load"]?["kind"]?.ToString();
+            string tag=kind switch {"singleTree"=>"小血管树","multiWK"=>"多支路 WK",_=>"边界"};
+            items.Add(new(name,sn+"  →  "+tn+(external.Contains(name)?"  ·  外接":ends.Contains(name)?"  ·  "+tag:""),
                 external.Contains(name)?"#7D47AA":"#53708B"));
         }
         list.ItemsSource=items;list.SelectedItem=items.FirstOrDefault(x=>x.Name==current);
@@ -241,6 +248,36 @@ internal sealed class TreeWindow:Window
         string kind=vessel.ContainsKey("Rp")?"TaperedVessel1D":vessel.ContainsKey("vesselType")?"Vein1D":"Vessel1D";
         Numbers(vessel,Project.Catalog[kind]!["fields"]!.AsObject());
     }
+    internal LoadDialog? LoadEditor(Terminal p){
+        if(Linked(p)!=null){
+            var peer=TreeRun.Peers(graph,tree.Id,original[p.Key].Name).Single();
+            var block=graph.Nodes.Single(n=>n.Id==peer.Id);
+            return JointNetwork.Pair(block.Kind)?LoadDialog.ForPair(this,graph,block,true):null;
+        }
+        var load=states.GetValueOrDefault(p.Key)?["load"];
+        var kind=load?["kind"]?.ToString();
+        if(!LoadDialog.Supports(kind))return null;
+        return new LoadDialog(this,kind!,load!["params"]!.AsObject(),tree.Id+"."+p.Name,
+            p.Label+"   ·   "+p.Name+" 出口   →   "+TreeModel.Loads[kind!]!["title"]+"   →   远端压力");
+    }
+    void OpenLoad(string id,string? end){
+        if(id!=current)return;
+        Flush();
+        foreach(var p in ports.Where(p=>p.Label==id&&(end==null||p.Inlet==(end=="sn"))).OrderBy(p=>p.Inlet)){
+            var dialog=LoadEditor(p);
+            if(dialog==null)continue;
+            if(dialog.ShowDialog()==true){
+                states[p.Key]["load"]!["params"]=dialog.Values.DeepClone();
+                Inspect();Tip(p.Name+" 负载已更新。点击“应用到工作台”保存修改。");
+            }
+            return;
+        }
+    }
+    void LoadButton(Terminal p,bool linked){
+        var edit=Button(linked?"查看外接负载示意图":"结构示意与参数",()=>OpenLoad(p.Label,p.Inlet?"sn":"tn"),"Outline");
+        edit.ToolTip="也可双击血管卡片或对应端口打开";
+        edit.Margin=new Thickness(0,7,0,3);details.Children.Add(edit);
+    }
     void Condition(Terminal p){
         Heading(p.Name+(p.Inlet?"   入口边界":"   出口边界"));
         var linked=Linked(p);
@@ -252,6 +289,7 @@ internal sealed class TreeWindow:Window
             details.Children.Add(new Border{Background=Ink("#F3EFFF"),CornerRadius=new CornerRadius(7),Padding=new Thickness(10),Child=box});
             var owner=TreeRun.Peers(graph,tree.Id,original[p.Key].Name).Single();
             var block=graph.Nodes.Single(n=>n.Id==owner.Id);
+            if(JointNetwork.Pair(block.Kind))LoadButton(p,true);
             if(Project.Catalog[block.Kind]?["fields"] is JsonObject specs){
                 Heading("外接参数  ·  只读");Numbers(block.Parameters,specs,true);
             }
@@ -276,14 +314,15 @@ internal sealed class TreeWindow:Window
                 fallback["load"]=new JsonObject{["kind"]=key,["params"]=load};
                 states[p.Key]=fallback;
             }
-            Inspect();
+            Inspect();RefreshList();
         });
         if(initial.TryGetValue(p.Key,out var start))details.Children.Add(Button("恢复该端口预设",()=>{
-            Flush();states[p.Key]=start.DeepClone().AsObject();Inspect();
+            Flush();states[p.Key]=start.DeepClone().AsObject();Inspect();RefreshList();
         }));
         if(state==null)return;
         if(state["load"] is JsonObject load){
             var spec=TreeModel.Loads[kind]!;
+            if(LoadDialog.Supports(kind))LoadButton(p,false);
             Numbers(load["params"]!.AsObject(),spec["fields"]!.AsObject());
             if(load["params"]!["sections"] is JsonArray sections){
                 int index=0;

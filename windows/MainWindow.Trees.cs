@@ -216,7 +216,7 @@ public partial class MainWindow
         var kind=item.Kind[3..];var spec=TreeModel.Loads[kind]!.AsObject();
         NodeHint.Text=TreeRun.Standalone(graph)?"左端接动脉出口，右端接静脉入口。两个端口由同一微循环模型联立求解。":
             "动静脉两端与 0D 回路同步求解。请在计算参数中设置宏步长和周期收敛条件。";
-        var button=new Button{Content="编辑成对负载",Style=(Style)FindResource("Primary"),Margin=new Thickness(0,10,0,6)};
+        var button=new Button{Content="结构示意与参数",Style=(Style)FindResource("Primary"),Margin=new Thickness(0,10,0,6)};
         button.Click+=(_,_)=>EditPair(item);
         Fields.Children.Add(button);
         foreach(var (key,field) in spec["fields"]!.AsObject()){
@@ -228,68 +228,9 @@ public partial class MainWindow
     }
     void EditPair(Block node){
         if(active!=null||invalidField)return;
-        var values=node.Parameters.DeepClone().AsObject();var kind=node.Kind[3..];
-        var meta=TreeModel.Loads[kind]!;
-        var dialog=new Window{Owner=this,Title=node.Icon.Title+"   /   "+node.Id,
-            Width=640,Height=615,MinWidth=550,MinHeight=420,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Resources=new ResourceDictionary{Source=new Uri("NativeTheme.xaml",UriKind.Relative)}};
-        var host=new DockPanel{Margin=new Thickness(22)};dialog.Content=host;
-        var footer=new DockPanel{Margin=new Thickness(0,14,0,0)};
-        DockPanel.SetDock(footer,Dock.Bottom);host.Children.Add(footer);
-        var save=new Button{Content="应用参数",Style=(Style)FindResource("Primary")};
-        var cancel=new Button{Content="取消",IsCancel=true,Margin=new Thickness(8,0,8,0)};
-        var error=new TextBlock{Foreground=System.Windows.Media.Brushes.Firebrick,TextWrapping=TextWrapping.Wrap};
-        foreach(var b in new[]{save,cancel}){DockPanel.SetDock(b,Dock.Right);footer.Children.Add(b);}
-        footer.Children.Add(error);
-        var form=new StackPanel();
-        host.Children.Add(new ScrollViewer{Content=form,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        var read=new List<Action>();
-        void FieldsFor(JsonObject data,JsonObject specs){
-            foreach(var (key,spec) in specs){
-                var line=new DockPanel{Margin=new Thickness(0,4,12,4)};
-                var label=new TextBlock{Width=280,Text=spec!["label"]+"  ·  "+key+"   "+spec["unit"],VerticalAlignment=VerticalAlignment.Center};
-                line.Children.Add(label);form.Children.Add(line);
-                if(spec["type"]!.ToString()=="boolean"){
-                    var on=new CheckBox{IsChecked=data[key]!.GetValue<bool>()};line.Children.Add(on);
-                    read.Add(()=>data[key]=on.IsChecked==true);
-                }else{
-                    var field=new TextBox{Text=data[key]!.ToString()};line.Children.Add(field);
-                    read.Add(()=>data[key]=BoundarySignal.Number(field.Text));
-                }
-            }
-        }
-        void Render(){
-            form.Children.Clear();read.Clear();
-            form.Children.Add(new TextBlock{Text="动脉出口   →   "+node.Icon.Title+"   →   静脉入口",Style=(Style)FindResource("HeadingStyle"),Margin=new Thickness(0,0,0,12)});
-            FieldsFor(values,meta["fields"]!.AsObject());
-            if(values["sections"] is not JsonArray sections)return;
-            var tools=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,10,0,0)};
-            form.Children.Add(tools);
-            foreach(bool add in new[]{true,false}){
-                var button=new Button{Content=add?"＋ 添加支路":"删除末条支路",Style=(Style)FindResource("Outline"),
-                    IsEnabled=add?sections.Count<64:sections.Count>1};
-                button.Click+=(_,_)=>{
-                    try{
-                        foreach(var update in read)update();
-                        if(add)sections.Add(sections[^1]!.DeepClone());else sections.RemoveAt(sections.Count-1);
-                        Render();
-                    }catch(Exception ex){error.Text=ex.Message;}
-                };
-                tools.Children.Add(button);
-            }
-            for(int i=0;i<sections.Count;i++){
-                form.Children.Add(new TextBlock{Text="微循环支路  "+(i+1),Style=(Style)FindResource("Caption")});
-                FieldsFor(sections[i]!.AsObject(),meta["section"]!.AsObject());
-            }
-        }
-        Render();
-        save.Click+=(_,_)=>{
-            try{
-                foreach(var action in read)action();
-                TreeModel.CheckLoad(kind,values);dialog.DialogResult=true;
-            }catch(Exception ex){error.Text=ex.Message;}
-        };
-        if(dialog.ShowDialog()!=true)return;
-        ApplyBoundary(node,values);
+        try{
+            var dialog=LoadDialog.ForPair(this,graph,node);
+            if(dialog.ShowDialog()==true)ApplyBoundary(node,dialog.Values);
+        }catch(Exception ex){Message(ex.Message,true);}
     }
 }

@@ -29,6 +29,7 @@ internal sealed class TreeCanvas:FrameworkElement
     readonly Pen wire=new(Paint("#91AAC8"),1.8),outline=new(Paint("#C7D7EA"),1.1),focus=new(Paint("#2563EB"),2);
     static Brush Paint(string s){var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(s));b.Freeze();return b;}
     public Action<string>? Selected;
+    public Action<string,string?>? DoubleClicked;
     public Action<string,string,string?,string?>? Rewire;
     public Action? BeforeMove;
     public Action<double>? Zoomed;
@@ -189,6 +190,7 @@ internal sealed class TreeCanvas:FrameworkElement
         pan=hit.label==null||e.ChangedButton!=MouseButton.Left;moved=false;
         if(!pan){
             Selected?.Invoke(hit.label!);if(Current!=hit.label)return;
+            if(e.ClickCount==2){e.Handled=true;DoubleClicked?.Invoke(hit.label!,hit.end);return;}
             moving=hit.label;end=hit.end;origin=positions[moving!];
         }
         Cursor=pan?Cursors.Hand:end==null?Cursors.SizeAll:Cursors.Cross;CaptureMouse();e.Handled=true;
