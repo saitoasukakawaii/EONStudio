@@ -25,6 +25,7 @@
     </DataTemplate.Triggers>
    </DataTemplate>
    <ContextMenu x:Key="BlockMenu" x:Shared="False">
+    <MenuItem Header="查看公式说明" Click="BlockLaw"/>
     <MenuItem Header="询问 AI · 节点参数" Click="AskBlock"/>
     <Separator/>
     <MenuItem Header="复制" InputGestureText="Ctrl+C" Tag="copy" Click="ClipboardMenu"/>
@@ -225,7 +226,7 @@
        <DataTemplate>
         <Grid Width="{Binding Width}" Height="{Binding Height}" Background="Transparent" ContextMenu="{StaticResource BlockMenu}">
          <Grid x:Name="Compact">
-         <Border x:Name="Tile" PreviewMouseLeftButtonDown="DoubleClickBlock" Margin="8,3" Background="White" CornerRadius="11" BorderBrush="#CBD8E8" BorderThickness="1">
+         <Border x:Name="Tile" ToolTip="模型公式" ToolTipOpening="BlockTip" PreviewMouseLeftButtonDown="DoubleClickBlock" Margin="8,3" Background="White" CornerRadius="11" BorderBrush="#CBD8E8" BorderThickness="1">
           <Grid Margin="12,0">
            <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
            <ContentControl x:Name="Glyph" Content="{Binding Icon}" ContentTemplate="{StaticResource Symbol}" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
@@ -247,7 +248,7 @@
          </ContentControl>
          </Grid>
          <Grid x:Name="Network" Visibility="Collapsed" PreviewMouseLeftButtonDown="DoubleClickBlock">
-          <Border x:Name="TreeTile" Margin="8,3" CornerRadius="12" Background="White" BorderThickness="1" BorderBrush="#A7C8CD">
+          <Border x:Name="TreeTile" ToolTip="模型公式" ToolTipOpening="BlockTip" Margin="8,3" CornerRadius="12" Background="White" BorderThickness="1" BorderBrush="#A7C8CD">
            <StackPanel Margin="14,9,14,0">
             <TextBlock Text="{Binding Id}" Foreground="#007D77" FontSize="15" FontWeight="SemiBold"/>
             <TextBlock Text="{Binding TreeTitle}" FontSize="12" Foreground="#5B718D" Margin="0,3,0,7"/>
@@ -346,7 +347,21 @@
      <ListBox x:Name="Links" DisplayMemberPath="Label" Height="76" Background="White" FontSize="12" BorderBrush="{StaticResource Line}"/>
      <Button Content="断开所选连接" Click="Unlink" Margin="0,5" Style="{StaticResource Outline}"/>
     </StackPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Fields" Margin="1,0,7,9"/></ScrollViewer>
+    <ScrollViewer x:Name="InspectorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="1,0,7,9">
+      <Button x:Name="EquationCard" Visibility="Collapsed" Click="InspectLaw" Style="{StaticResource Outline}"
+              Margin="0,8,0,2" Padding="9,6,9,7" HorizontalContentAlignment="Stretch">
+       <StackPanel>
+        <DockPanel Margin="0,0,0,4">
+         <TextBlock DockPanel.Dock="Right" Text="查看说明 ↗" FontSize="12" Foreground="{StaticResource Brand}"/>
+         <TextBlock Text="模型公式" FontSize="12" FontWeight="SemiBold"/>
+        </DockPanel>
+        <ContentControl x:Name="EquationPreview" HorizontalContentAlignment="Stretch" Focusable="False"/>
+       </StackPanel>
+      </Button>
+      <StackPanel x:Name="Fields"/>
+     </StackPanel>
+    </ScrollViewer>
    </DockPanel>
   </Grid>
  </DockPanel>

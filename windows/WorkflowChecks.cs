@@ -31,6 +31,7 @@ public partial class MainWindow
             Array.Sort(elapsed);
             File.AppendAllText(log,$"{name}   n={repeats}   median {elapsed[repeats/2]:F3} ms   p95 {elapsed[(int)(repeats*.95)]:F3} ms   {bytes} B/op\n");
         }
+        await CheckEquations(folder,log);
         LoadTreeSample("ADAN77");await Idle();
         var firstButton=Palette.Children.OfType<Button>().First();
         string[] queries=["RCR","55","压力","袖带",""];
@@ -104,6 +105,70 @@ public partial class MainWindow
         await SmokeResults(folder);
         await Idle();
         File.WriteAllText(Path.Combine(folder,"passed.txt"),"workflow passed");
+    }
+
+    async Task CheckEquations(string folder,string log)
+    {
+        var rows=Palette.Children.OfType<Button>().Where(b=>b.Tag is string).ToArray();
+        var keys=rows.Select(b=>(string)b.Tag).ToArray();
+        Check(keys.ToHashSet().SetEquals(Project.Kinds.Concat(TreeModel.Trees.Select(p=>p.Key))),"palette coverage");
+        var formulas=new HashSet<string>();
+        foreach(var button in rows){
+            string kind=(string)button.Tag;
+            var law=ModuleEquations.For(kind)??throw new InvalidDataException("Missing equations for "+kind);
+            Check(law.Notes.Length>0&&law.Lines.Length>0&&button.ContextMenu!=null,"empty model guide "+kind);
+            var exported=law.CopyText.Split(Environment.NewLine);
+            Check(exported.SequenceEqual(law.Lines.Select(line=>"$"+line+"$")),"formula copy text "+kind);
+            foreach(var line in law.Lines)formulas.Add(line);
+        }
+        foreach(var (name,_) in ZeroModels.Examples)
+            foreach(var module in ZeroModels.Examples[name]!["modules"]!.AsArray()){
+                var type=module!["type"]!.ToString();
+                var key=ZeroModels.Kind(type=="Chamber"?type+"/"+module["activation"]:type);
+                var law=ModuleEquations.For(key,module.AsObject())??throw new InvalidDataException("Missing equations for "+key);
+                foreach(var line in law.Lines)formulas.Add(line);
+            }
+        foreach(string method in BoundarySignal.Methods.Keys){
+            var wave=new BoundarySignal("mL/s",method,1,"0,0\n0.25,12\n0.5,9\n1,0",null);
+            var spec=ModuleEquations.For("BC_flow",wave.Encode())!;
+            Check(spec.Notes.Contains(BoundarySignal.Methods[method])&&spec.Lines.Length>=3,"wave guide "+method);
+            foreach(var line in spec.Lines)formulas.Add(line);
+        }
+        if(ZeroModels.Schema("Z_Bed")!=null){
+            Check(ZeroModels.Schema("Z_Bed")!["R0"]!["unit"]!.ToString()=="mmHg·s/mL","bed resistance unit");
+            Check(ZeroModels.Schema("Z_MynardValve")!["rho"]!["unit"]!.ToString()=="g/cm³","valve density unit");
+        }
+        foreach(var line in formulas)Check(EquationImage.Render(line,21).IsFrozen,"unrendered formula "+line);
+        File.AppendAllText(log,$"module equations   {rows.Length} palette items   {formulas.Count} distinct expressions\n");
+        LoadNativeExample();
+        var first=graph.Nodes.First(n=>n.Kind=="RCR"||n.Kind=="C");
+        Tree.SelectedItem=first;
+        var before=graph.Export();
+        EquationCard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(equationWindow!=null&&EquationCard.IsVisible,"missing formula window");
+        await CaptureWorkflow((FrameworkElement)Content,folder,"module-inspector");
+        var rcr=rows.Single(b=>Equals(b.Tag,"RCR"));
+        var preview=EquationTip("三元负载  ·  RCR",ModuleEquations.For("RCR")!,true);
+        preview.PlacementTarget=rcr;preview.IsOpen=true;
+        try{
+            Check(preview.Content is StackPanel panel&&panel.Children.OfType<Border>().Single().Child is Image,
+                "tooltip formula preview");
+        }finally{preview.IsOpen=false;}
+        ((MenuItem)rcr.ContextMenu!.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(graph.Export().SequenceEqual(before)&&equationTitle!.Contains("RCR"),"preview modified graph");
+        await CaptureWorkflow((FrameworkElement)equationWindow!.Content,folder,"module-equations");
+        var add=rows.Single(b=>Equals(b.Tag,"C"));
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(Tree.SelectedItem is Block {Kind:"C"}&&ReferenceEquals(equationWindow.Tag,selectedEquations),"formula selection");
+        Fields.Children.OfType<TextBox>().Single(b=>Equals(b.Uid,"beta")).Text="0.01";
+        Check(selectedEquations!.Lines[0].Contains(@"\ln")&&ReferenceEquals(equationWindow.Tag,selectedEquations),"nonlinear compliance");
+        equationWindow.Width=400;equationWindow.Height=390;
+        await CaptureWorkflow((FrameworkElement)equationWindow.Content,folder,"module-nonlinear");
+        Tree.SelectedItem=first;
+        Check(!selectedEquations!.Lines[0].Contains(@"\ln"),"stale nonlinear formula");
+        equationWindow.Close();
+        Tree.SelectedItem=null;
+        Check(EquationCard.Visibility==Visibility.Collapsed,"equations without selection");
     }
 
     async Task CheckChooser(string folder,string search,RoutedEventHandler show)

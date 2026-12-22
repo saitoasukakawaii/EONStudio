@@ -21,6 +21,8 @@ with tempfile.TemporaryDirectory(prefix="eon-wpf-") as scratch:
     if run.returncode or not (workflow/"passed.txt").exists():
         error=base/"smoke-error.txt"
         raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else f"Workflow exited {run.returncode}")
+    for name in ("module-inspector","module-equations"):
+        assert (workflow/(name+".png")).stat().st_size>1024, name
     print((workflow/"workflow.txt").read_text(encoding="utf-8-sig"))
     folder=base/"check"
     run=subprocess.run([str(app/"EONStudio.Native.exe"),"--native-check",str(folder)],
@@ -28,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix="eon-wpf-") as scratch:
     if run.returncode:
         error=base/"smoke-error.txt"
         raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else f"WPF exited {run.returncode}")
-    for name in ("study","analysis-wave-beat","data-table","lumen","cuff-canvas","canvas","result","figure","coupled","boundary","signal","adan77","tree-editor","adaptive-result","adaptive-settings","refinement"):
+    for name in ("study","analysis-wave-beat","data-table","lumen","cuff-canvas","canvas","result","figure","math-legend","coupled","boundary","signal","adan77","tree-editor","adaptive-result","adaptive-settings","refinement"):
         assert (folder/(name+".png")).stat().st_size>5000,name
     signatures = {"png":b"\x89PNG\r\n\x1a\n","pdf":b"%PDF-","jpg":b"\xff\xd8",
                   "bmp":b"BM","webp":b"RIFF","gif":b"GIF8","tif":b"II*\x00"}

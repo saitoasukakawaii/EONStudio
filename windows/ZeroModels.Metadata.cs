@@ -21,6 +21,10 @@ internal static partial class ZeroModels
         if(library["fields"] is not JsonObject fields)return;
         foreach(var (key,def) in fields){
             var name=Kind(key);
+            // Older schemas omit units. Resolve ambiguous names on the module,
+            // so the inspector and parameter studies use the same dimensions.
+            if(key=="Bed"&&def?["R0"] is JsonObject r)r["unit"]??="mmHg·s/mL";
+            if(key=="MynardValve"&&def?["rho"] is JsonObject rho)rho["unit"]??="g/cm³";
             var defaults=library["defaults"]?[key];
             var ports=def!["from"]==null?new JsonArray("p"):new JsonArray("in","out");
             catalog[name]=new JsonObject{["ports"]=ports,["defaults"]=defaults?.DeepClone()??new JsonObject(),

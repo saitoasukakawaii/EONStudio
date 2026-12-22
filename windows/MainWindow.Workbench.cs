@@ -21,6 +21,13 @@ public sealed record ModuleIcon(string Title,string Ink,string Tint,string Shape
         "Z_CuffSegment"=>Teal("袖带受压段","M2 9H22 M2 15H22 M7 4H17V20H7Z"),
         "Z_MynardHeart"=>Rose("四腔心相互作用","M3 6H21V18H3Z M12 6V18 M3 12H21"),
         "Z_Net"=>For("Junction"),
+        "Z_Bed"=>For("R") with{Title="末梢血管床"},
+        "Z_Diaphragm"=>For("Z_MynardHeart") with{Title="房室间隔"},
+        "Z_MynardValve"=>For("Valve") with{Title="Mynard 动态瓣膜"},
+        "Z_Leaflet"=>For("Valve") with{Title="动态瓣叶"},
+        "Z_Orifice"=>For("Valve") with{Title="单向孔口"},
+        "Z_RC"=>For("RCR") with{Title="RC 负载"},
+        "Z_RCL"=>For("RCR") with{Title="RCL 负载"},
         _ when kind.StartsWith("Z_Chamber_")=>For("Chamber") with{Title="心腔 · "+kind[10..]},
         _ when ZeroModels.Extended(kind)=>For(kind[2..]),
         "Chamber"=>Rose("心腔","M12 21 L3 12 C-3 4 7 -1 12 6 C17 -1 27 4 21 12 Z M12 6 Q8 11 12 20"),
@@ -53,7 +60,13 @@ public partial class MainWindow
         "R"=>"阻力","L"=>vessel?"长度":"惯性","C"=>"顺应性","Vinit"=>"初始容积","V0"=>"零压容积",
         "P"=>"压力","P_pa"=>"接口初压","Pext"=>"外压","Ep"=>"被动弹性","Ea"=>"主动弹性","S"=>"黏性阻力",
         "Slope"=>"黏性斜率","activation"=>"激活函数","K"=>"二次损失","Qinit"=>"初始流量","M"=>"网格单元数",
-        "E"=>"杨氏模量","h0"=>"壁厚","Pd"=>"参考压力","Pinit"=>"初始压力","R0"=>"参考半径",
+        "E"=>"杨氏模量","h0"=>"壁厚","Pd"=>"参考压力","Pinit"=>"初始压力","R0"=>vessel?"参考半径":"参考阻力",
+        "Ptm0"=>"参考跨壁压","Pzf"=>"零流阈值","rho"=>"密度","Amin"=>"最小开口面积","Amax"=>"最大开口面积",
+        "Kvo"=>"开启速率系数","Kvc"=>"关闭速率系数","length"=>"有效长度","zeta0"=>"初始开度","CQ"=>"流量系数",
+        "start"=>"激活起点","rise"=>"上升时间","fall"=>"回落时间","tau1"=>"上升时间尺度","tau2"=>"回落时间尺度",
+        "m1"=>"上升指数","m2"=>"回落指数","Pactive"=>"主动压力增量","transmission"=>"压力传递系数",
+        "peak_mmhg"=>"指令峰压","air_ml"=>"初始气体容积","start_s"=>"开始时间","inflate_s"=>"充气时长",
+        "hold_s"=>"保压时长","deflate_s"=>"放气时长","min_deg"=>"最小角","max_deg"=>"最大角","ref_deg"=>"参考角",
         "Rp"=>vessel?"近端半径":"近端阻力","Rd"=>vessel?"远端半径":"远端阻力","gamma_profile"=>"速度剖面系数",
         "R_proximal"=>"近端阻力","R_distal"=>"远端阻力","beta"=>"顺应性衰减",_=>""
     };
@@ -142,6 +155,7 @@ public partial class MainWindow
                 row.Children.Add(new TextBlock{Text=icon.Title,Margin=new Thickness(10,0,0,0),VerticalAlignment=VerticalAlignment.Center});
                 var button=new Button{Content=row,Height=43,Padding=new Thickness(4,2,3,2),HorizontalContentAlignment=HorizontalAlignment.Stretch,
                     ToolTip=type+"  ·  点击添加，或拖至画布",Tag=type};
+                PaletteEquations(button,type,icon);
                 button.Click+=(_,_)=>Insert(type,Editor.ViewportLocation+(Vector)Editor.ViewportSize/2-new Vector(86,40));
                 button.PreviewMouseLeftButtonDown+=(_,e)=>pressed=e.GetPosition(button);
                 button.PreviewMouseMove+=(_,e)=>{

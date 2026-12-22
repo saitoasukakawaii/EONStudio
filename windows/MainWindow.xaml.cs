@@ -285,6 +285,10 @@ public partial class MainWindow : Window
         "L" when vessel => "m", "Rp" or "Rd" when vessel => "m",
         "L" => "mmHg·s²/mL", "R" or "Rp" or "Rd" => "mmHg·s/mL",
         "C" => "mL/mmHg", "Ep" or "Ea" => "mmHg/mL", "hr" => "bpm",
+        "Ptm0" or "Pzf" or "Pactive" or "Kpc"=>"mmHg","Amin" or "Amax"=>"cm²","length"=>"cm",
+        "Kvo" or "Kvc"=>"cm²/(dyn·s)","CQ"=>"mL/(s·√mmHg)","a" or "b"=>"1/mmHg",
+        "min_deg" or "max_deg" or "ref_deg"=>"°","Vpc0" or "Phi" or "Vextra"=>"mL",
+        "start" or "rise" or "fall" or "tau1" or "tau2" or "tau" or "Tmax" or "transition"=>"s",
         "rho" => "kg/m³", "mu" => "Pa·s", _ when key.EndsWith("_s") => "s", _ => ""
     };
 
@@ -309,6 +313,8 @@ public partial class MainWindow : Window
     {
         history.EndGroup();
         Fields.Children.Clear();
+        InspectorScroll.ScrollToTop();
+        InspectEquations(item);
         invalidField=false;
         RefreshEditing();
         Links.ItemsSource=item==null?graph.Edges:graph.Edges.Where(l=>l.A.Id==item.Id||l.B.Id==item.Id).ToList();
@@ -355,7 +361,7 @@ public partial class MainWindow : Window
         {
             var vessel=item.Kind.EndsWith("1D");
             string unit = Project.Entry(item.Kind)?["fields"]?[key]?["unit"]?.ToString()??Unit(key,vessel);
-            var caption=FieldTitle(key,vessel);
+            var caption=Project.Entry(item.Kind)?["fields"]?[key]?["label"]?.ToString()??FieldTitle(key,vessel);
             Fields.Children.Add(new TextBlock { Text = (caption.Length==0?key:caption+"   "+key)+(unit is "" or "1"?"":"   ("+unit+")"),Foreground=Brushes.SlateGray,FontSize=12,
                 Margin=new Thickness(2,6,2,3) });
             if (value is not JsonValue scalar)
@@ -376,12 +382,13 @@ public partial class MainWindow : Window
                 {
                     if (options.SelectedItem is not string choice) return;
                     values[key]=choice;
+                    InspectEquations(item);
                     RecordEdit();
                 };
                 Fields.Children.Add(options);
                 continue;
             }
-            TextBox field = new() { Text=scalar.ToString(), Padding=new Thickness(5) };
+            TextBox field = new() { Uid=key,Text=scalar.ToString(), Padding=new Thickness(5) };
             AddSelectionMenu(field);
             field.LostKeyboardFocus+=(_,_)=>history.EndGroup();
             field.TextChanged+=(_,_) =>
@@ -390,8 +397,10 @@ public partial class MainWindow : Window
                     && ValidScalar(key,number,item);
                 if (ok)
                 {
+                    bool lawChanged=(key is "beta" or "K" or "L") && (TreeModel.Value(values[key])>0)!=(number>0);
                     if (key is "M" or "field_stride") values[key]=(int)number;
                     else values[key]=number;
+                    if(lawChanged)InspectEquations(item);
                     field.ClearValue(Control.BorderBrushProperty);
                 }
                 else field.BorderBrush=Brushes.Crimson;
