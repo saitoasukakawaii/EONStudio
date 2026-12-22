@@ -6,10 +6,10 @@ namespace EONStudio;
 internal static partial class RunArchive
 {
     // Index standalone results without loading the desktop graph or any signal arrays.
-    const string LocalIndex="studio-local.json";
+    internal const string LocalIndex="studio-local.json";
     sealed record LocalReceipt(int Version,string Route,string Model,string Status,Dictionary<string,string> Files);
 
-    static Dictionary<string,string> LocalFiles(string dir,string route,CancellationToken token)
+    internal static string[] LocalNames(string? dir,string route)
     {
         string[] files=route switch{
             "0D"=>["input.eon","model.yaml","model.csv","summary.json"],
@@ -17,9 +17,12 @@ internal static partial class RunArchive
             _=>throw new InvalidDataException("未知求解类型")
         };
         string optional=route=="0D"?"boundaries.json":"port-map.json";
-        if(File.Exists(Path.Combine(dir,optional)))files=[..files,optional];
-        return HashFiles(dir,files,token);
+        if(dir==null||File.Exists(Path.Combine(dir,optional)))files=[..files,optional];
+        return files;
     }
+
+    static Dictionary<string,string> LocalFiles(string dir,string route,CancellationToken token)=>
+        HashFiles(dir,LocalNames(dir,route),token);
 
     internal static void CompleteLocal(string dir,string route,string model,Result result,CancellationToken token)
     {

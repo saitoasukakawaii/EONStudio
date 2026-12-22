@@ -12,7 +12,7 @@ internal sealed record ArchivedRun(string Folder,DateTime Completed,string Statu
 
 internal static partial class RunArchive
 {
-    const string Index="studio-result.json";
+    internal const string Index="studio-result.json";
     sealed record Receipt(int Version,string Status,bool Periodic,Dictionary<string,string> Files);
 
     public static void Begin(string dir)
@@ -183,6 +183,15 @@ internal static partial class RunArchive
         return receipt;
     }
 
+    internal static ArchivedRun Describe(string dir)
+    {
+        var file=Path.Combine(dir,Index);
+        bool coupled=File.Exists(file);
+        if(coupled==File.Exists(Path.Combine(dir,LocalIndex)))
+            throw new InvalidDataException("任务必须有且只有一份结果索引");
+        return coupled?new(dir,File.GetLastWriteTime(file),ReadReceipt(dir).Status):DescribeLocal(dir);
+    }
+
     public static List<ArchivedRun> List(string root,CancellationToken token)
     {
         List<ArchivedRun> runs=[];
@@ -190,11 +199,8 @@ internal static partial class RunArchive
         foreach (string dir in Directory.EnumerateDirectories(root))
         {
             token.ThrowIfCancellationRequested();
-            var file=Path.Combine(dir,Index);
-            try {
-                if(File.Exists(file))runs.Add(new(dir,File.GetLastWriteTime(file),ReadReceipt(dir).Status));
-                else if(File.Exists(Path.Combine(dir,LocalIndex)))runs.Add(DescribeLocal(dir));
-            }
+            if(!File.Exists(Path.Combine(dir,Index))&&!File.Exists(Path.Combine(dir,LocalIndex)))continue;
+            try { runs.Add(Describe(dir)); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
             {
                 runs.Add(new(dir,DateTime.MinValue,"索引不可读"));

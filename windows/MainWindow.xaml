@@ -123,8 +123,8 @@
       </Button>
       <Button Content="后处理   ▾" Click="ShowExamples">
        <Button.ContextMenu><ContextMenu>
-        <MenuItem Header="打开耦合结果包…" Click="Package" Tag="open"/>
-        <MenuItem Header="导出耦合结果包…" Click="Package" Tag="save"/>
+        <MenuItem Header="导入结果包…" Click="Package" Tag="open"/>
+        <MenuItem Header="导出结果包…" Click="Package" Tag="save"/>
         <MenuItem Header="当前任务数据表" Click="BrowseRun"/>
         <Separator/>
         <MenuItem Header="当前曲线测量" Click="MeasureWave"/>

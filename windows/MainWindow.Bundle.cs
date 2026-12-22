@@ -27,7 +27,7 @@ public partial class MainWindow
             var archive=folder+".zip";
             var replay=await Task.Run(()=>{
                 ResultPackage.Write(folder,archive,default);
-                return ResultPackage.Read(archive,folder+"-reopened",default);
+                return ResultPackage.Read(archive,folder+"-reopened",default).Output;
             });
             if(replay.Traces.Count!=result.Traces.Count||!replay.Traces.Zip(result.Traces).All(p=>p.First.Y.SequenceEqual(p.Second.Y)))
                 throw new InvalidDataException("ZIP replay mismatch");

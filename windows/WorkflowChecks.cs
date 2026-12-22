@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Windows.Media;
 using System.Windows;
 using System.Windows.Controls;
@@ -130,6 +131,46 @@ public partial class MainWindow
         await (await action);
     }
 
+    static void CheckResultPackage(string folder,ArchivedRun run,byte[] snapshot,Result result)
+    {
+        string route=run.Route;
+        string archive=Path.Combine(folder,route+".zip");
+        string root=Path.Combine(folder,route+" 导入");
+        string target=Path.Combine(root,"reopened");
+        ResultPackage.Write(run.Folder,archive,default);
+        var imported=ResultPackage.Read(archive,target,default);
+        var opened=RunArchive.List(root,default).Single();
+        Check(imported.Standalone&&opened.Route==route&&opened.Folder==target&&
+            imported.Snapshot.Export().SequenceEqual(snapshot)&&result.Status==imported.Output.Status&&
+            result.Traces.Count==imported.Output.Traces.Count&&result.Traces.Zip(imported.Output.Traces).All(pair=>
+                pair.First.Name==pair.Second.Name&&pair.First.X.SequenceEqual(pair.Second.X)&&pair.First.Y.SequenceEqual(pair.Second.Y)),
+            "package replay "+route);
+        var again=Path.Combine(folder,route+"-copy.zip");
+        ResultPackage.Write(target,again,default);
+        void Reject(Action<ZipArchive> change,string name){
+            File.Copy(archive,again,true);
+            using(var zip=ZipFile.Open(again,ZipArchiveMode.Update))change(zip);
+            var dest=Path.Combine(root,name);
+            bool rejected=false;
+            try{ResultPackage.Read(again,dest,default);}catch(InvalidDataException){rejected=true;}
+            Check(rejected&&!Directory.Exists(dest)&&RunArchive.List(root,default).Count==1&&
+                !Directory.EnumerateFileSystemEntries(Path.Combine(root,".imports")).Any(),"package rejection "+name);
+        }
+        Reject(zip=>zip.CreateEntry("../untrusted.csv"),"outside");
+        Reject(zip=>zip.CreateEntry(RunArchive.Index),"ambiguous");
+        Reject(zip=>zip.CreateEntry("input.eon"),"duplicate");
+        Reject(zip=>zip.CreateEntry(route=="0D"?"waves.json":"model.csv"),"wrong-model");
+        Reject(zip=>{
+            using var stream=zip.GetEntry("summary.json")!.Open();
+            stream.WriteByte(0);
+        },"modified");
+        var original=File.ReadAllBytes(archive);
+        using var cancelled=new CancellationTokenSource();cancelled.Cancel();
+        try{ResultPackage.Write(target,archive,cancelled.Token);throw new InvalidDataException("cancelled export");}
+        catch(OperationCanceledException){}
+        Check(original.SequenceEqual(File.ReadAllBytes(archive)),"cancel overwrote archive");
+    }
+
     async Task CheckReplay(string folder)
     {
         string archive=Path.Combine(folder,"archive");
@@ -158,6 +199,7 @@ public partial class MainWindow
                 DisplayResult(replay,dir,true,true);
                 Check(!currentSolution,"history used as study baseline");
             }
+            await Task.Run(()=>CheckResultPackage(folder,run,model.Export(),result));
             var path=Path.Combine(dir,route=="0D"?"model.csv":"ports.csv");
             File.AppendAllText(path,"obsolete");
             bool rejected=false;
