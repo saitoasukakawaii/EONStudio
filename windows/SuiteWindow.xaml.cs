@@ -51,6 +51,7 @@ internal partial class SuiteWindow:Window
         ViewTitle.Text=IsVolume?"影像后处理":IsMesh?"网格后处理":"场后处理";
         ConfigLabel.Text=IsMesh?"网格配方 · JSON":"求解算例 · YAML";
         Imaging.Visibility=VisibleIf(IsVolume);
+        FastReview.Visibility=VisibleIf(IsVolume);
         Alternative.Visibility=Audit.Visibility=VisibleIf(IsMesh);
         Solver.Visibility=VisibleIf(module.Key=="sim");
         SolverFile.Text=SuiteRunner.DefaultSolver;
@@ -65,8 +66,12 @@ internal partial class SuiteWindow:Window
         Closing+=(_,e)=>{if(running!=null){running.Cancel();e.Cancel=true;Status.Text="正在取消，任务结束后可关闭";}};
         Closed+=(_,_)=>{closed=true;StopScene();};
         Scene.LostMouseCapture+=(_,_)=>{if(grabbed!=null){grabbed=null;Draw();}};
-        foreach(var field in new[]{Editor,Sigma,High,Low,Seed,SolverFile})
-            field.TextChanged+=(_,_)=>{if(!setting&&result!=null)ClearView("输入已修改，请重新计算");};
+        foreach(var field in new[]{Editor,Sigma,High,Low,Seed,FalseSeed,SolverFile})
+            field.TextChanged+=(_,_)=>{
+                if(setting||result==null)return;
+                if(IsVolume&&(field==Seed||field==FalseSeed))StaleSegmentation();
+                else ClearView("输入已修改，请重新计算");
+            };
         Select(path??Sample());
         _=DetectAdapters();
     }
@@ -122,7 +127,11 @@ internal partial class SuiteWindow:Window
             Editor.Text=config;
             if(IsMesh&&Path.GetFileName(file)=="eonmesh.json"&&config.Contains("tet_mesh"))
                 Hint.Text="CTA 四面体网格。分区视图中蓝色为入口，青色为管壁，红色为出口。端面为估计区域，须复核。";
-            if(IsVolume)Seed.Clear();
+            if(IsVolume){
+                loopExample=blindExample=false;Seed.Clear();FalseSeed.Clear();
+                Dual.IsChecked=Loops.IsChecked=false;
+                UpdateAnatomy();
+            }
             if(file.Length==0){Low.Text="180";High.Text="900";Sigma.Text="0.22";}
             ExampleRun.Content=post?"读取并后处理":"运行当前输入";
             RunButton.Content=post?"读取结果   F5":"运行计算   F5";
@@ -179,6 +188,7 @@ solver:
         try{
             var folder=Path.Combine(Root.Text,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]);
             var request=new{module=Module.Key,source,bifurcation,text=Editor.Text,solver=SolverFile.Text,
+                dual=Dual.IsChecked==true,loops=Loops.IsChecked==true,loop_example=loopExample,blind_example=blindExample,false_seed=FalseSeed.Text,
                 low=BoundarySignal.Number(Low.Text),high=BoundarySignal.Number(High.Text),
                 sigma=BoundarySignal.Number(Sigma.Text),seed=Seed.Text};
             var watch=Stopwatch.StartNew();
@@ -294,8 +304,8 @@ solver:
     }
     void Grab(object sender,MouseButtonEventArgs e)
     {
-        if(IsVolume&&Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)){
-            PickSeed(e.GetPosition(Picture));e.Handled=true;return;
+        if(IsVolume&&(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)||Dual.IsChecked==true&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control))){
+            PickSeed(e.GetPosition(Picture),Dual.IsChecked==true&&Keyboard.Modifiers.HasFlag(ModifierKeys.Control));e.Handled=true;return;
         }
         if(e.ClickCount==2){Plot(sender,e);return;}
         if(!IsVolume&&Scene.CaptureMouse())grabbed=e.GetPosition(Scene);

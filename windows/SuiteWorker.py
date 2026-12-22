@@ -1,5 +1,6 @@
 """Isolated numerical adapter. The parent supplies a new job directory as cwd."""
 from pathlib import Path
+import hashlib
 import json
 import os
 import shutil
@@ -21,7 +22,11 @@ def image_job(req):
     from eonmedimage import ImageVolume, Spatial
     from eonmedimage.io.volume import read_volume, write_volume
     from eonmedimage.backend import native
-    if req.get("bifurcation") and not req["source"]:
+    if req.get("loop_example") and not req["source"]:
+        from eonmedimage.vascular.cta_network import phantom
+        vol=phantom(blind=req.get("blind_example",False))
+        write_volume(vol,"phantom.npz")
+    elif req.get("bifurcation") and not req["source"]:
         from eonmedimage.vascular.cta import phantom
         vol=phantom()
         write_volume(vol,"phantom.npz")
@@ -48,8 +53,17 @@ def image_job(req):
         raise ValueError("请核对阈值上下限和高斯尺度")
     source=np.ascontiguousarray(vol.data,dtype=np.float32)
     data=native.gaussian(source,sigma/spacing) if sigma else source
-    if req["seed"].strip():
-        p=np.array([float(t) for t in req["seed"].replace("，",",").split(",")])
+    dual=bool(req.get("dual"))
+    def seeds(key):
+        coords=[s for s in req.get(key,"").replace("；",";").split(";") if s.strip()]
+        if not coords:
+            raise ValueError("请分别指定真腔和假腔种子")
+        return [[float(t) for t in s.replace("，",",").split(",")] for s in coords]
+    if req["seed"].strip() or dual:
+        true=seeds("seed")
+        if not dual and len(true)>1:
+            raise ValueError("普通模式请只输入一个种子")
+        p=np.asarray(true[0],float)
         if p.shape!=(3,) or not np.isfinite(p).all():
             raise ValueError("请输入 LPS 毫米坐标 x,y,z")
         seed=np.floor(vol.spatial.index(p)+.5).astype(int)
@@ -63,6 +77,14 @@ def image_job(req):
         raise ValueError("阈值区间内没有体素，请调整上下限")
     write_volume(vol.with_data(mask.astype(np.uint8),"mask"),"mask.npz")
     write_volume(vol.with_data(mask.astype(np.uint8),"mask"),"mask.mha")
+    overlay=mask
+    if dual:
+        from eonmedimage.vascular.cta_network import split_lumens
+        anatomy,report=split_lumens(vol,vol.with_data(mask,"mask"),true,seeds("false_seed"))
+        overlay=anatomy.data
+        write_volume(anatomy,"anatomy.npz")
+        report['labels_sha256']=hashlib.sha256(Path("anatomy.npz").read_bytes()).hexdigest()
+        save("anatomy.json",report)
     # WPF reads z-major slices. Retain physical geometry separately for round-trips.
     small=data.ravel()[::max(1,data.size//500000)]
     lo,hi=map(float,np.percentile(small,[.1,99.9]))
@@ -71,7 +93,7 @@ def image_job(req):
     with open("gray.bin","wb") as g,open("mask.bin","wb") as b:
         for k in range(data.shape[2]):
             np.clip((data[:,:,k].T-lo)*(255/max(hi-lo,1.e-18)),0,255).astype(np.uint8).tofile(g)
-            mask[:,:,k].T.astype(np.uint8).tofile(b)
+            overlay[:,:,k].T.astype(np.uint8).tofile(b)
     area=mask.sum(axis=(0,1))*spacing[0]*spacing[1]
     position=spacing[2]*np.arange(len(area))
     radii=np.sqrt(area/np.pi)
@@ -79,12 +101,18 @@ def image_job(req):
                header="z_mm,area_mm2,equivalent_radius_mm",comments="")
     # This is an explicit straight, equal-area surrogate, never a reconstructed surface.
     active=np.flatnonzero(area>0)
-    handoff=not req.get("bifurcation") and len(active)>1 and np.all(np.diff(active)==1)
+    handoff=not (req.get("bifurcation") or dual or req.get("loops") or req.get("loop_example")) and len(active)>1 and np.all(np.diff(active)==1)
     if handoff:
         pick=active[np.unique(np.linspace(0,len(active)-1,min(32,len(active)),dtype=int))]
         stations=[dict(x=round(float(position[i]-position[pick[0]]),8),radius=float(radii[i])) for i in pick]
         save("tube.json",dict(version=1,units="mm",geometry=dict(type="tube",stations=stations,
              sectors=16,radial_layers=3,axial_size=max(.5,float(spacing[2]))),quality={"min_mean_ratio":.01}))
+    if dual:
+        return dict(shape=list(vol.shape),spacing=spacing.tolist(),spatial=vol.spatial.to_dict(),dual=True,
+                    metrics=[["真腔 · 青色",f"{report['counts']['1']*np.prod(spacing):.4g} mm³"],
+                             ["假腔 · 橙色",f"{report['counts']['2']*np.prod(spacing):.4g} mm³"],
+                             ["候选交通口",str(len(report["contacts"]))]],handoff=False,
+                    fields=["总横截面积 (mm²)","总等效半径 (mm)"],count=len(area))
     return dict(shape=list(vol.shape),spacing=spacing.tolist(),spatial=vol.spatial.to_dict(),
                 metrics=[["掩膜体积",f"{n*np.prod(spacing):.4g} mm³"],["选中体素",f"{n:,}"],
                          ["显示灰度",f"{lo:.4g} – {hi:.4g}"]],handoff=bool(handoff),
@@ -167,6 +195,21 @@ def field_job(path,mesh_only=False,cta=False):
         partition[triangles[tags==1]]=0
         partition[triangles[(tags==2)|(tags>=100)]]=2
         fields["端口示意 · 0 入 / 1 壁 / 2 出"]=partition
+        if Path("lumen-labels.bin").is_file():
+            from scipy.spatial import cKDTree
+            with np.load("lumen.npz",allow_pickle=False) as source:
+                p=source["points"]*.001
+            labels=np.fromfile("lumen-labels.bin",dtype="u1")
+            if len(labels)!=len(xyz) or len(p)!=len(xyz) or set(np.unique(labels))!={1,2}:
+                raise ValueError("真假腔节点标签与网格不一致")
+            if np.allclose(p,xyz,rtol=0,atol=1e-11):
+                values=labels
+            else:
+                dist,idx=cKDTree(p).query(xyz)
+                if dist.max()>1e-11 or len(np.unique(idx))!=len(xyz):
+                    raise ValueError("节点重排后无法一一匹配真假腔标签")
+                values=labels[idx]
+            fields["管腔分区 · 1 真 / 2 假"]=values.astype(float)
     metrics=[["节点",f"{len(xyz):,}"],["单元",f"{total:,}"]]
     if volume>0:
         fields["节点平均质量"]=sums/np.maximum(weights,1)
@@ -203,10 +246,24 @@ def vascular_job(req):
         if mask.data.size>128000000 or (folder/"gray.bin").stat().st_size!=mask.data.size:
             raise ValueError("需要同一份影像的 mask.npz 与 gray.bin")
         gray=np.memmap(folder/"gray.bin",dtype="u1",mode="r",shape=mask.shape[::-1]).T
-        cta.analyze(mask,gray,Path.cwd(),interval=req["interval"],spur=req["spur"],closing=req["closing"])
+        anatomy=None
+        if req.get("dual"):
+            meta=folder/"anatomy.json"
+            if meta.stat().st_size>500000:
+                raise ValueError("标签信息过大")
+            file=folder/"anatomy.npz"
+            report=json.loads(meta.read_bytes())
+            if file.stat().st_size>256*1024**2 or hashlib.sha256(file.read_bytes()).hexdigest()!=report.get("labels_sha256"):
+                raise ValueError("标签与交通口记录不一致，请重新分割")
+            anatomy=(read_volume(file,"label"),report)
+        cta.analyze(mask,gray,Path.cwd(),interval=req["interval"],spur=req["spur"],closing=req["closing"],
+                    loops=req.get("loops",False),anatomy=anatomy)
+    elif req["module"]=="move_center":
+        from eonmedimage.vascular.cta_network import recenter
+        recenter(folder,Path.cwd(),req["section"],req["point"])
     else:
         cta.export(folder,Path.cwd(),inlet=req["inlet"],edits=req["edits"],
-                   step=req["step"],require_mesh=req["mesh"])
+                   step=req["step"],require_mesh=req["mesh"],approved=req.get("approved",[]),blind=req.get("blind",[]))
 
 
 def mesh_job(req):
@@ -225,6 +282,20 @@ def mesh_job(req):
             if len(z.infolist())!=6 or sum(p.file_size for p in z.infolist())>192*1024**2:
                 raise ValueError("血管网格数据超过限制")
         shutil.copyfile(path,"lumen.npz")
+        ids=path.with_name("lumen-labels.bin")
+        info=path.with_name("tree1d.json")
+        if info.exists() and info.stat().st_size>4000000:
+            raise ValueError("血管网络记录过大")
+        meta=json.loads(info.read_bytes()) if info.exists() else {}
+        if "mesh_labels_sha256" in meta and not ids.is_file():
+            raise ValueError("缺少 lumen-labels.bin，请保留完整导出目录")
+        if ids.exists():
+            if ids.stat().st_size>2000000:
+                raise ValueError("网格标签过大")
+            if (hashlib.sha256(ids.read_bytes()).hexdigest()!=meta.get("mesh_labels_sha256")
+                    or hashlib.sha256(Path("lumen.npz").read_bytes()).hexdigest()!=meta.get("mesh_sha256")):
+                raise ValueError("网格与标签的校验值不符，请重新导出")
+            shutil.copyfile(ids,"lumen-labels.bin")
         save("recipe.json",recipe)
         report=build("recipe.json","mesh")
         save("quality.json",report)
@@ -304,7 +375,7 @@ def sim_job(req):
 def run():
     req=json.loads(Path("request.json").read_text(encoding="utf-8-sig"))
     mode=req["module"]
-    if mode in ("sections","reconstruct"):
+    if mode in ("sections","reconstruct","move_center"):
         vascular_job(req)
         return
     view={"image":image_job,"mesh":mesh_job,"sim":sim_job}[mode](req)

@@ -40,9 +40,18 @@
       <TextBlock x:Name="Overview" Margin="0,6,0,11" Style="{StaticResource Hint}"/>
      </StackPanel>
      <StackPanel DockPanel.Dock="Bottom">
-      <TextBlock Text="选择入口  ·  LPS 毫米" Margin="0,13,0,6" FontWeight="SemiBold"/>
+      <StackPanel x:Name="ContactPanel" Visibility="Collapsed">
+       <TextBlock Text="候选交通口  ·  接触面估计" FontWeight="SemiBold" Margin="0,8,0,5"/>
+       <ComboBox x:Name="Contacts" SelectionChanged="ContactSelected"/>
+       <DockPanel Margin="0,5,0,0">
+        <Button Content="复核切片" Click="Inspect" DockPanel.Dock="Right" Padding="7,4"/>
+        <CheckBox x:Name="Approve" Content="确认此处连通" Click="Confirm" VerticalAlignment="Center"/>
+       </DockPanel>
+       <TextBlock x:Name="ContactInfo" Margin="0,4,0,0" Style="{StaticResource Hint}"/>
+      </StackPanel>
+      <TextBlock Text="选择入口  ·  LPS 毫米" Margin="0,9,0,6" FontWeight="SemiBold"/>
       <ComboBox x:Name="Inlet" SelectionChanged="Changed" ToolTip="从端点中选择真实入口。剩余末端将作为出口"/>
-      <TextBlock Text="根据影像核对入口。灰色节点为其他末端，橙色为分叉。" Margin="0,7,0,12" Style="{StaticResource Hint}"/>
+      <Button x:Name="Blind" Content="设置盲端  ·  默认其余末端开放" Click="ChooseBlind" Padding="6,4" Margin="0,6,0,9"/>
       <CheckBox x:Name="Volume" IsChecked="True" Content="同时生成 3D 管腔与四面体" Click="Changed"/>
       <TextBlock Text="网格间距  ·  mm，0 为自动" Margin="0,10,0,4" Style="{StaticResource Hint}"/>
       <TextBox x:Name="Step" Text="0" TextChanged="Changed" IsEnabled="{Binding IsChecked,ElementName=Volume}"/>
@@ -63,9 +72,14 @@
      </DockPanel>
      <StackPanel DockPanel.Dock="Bottom">
       <TextBlock x:Name="Position" Margin="0,0,0,5" FontWeight="SemiBold"/>
-      <TextBlock Text="点击分支切换截面。青色短线标记当前截面，蓝点为已选入口。" Style="{StaticResource Hint}"/>
+      <DockPanel Margin="0,2,0,6">
+       <Button x:Name="UndoCenter" DockPanel.Dock="Right" IsEnabled="False" Content="撤销移点" Padding="7,4" Click="UndoMove"/>
+       <CheckBox x:Name="MoveMode" Content="拖动中心线" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock Text="点击分支浏览截面。开启拖动后，移动内部点并松开以重新测量。先修中心线，再改轮廓。" Style="{StaticResource Hint}"/>
      </StackPanel>
-     <Canvas x:Name="Tree" ClipToBounds="True" Background="#F6F9FE" Margin="0,12,0,10" SizeChanged="ProjectionChanged" MouseLeftButtonDown="PickBranch"/>
+     <Canvas x:Name="Tree" ClipToBounds="True" Background="#F6F9FE" Margin="0,12,0,10" SizeChanged="ProjectionChanged"
+             MouseLeftButtonDown="PickBranch" MouseMove="PreviewMove" MouseLeftButtonUp="CommitMove" LostMouseCapture="DropMove"/>
     </DockPanel>
    </Border>
    <Border Grid.Column="4" Style="{StaticResource Panel}">

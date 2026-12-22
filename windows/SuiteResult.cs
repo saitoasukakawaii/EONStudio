@@ -17,6 +17,7 @@ internal sealed class SuiteResult
     public string[] Fields{get;set;}=[];
     public string[][] Metrics{get;set;}=[];
     public bool Handoff{get;set;}
+    public bool Dual{get;set;}
     public bool Cut{get;set;}
     public int[] Shape{get;set;}=[];
     public double[] Spacing{get;set;}=[];
@@ -129,7 +130,7 @@ internal sealed class SuiteResult
         for(int i=0;i<Count;i++)writer.WriteLine(string.Create(Inv,$"{Points[3*i]:R},{Points[3*i+1]:R},{Points[3*i+2]:R},{data[i]:R}"));
     }
 
-    internal BitmapSource Slice(int axis,int index,bool overlay)
+    internal BitmapSource Slice(int axis,int index,bool overlay,bool labelsOnly=false)
     {
         int col=axis==0?1:0,row=axis==2?1:2;
         int w=Shape[col],h=Shape[row];
@@ -137,9 +138,14 @@ internal sealed class SuiteResult
         int[] pixels=new int[w*h];
         for(int y=0;y<h;y++)for(int x=0;x<w;x++){
             int p=step[axis]*index+x*step[col]+y*step[row],v=Gray[p];
-            pixels[y*w+x]=overlay&&Mask[p]!=0?((v/3)<<16)|((110+v/2)<<8)|(100+v/2):v*65793;
+            int color=Mask[p] switch {
+                1=>((v/3)<<16)|((110+v/2)<<8)|(100+v/2),
+                2=>((125+v/2)<<16)|((55+v/2)<<8)|(v/3),
+                _=>v*65793
+            };
+            pixels[y*w+x]=labelsOnly?(Mask[p]==0?0:color|unchecked((int)0xff000000)):overlay?color:v*65793;
         }
-        var bitmap=BitmapSource.Create(w,h,96,96,PixelFormats.Bgr32,null,pixels,w*4);
+        var bitmap=BitmapSource.Create(w,h,96,96,labelsOnly?PixelFormats.Bgra32:PixelFormats.Bgr32,null,pixels,w*4);
         bitmap.Freeze();
         return bitmap;
     }

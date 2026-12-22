@@ -13,9 +13,10 @@ namespace EONStudio;
 
 internal partial class CtaWindow:Window
 {
-    readonly CtaStudy study;
-    readonly string source;
-    readonly byte[] images;
+    CtaStudy study;
+    string source;
+    byte[] images;
+    readonly SuiteResult? volume;
     readonly Dictionary<int,double[]> edits=[];
     readonly List<(CtaBranch Branch,int Section,Point P)> locations=[];
     readonly Stack<(int Id,double[]? Before)> history=[];
@@ -32,17 +33,19 @@ internal partial class CtaWindow:Window
     static readonly Brush Orange=new SolidColorBrush(Color.FromRgb(237,142,35));
     const double Mid=194,Scale=192;
 
-    internal CtaWindow(string folder,CtaStudy data)
+    internal CtaWindow(string folder,CtaStudy data,SuiteResult? original=null)
     {
-        source=folder;study=data;
+        source=folder;study=data;volume=original;
         images=File.ReadAllBytes(Path.Combine(folder,"sections.bin"));
         InitializeComponent();
         var endpoints=study.Nodes.Where(n=>n.Degree==1).ToArray();
-        Overview.Text=$"{data.Branches.Length} 条血管   ·   {endpoints.Length} 个末端\n排除 {data.Stats.Excluded:N0} 体素，填补 {data.Stats.Added:N0} 体素\n忽略 {data.Removed.Length} 条短末支";
+        Overview.Text=$"{data.Branches.Length} 条血管  ·  {endpoints.Length} 个末端  ·  {data.Cycles} 个回路\n排除 {data.Stats.Excluded:N0} 体素，填补 {data.Stats.Added:N0} 体素\n忽略 {data.Removed.Length} 条短末支";
+        ConfigureContacts();
         Inlet.ItemsSource=endpoints;
         Branches.ItemsSource=study.Branches;
         ready=true;
         Branches.SelectedIndex=0;
+        if(study.Contacts.Length>0)FocusContact(study.Contacts[0]);
         Outline.LostMouseCapture+=(_,_)=>handle=-1;
         Closing+=(_,e)=>{if(work!=null){work.Cancel();e.Cancel=true;}};
         InvalidateModel();
@@ -51,7 +54,14 @@ internal partial class CtaWindow:Window
     {
         output=null;
         Outputs.IsEnabled=false;
-        Build.IsEnabled=Inlet.SelectedItem!=null;
+        if(Inlet.SelectedItem is CtaNode node)blind.Remove(node.Id);
+        Blind.Content=blind.Count==0?"设置盲端  ·  默认其余末端开放":$"盲端 {blind.Count} 个  ·  零流量";
+        Build.IsEnabled=Inlet.SelectedItem!=null&&approved.Count==study.Contacts.Length&&work==null;
+        UndoCenter.IsEnabled=moves.Count>0;
+        if(approved.Count<study.Contacts.Length){
+            Status.Text=$"已复核 {approved.Count} / {study.Contacts.Length} 处。接触面可能来自粘连或薄隔膜。若有疑问，请返回影像窗口调整种子和阈值。";
+            return;
+        }
         Status.Text=Inlet.SelectedItem==null?"请核对中心线并选择入口，影像本身无法确定血流方向。":
             $"已修改 {edits.Count} 个截面。蓝色入口为 N{((CtaNode)Inlet.SelectedItem).Id}。生成时自动定向并分配出口标签。";
     }
@@ -73,6 +83,7 @@ internal partial class CtaWindow:Window
         double lo=coords.Min(v=>v[a]),hi=coords.Max(v=>v[a]),bot=coords.Min(v=>v[b]),top=coords.Max(v=>v[b]);
         double f=Math.Min((Tree.ActualWidth-70)/Math.Max(hi-lo,1),(Tree.ActualHeight-84)/Math.Max(top-bot,1));
         f=Math.Max(f,.1);
+        projectionScale=f;horizontal=a;vertical=b;
         Point Map(double[] v)=>new(Tree.ActualWidth*.5+(v[a]-(lo+hi)*.5)*f,Tree.ActualHeight*.5-(v[b]-(top+bot)*.5)*f);
         void Dot(Point p,double d,Brush color){
             var mark=new Ellipse{Width=d,Height=d,Fill=color,Stroke=Brushes.White,StrokeThickness=1.6};
@@ -81,18 +92,31 @@ internal partial class CtaWindow:Window
         foreach(var line in study.Branches.OrderBy(l=>l==Branch)){
             var shape=new Polyline{Stroke=line==Branch?Navy:Pale,StrokeThickness=line==Branch?4:2.6,StrokeLineJoin=PenLineJoin.Round};
             Tree.Children.Add(shape);
+            if(line.Sections.Any(s=>s.Lumen!=0))shape.Stroke=Brushes.Transparent;
             for(int k=0;k<line.Sections.Length;k++){
                 Point p=Map(line.Sections[k].Point);
                 locations.Add((line,k,p));shape.Points.Add(p);
+                if(k>0&&line.Sections[k].Lumen!=0){
+                    var prev=shape.Points[k-1];
+                    Tree.Children.Add(new Line{X1=prev.X,Y1=prev.Y,X2=p.X,Y2=p.Y,
+                        Stroke=line.Sections[k].Lumen==1?Brushes.Teal:Brushes.DarkOrange,
+                        StrokeThickness=line==Branch?4:2.6,Opacity=line==Branch?1:.58});
+                }
                 if(line==Branch)Dot(p,7,Navy);
             }
         }
         foreach(var node in study.Nodes){
             var p=Map(node.Point);
             bool inlet=Equals(Inlet.SelectedItem,node);
-            Dot(p,inlet?16:13,inlet?Brushes.RoyalBlue:node.Degree==1?Brushes.SlateGray:Orange);
+            Dot(p,inlet?16:13,inlet?Brushes.RoyalBlue:blind.Contains(node.Id)?Brushes.MediumPurple:node.Degree==1?Brushes.SlateGray:Orange);
             var text=new TextBlock{Text="N"+node.Id,Foreground=Navy,FontWeight=FontWeights.SemiBold};
             Canvas.SetLeft(text,p.X+7);Canvas.SetTop(text,p.Y-20);Tree.Children.Add(text);
+        }
+        foreach(var c in study.Contacts){
+            var p=Map(c.Point);
+            Dot(p,13,approved.Contains(c.Id)?Brushes.SeaGreen:Brushes.Crimson);
+            var marker=new TextBlock{Text="T"+c.Id,Foreground=Brushes.DarkRed,FontWeight=FontWeights.Bold};
+            Canvas.SetLeft(marker,p.X+6);Canvas.SetTop(marker,p.Y+3);Tree.Children.Add(marker);
         }
         var center=Map(Current.Point);
         var delta=Map(Branch.Sections[Math.Min((int)Station.Value+1,Branch.Sections.Length-1)].Point)
@@ -109,6 +133,7 @@ internal partial class CtaWindow:Window
         var p=e.GetPosition(Tree);var nearest=locations.MinBy(x=>(x.P-p).LengthSquared);
         if((nearest.P-p).Length>34)return;
         Branches.SelectedItem=nearest.Branch;Station.Value=nearest.Section;
+        if(MoveMode.IsChecked==true)StartMove(p,nearest.P);
     }
     void ShowSection()
     {
@@ -116,7 +141,8 @@ internal partial class CtaWindow:Window
         int n=study.Pixels;
         var pixels=images.AsSpan(s.Id*n*n,n*n).ToArray();
         SliceImage.Source=BitmapSource.Create(n,n,96,96,PixelFormats.Gray8,null,pixels,n);
-        Label.Text=$"B{Branch.Id}  ·  截面 {Station.Value+1} / {Station.Maximum+1}";
+        var lumen=s.Lumen==1?"真腔":s.Lumen==2?"假腔":"截面";
+        Label.Text=$"B{Branch.Id}  ·  {lumen} {Station.Value+1} / {Station.Maximum+1}";
         Position.Text=$"弧长 {s.S:F2} mm    ·    LPS ({string.Join(", ",s.Point.Select(p=>p.ToString("F1")))})";
         Notice.Text=s.Clipped>0?$"{s.Clipped} 个方向受分叉或视野影响，使用局部内切半径估计。请对照切片修正。":
             "拖动青色控制点微调管腔，滚轮切换截面。橙色虚线保留原始测量。";
@@ -201,7 +227,8 @@ internal partial class CtaWindow:Window
     }
     async Task Export()
     {
-        if(Inlet.SelectedItem is not CtaNode node||work!=null)throw new InvalidDataException("请先指定入口");
+        if(Inlet.SelectedItem is not CtaNode node||work!=null||approved.Count!=study.Contacts.Length)
+            throw new InvalidDataException("请复核候选交通口并指定入口");
         bool mesh=Volume.IsChecked==true;
         double step=mesh?BoundarySignal.Number(Step.Text):0;
         string dest=Path.Combine(source,"model-"+Guid.NewGuid().ToString("N")[..10]);
@@ -210,7 +237,7 @@ internal partial class CtaWindow:Window
         Cancel.Visibility=Visibility.Visible;
         Status.Text="正在重建血管分叉并检查单元方向…";
         try{
-            await SuiteRunner.Execute(dest,new{module="reconstruct",source,inlet=node.Id,edits,step,mesh},cts.Token);
+            await SuiteRunner.Execute(dest,new{module="reconstruct",source,inlet=node.Id,edits,step,mesh,approved,blind},cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             var graph=MainWindow.CtaGraph(dest);
             var bytes=graph.Export();

@@ -42,7 +42,8 @@ def stage(app, med, mesh, sim, packages, solver):
     shutil.copyfile(binary,lib/binary.name)
     for part in ("__init__.py","backend.py","core/__init__.py","core/image.py","io/__init__.py","io/volume.py","io/dicom.py",
                  "segmentation.py","vascular/__init__.py","vascular/paths.py","vascular/contours.py",
-                 "vascular/skeleton.py","vascular/cta.py","vascular/cta_mesh.py"):
+                 "vascular/skeleton.py","vascular/cta.py","vascular/cta_mesh.py","vascular/cta_network.py",
+                 "vascular/multilabel.py","vascular/interfaces.py","vascular/tear_candidates.py"):
         target=lib/"eonmedimage"/part
         target.parent.mkdir(exist_ok=True,parents=True)
         shutil.copyfile(med/"eonmedimage"/part,target)

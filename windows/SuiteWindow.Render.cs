@@ -46,6 +46,7 @@ internal partial class SuiteWindow
         }
         gpu?.Dispose();gpu=null;
         Picture.Source=null;
+        LumenLayer.Source=null;
     }
 
     void FallBack(Exception ex)
@@ -95,7 +96,8 @@ internal partial class SuiteWindow
         try{
             var frame=Frame(data);
             if(gpu!=null&&surface!=null){
-                gpu.Present(surface,data,frame);
+                gpu.Present(surface,data,data.Dual?frame with {Overlay=false}:frame);
+                LumenLayer.Source=data.Dual&&frame.Overlay?data.Slice(frame.Axis,frame.Slice,true,true):null;
                 if(Picture.Source!=surface)Picture.Source=surface;
                 return;
             }
@@ -132,6 +134,8 @@ internal partial class SuiteWindow
     }
     BitmapSource SnapshotFrame()
     {
+        if(result is {Dual:true} data&&IsVolume)
+            return data.Slice(2-Plane.SelectedIndex,(int)Slice.Value,Overlay.IsChecked==true);
         if(gpu!=null&&surface!=null&&Picture.Source==surface)return gpu.Snapshot();
         return Picture.Source as BitmapSource??throw new InvalidOperationException("画面正在更新，请稍后重试");
     }

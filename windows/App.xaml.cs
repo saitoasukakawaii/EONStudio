@@ -41,11 +41,11 @@ public partial class App : Application
             }
             if(e.Args is ["--workspace",var key])module=SuiteModule.All.Single(x=>x.Key==key);
             if(module!=null&&module.Key!="cardio"){
-                if(e.Args is ["--cta-check",var ctaRoot]&&module.Key=="image"){
+                if(e.Args is ["--cta-check",var ctaRoot,..]&&module.Key=="image"){
                     ShutdownMode=ShutdownMode.OnExplicitShutdown;
                     var viewer=new SuiteWindow(module);
                     viewer.Show();
-                    await viewer.CheckCta(Path.GetFullPath(ctaRoot));
+                    await viewer.CheckCta(Path.GetFullPath(ctaRoot),e.Args is [_,_,"dual" or "blind"],e.Args is [_,_,"blind"]);
                     viewer.Close();
                     Shutdown(0);
                 }else if(e.Args is ["--suite-check",var root,..]){

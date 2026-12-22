@@ -18,6 +18,7 @@
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
      <Button Content="打开结果" Click="Reopen" x:Name="ReopenButton" Style="{StaticResource Outline}"/>
      <Button Content="结果目录" Click="OpenDirectory" x:Name="DirectoryButton" IsEnabled="False"/>
+     <Button x:Name="FastReview" Content="血管重建" Style="{StaticResource Outline}" Margin="6,0,0,0" Click="ReviewVessels" Visibility="Collapsed" IsEnabled="{Binding IsEnabled,ElementName=Vascular}"/>
      <Button x:Name="RunButton" Content="运行计算   F5" Style="{StaticResource Primary}" Click="Start" Margin="10,0,0,0" Padding="17,7"/>
      <Button x:Name="StopButton" Content="取消计算" Visibility="Collapsed" Click="Stop" Foreground="#CC3951" Style="{StaticResource Outline}"/>
     </StackPanel>
@@ -58,14 +59,26 @@
        <Button Content="DICOM 目录" Click="Dicom" Style="{StaticResource Outline}"/>
        <Button Content="Y 形 CTA 示例" Click="CtaExample" Style="{StaticResource Outline}"/>
       </UniformGrid>
-      <TextBlock Text="分割参数" Style="{StaticResource HeadingStyle}" Margin="0,20,0,6"/>
+       <UniformGrid Columns="2" Margin="0,5,0,0">
+        <Button Content="夹层回路示例" Click="LoopExample" Style="{StaticResource Outline}"/>
+        <Button Content="假腔盲端示例" Click="BlindExample" Style="{StaticResource Outline}"/>
+       </UniformGrid>
+       <TextBlock Text="分割参数" Style="{StaticResource HeadingStyle}" Margin="0,12,0,6"/>
       <UniformGrid Columns="2">
        <StackPanel Margin="0,0,4,0"><TextBlock Text="强度下限" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="180"/></StackPanel>
        <StackPanel Margin="4,0,0,0"><TextBlock Text="强度上限" Style="{StaticResource Caption}"/><TextBox x:Name="High" Text="900"/></StackPanel>
       </UniformGrid>
       <TextBlock Text="高斯平滑 σ (mm)" Style="{StaticResource Caption}"/><TextBox x:Name="Sigma" Text="0.22"/>
-      <TextBlock Text="种子坐标   ·   LPS (mm)" Style="{StaticResource Caption}"/><TextBox x:Name="Seed"/>
-      <TextBlock Text="输入 x,y,z 或在结果切片上 Shift + 单击选种子，再按 F5 生长。留空保留阈值内的全部体素。" Style="{StaticResource Note}" Margin="1,6,0,0"/>
+       <UniformGrid Columns="2" Margin="0,10,0,4">
+        <CheckBox x:Name="Dual" Content="真假腔分割" Click="SwitchAnatomy"/>
+        <CheckBox x:Name="Loops" Content="保留侧支回路" Click="SwitchAnatomy"/>
+       </UniformGrid>
+       <TextBlock x:Name="SeedLabel" Text="种子坐标   ·   LPS (mm)" Style="{StaticResource Caption}"/><TextBox x:Name="Seed"/>
+       <StackPanel x:Name="SecondLumen" Visibility="Collapsed">
+        <TextBlock Text="假腔种子   ·   LPS (mm)" Style="{StaticResource Caption}"/>
+        <TextBox x:Name="FalseSeed"/>
+       </StackPanel>
+       <TextBlock x:Name="SeedHelp" Text="在切片上 Shift + 单击选种子，再按 F5。留空保留阈值内的全部体素。" Style="{StaticResource Note}" Margin="1,6,0,0"/>
       <TextBlock Text="血管重建   ·   mm" Style="{StaticResource HeadingStyle}" Margin="0,15,0,6"/>
       <UniformGrid Columns="3">
        <StackPanel Margin="0,0,4,0"><TextBlock Text="截面间隔" Style="{StaticResource Caption}"/><TextBox x:Name="Interval" Text="3"/></StackPanel>
@@ -149,6 +162,7 @@
        </Grid>
        <Grid x:Name="Scene" ClipToBounds="True" Background="Transparent" Margin="1,8,1,0" MouseLeftButtonDown="Grab" MouseLeftButtonUp="Release" MouseMove="Rotate" MouseWheel="Wheel" SizeChanged="ResizeScene">
         <Image x:Name="Picture" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="Linear"/>
+         <Image x:Name="LumenLayer" Width="{Binding ActualWidth,ElementName=Picture}" Height="{Binding ActualHeight,ElementName=Picture}" Stretch="Fill" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="Linear"/>
         <TextBlock x:Name="GestureHint" Style="{StaticResource Note}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="#EFF7F9FD" Padding="5,2"/>
        </Grid>
       </DockPanel>
