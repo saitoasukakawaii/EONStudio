@@ -459,8 +459,13 @@ internal partial class AortaWindow:Window
         if(spec.TryGetProperty("organs",out var organs))view.Organs.Text=organs.GetString();
         await view.Job(1);
         if(spec.TryGetProperty("retrace",out var retrace)&&retrace.GetBoolean()){
-            view.Targets.Text="";
+            view.Targets.Text=spec.TryGetProperty("retraceTargets",out var next)?next.GetString():"";
             await view.Job(1);
+            if(spec.TryGetProperty("expectMatches",out var expected)){
+                var current=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(view.trace,"routes.json")));
+                if(current.GetProperty("association").GetProperty("matched").GetInt32()!=expected.GetInt32())
+                    throw new InvalidDataException("重追踪沿用的支号数量与预期不一致");
+            }
         }
         if(spec.TryGetProperty("useSupported",out var automatic)&&automatic.GetBoolean()){
             if(!view.UseBridges.IsEnabled)throw new InvalidDataException("无独立复核通过的亮桥候选");
