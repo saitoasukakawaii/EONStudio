@@ -18,6 +18,8 @@ internal partial class AortaWindow:Window
         public int Parent;
         public string Name=>Parent>0?$"B{Id} / {Parent}":"B"+Id;
         public string Reason="";
+        public int[]? Suggestion;
+        public string? Hint;
         string label="";
         public string Label{get=>label;set{label=value;Changed?.Invoke();}}
         public string Length{get;set;}="";
@@ -37,6 +39,7 @@ internal partial class AortaWindow:Window
     Row[] rows=[];
     sealed record Finding(string Text,double[] Point){public override string ToString()=>Text;}
     readonly List<(double[] Point,int Color)> evidencePoints=[];
+    readonly int[] endSuggestions=new int[2];
     Finding? active;
     byte[] pixels=[],mip=[],labels=[];
     static readonly int[] ColorsByLabel=[0,0x15D7B1,0xFF922E,0xBD79FF,0x468AFF,0xFF285A,0x35CBDD,0xFFD040,0xFF2020,0xEC558F];
@@ -96,6 +99,7 @@ internal partial class AortaWindow:Window
         StartEnd.SelectedIndex=StopEnd.SelectedIndex=0;Evidence.Text="";ClotIds.Text="";
         Pockets.Text="";Attach.Text="0";
         Events.ItemsSource=null;evidencePoints.Clear();active=null;
+        UseEvidence.IsEnabled=false;Array.Clear(endSuggestions);
         Changed();
     }
     void Changed(){Buttons.IsEnabled=Labels.IsEnabled=false;labels=[];model="";Draw();}
@@ -112,7 +116,34 @@ internal partial class AortaWindow:Window
     static object[][] ChildGuides(string text)=>Entries(text)
         .Select(p=>p.Length==4?new object[]{p[0],p[1..]}:throw new InvalidDataException("定位需要编号及三个坐标")).ToArray();
     static string EndLabel(JsonElement e)=>e.GetProperty("candidate").GetString() switch {
-        "possible_blind_end"=>"疑似盲端","continues_to_cut"=>"延续至切面",_=>"待核"};
+        "possible_blind_end"=>"疑似盲端","continues_to_cut"=>"延续至切面",
+        _=>e.GetProperty("evidence").GetString()=="bilateral_signal"?"两侧仍增强，待核":"证据不足"};
+    static string Junction(JsonElement b)
+    {
+        var info=b.GetProperty("junction_evidence");
+        var origin=info.GetProperty("upstream").GetString();
+        return b.GetProperty("source_hint").GetString() switch {
+            "TL"=>"偏向暂定真腔","FL"=>"偏向暂定假腔","both_possible"=>"两腔分别延续候选",
+            "enhanced_path"=>origin switch{"TL"=>"增强连续，上游偏真腔","FL"=>"增强连续，上游偏假腔",_=>"增强连续，腔别待核"},
+            _=>info.GetProperty("anchor").ValueKind==JsonValueKind.Number?"两腔路径难区分":"分叉证据不足"};
+    }
+    void Adopt(object sender,RoutedEventArgs e)
+    {
+        Branches.CommitEdit();Branches.CommitEdit(DataGridEditingUnit.Row,true);
+        int filled=0;
+        var combos=new[]{StartEnd,StopEnd};
+        for(int i=0;i<2;i++)
+            if(combos[i].SelectedIndex==0&&endSuggestions[i]!=0){
+                combos[i].SelectedIndex=endSuggestions[i];filled++;
+            }
+        if(string.IsNullOrWhiteSpace(Pockets.Text)){
+            var lines=rows.Where(r=>r.Include&&r.Suggestion!=null)
+                .Select(r=>r.Id+","+string.Join(",",r.Suggestion!)).ToArray();
+            if(lines.Length>0){Pockets.Text=string.Join(Environment.NewLine,lines);filled+=lines.Length;}
+        }
+        Status.Text=filled==0?"没有可填的完整建议。请检查勾选项及端部证据，已有设置保持原值。":
+            $"已填入 {filled} 项建议。里程根据开口外的追踪段估计，请核对父支连接、破口和两端后生成。";
+    }
     static string End(int index)=>index switch{1=>"blind",2=>"port",_=>throw new InvalidDataException("请分别复核近端与远端。")};
     static string Hash(byte[] bytes)=>Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
     void Cancel(object sender,RoutedEventArgs e)=>work?.Cancel();
@@ -144,21 +175,33 @@ internal partial class AortaWindow:Window
             }
         }
         Add("主干",record.GetProperty("lumen"));
+        int side=0;
+        foreach(var end in record.GetProperty("lumen").GetProperty("ends").EnumerateArray()){
+            var point=end.GetProperty("voxel").Deserialize<double[]>()!;
+            endSuggestions[side]=end.GetProperty("candidate").GetString() switch{
+                "possible_blind_end"=>1,"continues_to_cut"=>2,_=>0};
+            items.Add(new($"主干{(side++==0?"近端":"远端")} · {EndLabel(end)} · 层 {Math.Round(point[2])}",point));
+        }
         foreach(var hole in record.GetProperty("lumen").GetProperty("focal_openings").EnumerateArray()){
             var point=hole.GetProperty("voxel").Deserialize<double[]>()!;
             int id=hole.GetProperty("id").GetInt32();
             string state=approved.Contains(id)?"已选":"待核";
             items.Add(new($"主干 · 局部破口 {id} · {state} · 层 {Math.Round(point[2])}",point));
         }
-        string[] organs=["","左肾","右肾","肝","脾","肠系膜"];
+        string[] organs=["","左肾","右肾","肝","脾","肠系膜","椎旁 · 注意骨质干扰"];
         foreach(var candidate in record.GetProperty("automatic_organs").EnumerateArray()){
             var point=candidate.GetProperty("voxel").Deserialize<double[]>()!;
             var name=organs[candidate.GetProperty("organ").GetInt32()];
             items.Add(new($"B{candidate.GetProperty("branch")} · {name}终点候选 · 层 {Math.Round(point[2])}",point));
             evidencePoints.Add((point,0x51ACFF));
+            if(candidate.TryGetProperty("extension_voxels",out var path))
+                foreach(var p in path.Deserialize<double[][]>()!)evidencePoints.Add((p,0xC6A5FF));
         }
-        foreach(var b in record.GetProperty("branches").EnumerateArray())
+        foreach(var b in record.GetProperty("branches").EnumerateArray()){
             Add("B"+b.GetProperty("id").GetInt32(),b.GetProperty("lumen"));
+            var point=b.GetProperty("junction_evidence").GetProperty("voxel").Deserialize<double[]>()!;
+            items.Add(new($"B{b.GetProperty("id")} 分叉 · {Junction(b)} · 层 {Math.Round(point[2])}",point));
+        }
         Events.ItemsSource=items;Events.IsEnabled=items.Count>0;
     }
     void LocateEvent(object sender,SelectionChangedEventArgs e){
@@ -214,11 +257,15 @@ internal partial class AortaWindow:Window
                     Id=b.GetProperty("id").GetInt32(),Path=b.GetProperty("voxels").Deserialize<double[][]>()!,
                     Parent=b.TryGetProperty("parent",out var parent)?parent.GetInt32():0,
                     Label=b.GetProperty("name").GetString()!,
-                    Reason=$"{b.GetProperty("reason")}。起源提示 {b.GetProperty("source_hint")}，双腔候选 {b.GetProperty("lumen").GetProperty("dual_spans").GetArrayLength()} 段",
+                    Suggestion=b.GetProperty("suggested_pocket").Deserialize<int[]>(),
+                    Hint=b.GetProperty("source_hint").GetString(),
+                    Reason=$"{b.GetProperty("reason")}。{Junction(b)}，双腔候选 {b.GetProperty("lumen").GetProperty("dual_spans").GetArrayLength()} 段",
                     Radius=b.GetProperty("radius").ToString(),
                     Length=b.GetProperty("length").GetDouble().ToString("F1"),Changed=Changed}).ToArray();
                 Branches.ItemsSource=rows;trace=dir;Build.IsEnabled=true;Projection.IsChecked=true;Draw();
-                Status.Text=$"找到 {rows.Length} 条支路和 {f.GetProperty("automatic_organs").GetArrayLength()} 个自动器官终点。请在右侧列表定位复核。";
+                UseEvidence.IsEnabled=endSuggestions.Any(i=>i!=0)||rows.Any(r=>r.Suggestion!=null);
+                if(!UseEvidence.IsEnabled)Evidence.Text+=" 缺少完整证据，未预填。";
+                Status.Text=$"找到 {rows.Length} 条支路和 {f.GetProperty("automatic_organs").GetArrayLength()} 个终点候选。请在右侧列表定位复核。";
             }else{
                 Branches.CommitEdit();Branches.CommitEdit(DataGridEditingUnit.Row,true);
                 Changed();Status.Text="正在拼合侧支开口、检查表面碰撞并生成联合模型…";
@@ -249,11 +296,22 @@ internal partial class AortaWindow:Window
                         int openings=b.GetProperty("pocket").GetProperty("openings").GetArrayLength();
                         return $"B{b.GetProperty("id")} {inlet} · {openings} 处破口";
                     });
-                Detail.Text=string.Join("，",contacts);
+                var conflicts=f.GetProperty("branches").EnumerateArray().Where(b=>{
+                    var hint=rows[b.GetProperty("id").GetInt32()-1].Hint;
+                    return hint is "TL" or "FL" or "both_possible" &&
+                        b.GetProperty("feed").GetString()!=(hint=="both_possible"?"both":hint);
+                }).Select(b=>$"B{b.GetProperty("id")} 建模连接与增强路径提示不同，请复核");
+                Detail.Text=string.Join("，",contacts.Concat(conflicts));
                 Status.Text=$"已生成 {f.GetProperty("segments")} 段 1D 血管、{f.GetProperty("outlets")} 个出口和 {f.GetProperty("cells")} 个四面体。边界条件和材料为试算假设。";
                 if(File.Exists(Path.Combine(dir,"thrombus-material.json"))){
                     var report=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(dir,"thrombus-material.json")));
                     var hit=report.GetProperty("voxel_check");
+                    var surface=report.GetProperty("surface_check");
+                    if(surface.GetProperty("status").GetString()=="sampled"){
+                        double p95=surface.GetProperty("reference_to_fsi").GetProperty("p95_mm").GetDouble();
+                        double back=surface.GetProperty("fsi_to_reference").GetProperty("p95_mm").GetDouble();
+                        Detail.Text+=$" 血栓表面距离 P95，体素至耦合 {p95:F3} mm，反向 {back:F3} mm。";
+                    }
                     Status.Text+=$" 血栓体素 / 耦合 {report.GetProperty("mask_mm3").GetDouble():F2} / {report.GetProperty("modeled_mm3").GetDouble():F2} mm³，补接 {report.GetProperty("support_links").GetArrayLength()} 处。回投覆盖 {hit.GetProperty("matched")} / {hit.GetProperty("reference")}，额外 {hit.GetProperty("extra")}。";
                 }
             }

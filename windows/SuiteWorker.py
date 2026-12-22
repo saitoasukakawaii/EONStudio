@@ -337,8 +337,11 @@ def aorta_job(req):
         if topo["1"]["components"]!=report["inlets"] or topo["2"]["components"]!=report["outlets"]:
             raise ValueError("重读网格后的出入口数目与 1D 工程不一致")
         save("paths.json",routes)
+        feeds={b['id']:b['feed'] for b in report['branches']}
         save("lumen-tracks.json",dict(main=routes['lumen'],automatic_organs=routes['automatic_organs'],branches=[
             dict(id=b["id"],parent=b.get("parent",0),name=b["name"],status=b["name_status"],
+                 junction_evidence=b["junction_evidence"],modeled_feed=feeds[b["id"]],
+                 suggested_pocket=b["suggested_pocket"],modeled_pocket=b.get("pocket"),
                  endpoint=b.get("endpoint"),source_hint=b["source_hint"],lumen=b["lumen"])
                  for b in routes["branches"] if b["id"] in req["selected"]]))
 
