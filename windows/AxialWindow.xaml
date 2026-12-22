@@ -92,7 +92,7 @@
      <TextBlock Style="{StaticResource Help}" Text="亮带可能来自运动或部分容积。仅将复核后选中的区域建为通道，默认保留连续隔膜。"/>
      <TextBlock Style="{StaticResource HeadingStyle}" Text="血栓候选 · 低增强区" Margin="0,14,0,0"/>
      <ComboBox x:Name="Clots" Margin="0,10,0,2" SelectionChanged="FocusClot"/>
-     <TextBlock Style="{StaticResource Help}" Text="独立保存血栓候选掩膜。低增强也可能来自慢流、伪影或边缘误差，暂不赋予固体材料。"/>
+     <TextBlock Style="{StaticResource Help}" Text="低增强也可能来自慢流或伪影。可在「主动脉与侧支」中按复核后的候选号指定附壁固体材料。"/>
      <TextBlock Style="{StaticResource HeadingStyle}" Text="点选校正" Margin="0,12,0,4"/>
      <ComboBox x:Name="Tool" SelectedIndex="0">
       <ComboBoxItem>浏览切片</ComboBoxItem><ComboBoxItem>移动隔膜 · 校正腔界</ComboBoxItem>

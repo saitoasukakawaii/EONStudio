@@ -160,7 +160,8 @@ public partial class MainWindow
         }
         TreeModel.ValidateTopology(net);
         var ports=TreeModel.Ports(net);
-        bool paired=tree["axial"]?.GetValue<bool>()==true&&ports.Count==4;
+        bool paired=tree["axial"]?.GetValue<bool>()==true&&
+            (tree["ends"] is JsonArray ends?ends[0]?.ToString()=="port":ports.Count==4);
         if(ports.Count(x=>x.Inlet)!=(paired?2:1)||ports.Count!=tree["ports"]!.AsArray().Count)
             throw new InvalidDataException("端口与分割结果不一致");
         var states=new JsonArray();

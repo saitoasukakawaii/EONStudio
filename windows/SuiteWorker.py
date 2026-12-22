@@ -301,7 +301,7 @@ def aorta_job(req):
         aorta.prepare(image,study,Path.cwd(),box[::2])
     elif stage=="aorta":
         aorta.track_cached(req["source"],study,Path.cwd(),req["proximal"],req["distal"],
-                           req["targets"],req["step"],req["low"])
+                           req["targets"],req["step"],req["low"],req["depth"],req.get("children",[]))
     else:
         src=Path(req["source"])/"routes.json"
         if src.stat().st_size>8000000:
@@ -312,15 +312,25 @@ def aorta_job(req):
         routes=json.loads(raw)
         for branch in routes["branches"]:
             branch["radius"]=req["radii"][branch["id"]-1]
-        aorta_mesh.generate(study,routes,Path.cwd(),selected=req["selected"],approved=req["approved"],
-                            merge=req["merge"])
+            name=req["names"][branch["id"]-1].strip()
+            if not 1<=len(name)<=60:
+                raise ValueError("分支名称需为 1 至 60 个字符")
+            if name!=branch["name"]:
+                branch.update(proposed_name=branch["name"],name=name,name_status="edited")
+        from eonmedimage.vascular.mural import load_selection
+        clot=load_selection(req["study"],study,req["clots"],req["modulus"])
+        report=aorta_mesh.generate(study,routes,Path.cwd(),selected=req["selected"],approved=req["approved"],
+                            ends=req["ends"],clot=clot)
         aorta_mesh.voxelize(Path.cwd(),req["volume"],routes["low"])
         aorta_mesh.low_signal(Path.cwd(),req["volume"],req["study"],study)
         axial_fsi.build_bundle(Path.cwd())
         topo=json.loads(Path("topology.json").read_bytes())["domains"]["fluid"]["patches"]
-        if topo["1"]["components"]!=1 or topo["2"]["components"]!=len(req["selected"])+1:
+        if topo["1"]["components"]!=report["inlets"] or topo["2"]["components"]!=report["outlets"]:
             raise ValueError("重读网格后的出入口数目与 1D 工程不一致")
         save("paths.json",routes)
+        save("lumen-tracks.json",dict(main=routes['lumen'],branches=[
+            dict(id=b["id"],parent=b.get("parent",0),name=b["name"],status=b["name_status"],
+                 source_hint=b["source_hint"],lumen=b["lumen"]) for b in routes["branches"] if b["id"] in req["selected"]]))
 
 
 def mesh_job(req):
@@ -341,6 +351,14 @@ def mesh_job(req):
                 if len(z.infolist())!=6 or sum(p.file_size for p in z.infolist())>192*1024**2:
                     raise ValueError("FSI 网格过大")
             shutil.copyfile(path,"fsi.npz")
+            material=path.with_name("thrombus-material.json")
+            record=path.with_name("model.json")
+            if record.exists() and json.loads(record.read_bytes()).get("thrombus_in_solid") and not material.exists():
+                raise ValueError("缺少附壁材料映射，请保留完整的导出目录")
+            if material.exists():
+                if material.stat().st_size>4000000:
+                    raise ValueError("附壁材料映射过大")
+                shutil.copyfile(material,material.name)
             save("eonmesh.json",recipe)
             build_bundle(Path.cwd())
             view=field_job("mesh/solid.msh",True)

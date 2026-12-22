@@ -15,7 +15,7 @@
   </DockPanel></Border>
   <Border DockPanel.Dock="Bottom" Padding="18,10" Background="White"><TextBlock x:Name="Status" TextWrapping="Wrap" Text="选择同一期 CT 的大范围裁剪框。按与双腔段相同的序列号及坐标输入。"/></Border>
   <Grid Margin="12" x:Name="Body">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="276"/><ColumnDefinition Width="*"/><ColumnDefinition Width="318"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="276"/><ColumnDefinition Width="*"/><ColumnDefinition Width="377"/></Grid.ColumnDefinitions>
    <Border Style="{StaticResource Box}"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
     <TextBlock Text="01   影像范围" Style="{StaticResource HeadingStyle}"/>
     <UniformGrid Columns="2" Margin="0,6,0,0"><Button Content="导入定位" Click="LoadGuide"/><Button Content="保存定位" Click="SaveGuide"/></UniformGrid>
@@ -30,8 +30,12 @@
     <TextBox x:Name="Up" Height="54" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
     <TextBlock Text="远端途经点及出口" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
     <TextBox x:Name="Down" Height="44" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
-    <TextBlock Text="侧支终点 · 留空自动搜索" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
+    <TextBlock Text="一级侧支终点 · 留空自动搜索" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
     <TextBox x:Name="Targets" Height="85" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+    <ComboBox x:Name="Depth" Margin="0,6" SelectedIndex="2"><ComboBoxItem>仅一级分支</ComboBoxItem><ComboBoxItem>自动搜索至二级</ComboBoxItem><ComboBoxItem>自动搜索至三级</ComboBoxItem></ComboBox>
+    <TextBlock Text="指定子支 · 父编号,X,Y,Z" Style="{StaticResource Caption}"/>
+    <TextBox x:Name="ChildrenBox" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+    <TextBlock Text="留空按所选层级搜索。填写后只追踪指定子支，父支须先于子支。" Style="{StaticResource Hint}"/>
     <UniformGrid Columns="2" Margin="0,6">
      <StackPanel><TextBlock Text="造影下限 HU" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="190"/></StackPanel>
      <StackPanel Margin="5,0,0,0"><TextBlock Text="主干步长 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Step" Text="3"/></StackPanel>
@@ -48,25 +52,36 @@
      <Slider x:Name="Slice" ValueChanged="Redraw" IsSnapToTickEnabled="True" TickFrequency="1"/>
      <TextBlock x:Name="Location" Style="{StaticResource Hint}"/>
      <TextBlock Text="青色为主干，橙色为勾选支路，灰色为其他候选。滚轮翻层，切回轴向后可点选定位。" Style="{StaticResource Hint}"/>
-     <TextBlock Text="轴向模型 · 绿 / 橙为暂定真 / 假腔，紫为瓣，蓝为壁，青为延伸段，黄为侧支，粉为低增强候选。" Style="{StaticResource Hint}"/>
+     <TextBlock Text="轴向模型 · 绿 / 橙为暂定真 / 假腔，紫为瓣，蓝为壁，青为延伸段，黄为侧支，粉为低增强候选，红为附壁固体。" Style="{StaticResource Hint}"/>
     </StackPanel>
     <Grid Background="#101824" MouseWheel="Scroll"><Image x:Name="Preview" Stretch="Uniform" MouseLeftButtonDown="Place"/></Grid>
    </DockPanel></Border>
    <Border Grid.Column="2" Style="{StaticResource Box}"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
     <TextBlock Text="03   复核候选分支" Style="{StaticResource HeadingStyle}"/>
-    <TextBlock Text="双击分支行定位到终点。选取需要的侧支，可调整半径。候选编号不表示解剖名称。" Style="{StaticResource Hint}"/>
+    <TextBlock Text="名称按走向和顺序推定，可直接修改。双击分支定位并查看依据。勾选子支时一并选入父支。" Style="{StaticResource Hint}"/>
     <DataGrid x:Name="Branches" Height="235" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" HeadersVisibility="Column" MouseDoubleClick="Locate" RowHeight="30">
      <DataGrid.Columns>
       <DataGridCheckBoxColumn Header="加入" Binding="{Binding Include, UpdateSourceTrigger=PropertyChanged}" Width="45"/>
-      <DataGridTextColumn Header="分支" IsReadOnly="True" Binding="{Binding Name}" Width="48"/>
-      <DataGridTextColumn Header="长 mm" IsReadOnly="True" Binding="{Binding Length}" Width="62"/>
-      <DataGridTextColumn Header="半径 mm" Binding="{Binding Radius, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+      <DataGridTextColumn Header="支 / 父" IsReadOnly="True" Binding="{Binding Name}" Width="77"/>
+      <DataGridTextColumn Header="解剖名 · 待核" Binding="{Binding Label, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+      <DataGridTextColumn Header="半径 mm" Binding="{Binding Radius, UpdateSourceTrigger=PropertyChanged}" Width="76"/>
      </DataGrid.Columns>
     </DataGrid>
     <Button Content="将勾选终点转为可编辑坐标" Style="{StaticResource Outline}" Click="Keep" Margin="0,6"/>
     <TextBlock x:Name="Detail" Style="{StaticResource Hint}"/>
-    <CheckBox x:Name="Merge" Click="InvalidateModel"><TextBlock TextWrapping="Wrap" Width="219" Text="接受双腔段两端汇合的建模假设"/></CheckBox>
-    <TextBlock Style="{StaticResource Hint}" Text="局部段之外使用单腔近似。确认汇合将改变拓扑，不能据此认定真实破口。"/>
+    <TextBlock Text="04   假腔端部与附壁材料" Style="{StaticResource HeadingStyle}"/>
+    <TextBlock x:Name="Evidence" Style="{StaticResource Hint}"/>
+    <ComboBox x:Name="Events" SelectionChanged="LocateEvent" Margin="0,0,0,6" ToolTip="定位信号变化，仅供复核，不会自动打通"/>
+    <UniformGrid Columns="2">
+     <ComboBox x:Name="StartEnd" SelectedIndex="0" Margin="0,0,3,0"><ComboBoxItem>近端待核</ComboBoxItem><ComboBoxItem>近端盲闭</ComboBoxItem><ComboBoxItem>延续至入口</ComboBoxItem></ComboBox>
+     <ComboBox x:Name="StopEnd" SelectedIndex="0"><ComboBoxItem>远端待核</ComboBoxItem><ComboBoxItem>远端盲闭</ComboBoxItem><ComboBoxItem>延续至出口</ComboBoxItem></ComboBox>
+    </UniformGrid>
+    <TextBlock Text="绿、橙点为双腔追踪，黄框为候选。仅局部窗口已确认的开口进入求解。盲闭按连续证据截断，延续将隔膜外推至切面。侧支双腔仅显示追踪证据。" Style="{StaticResource Hint}"/>
+    <UniformGrid Columns="2">
+     <StackPanel Margin="0,0,4,0"><TextBlock Text="纳入固体的候选号" Style="{StaticResource Caption}"/><TextBox x:Name="ClotIds"/></StackPanel>
+     <StackPanel><TextBlock Text="血栓模量 Pa" Style="{StaticResource Caption}"/><TextBox x:Name="Modulus" Text="75000"/></StackPanel>
+    </UniformGrid>
+    <TextBlock Text="仅填已复核的局部编号，如 2,4。留空不建血栓。仅模拟可附壁部分，模量为示例值，密度、泊松比与壁共用。" Style="{StaticResource Hint}"/>
     <Button x:Name="Build" Click="Generate" Content="生成 1D 与流固网格" Style="{StaticResource Primary}" IsEnabled="False"/>
     <StackPanel x:Name="Buttons" IsEnabled="False" Margin="0,8">
      <Button Content="EONCardio · 联合网络" Click="Cardio" Margin="0,3"/>
