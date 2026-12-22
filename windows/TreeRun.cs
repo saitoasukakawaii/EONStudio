@@ -176,9 +176,18 @@ result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),
         await child.WaitForExitAsync();string log=await errors;token.ThrowIfCancellationRequested();
         await File.WriteAllTextAsync(Path.Combine(dir,"run.log"),log,token);
         if(child.ExitCode!=0)throw new InvalidDataException("1D 求解失败  "+log.Trim().Split('\n').Last());
-        using var csv=File.OpenText(Path.Combine(dir,"ports.csv"));
-        var columns=csv.ReadLine()!.Split(',');
+        return Read(dir,body,names,token);
+    }
+
+    internal static Result Read(string dir,JsonObject body,JsonObject? names,CancellationToken token)
+    {
+        var path=Path.Combine(dir,"ports.csv");
+        if(new FileInfo(path).Length>64*1024*1024)throw new InvalidDataException("端口数据超过 64 MiB");
+        using var csv=File.OpenText(path);
+        var columns=(csv.ReadLine()??"").Split(',');
         int steps=body["steps"]!.GetValue<int>();
+        if(steps is <1 or >10000||columns.Length<4||(long)steps*columns.Length>64000000||
+            columns.Distinct().Count()!=columns.Length)throw new InvalidDataException("1D 端口列或采样数不正确");
         var time=new double[steps];
         string Channel(string key){
             int split=key.IndexOf('_');
@@ -188,10 +197,13 @@ result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),
             key.EndsWith("_Pa")?"Pa":key.EndsWith("_m3_s")?"m³/s":"m/s")).ToList();
         for(int i=0;i<steps;i++){
             token.ThrowIfCancellationRequested();
-            var row=csv.ReadLine()!.Split(',');
+            var row=(csv.ReadLine()??"").Split(',');
+            if(row.Length!=columns.Length)throw new InvalidDataException("1D 端口记录不完整");
             time[i]=(Result.Number(row[0])+Result.Number(row[1]))/2;
+            if(!double.IsFinite(time[i])||i>0&&time[i]<=time[i-1])throw new InvalidDataException("1D 采样时间必须递增");
             for(int j=0;j<traces.Count;j++)traces[j].Y[i]=Result.Number(row[j+3]);
         }
+        if(csv.ReadLine()!=null)throw new InvalidDataException("1D 采样数与工况不符");
         var route=names==null?"1D 血管树":"1D 联合网络";
         return new($"{route}   ·   {body["duration"]} s   ·   {steps} 区间   ·   {body["waves"]!.AsArray().Count} 个端口",traces,false);
     }

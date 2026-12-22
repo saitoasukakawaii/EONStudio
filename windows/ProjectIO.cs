@@ -141,13 +141,22 @@ public sealed record ZeroOptions(int Steps=800,int Minimum=2,int Maximum=80,doub
         ["max_cycles"]=Maximum,["tol"]=Tolerance};
     internal static (byte[] graph,ZeroOptions options) Unpack(byte[] input)
     {
+        var (raw,_,options,_)=ReadDocument(input);
+        return (raw,options);
+    }
+
+    internal static (byte[] raw,JsonObject document,ZeroOptions options,string solver) ReadDocument(byte[] input)
+    {
         if(input.Length>1048576)throw new InvalidDataException("工程超过 1 MiB");
         JsonObject obj;
         try{obj=JsonNode.Parse(input) as JsonObject??throw new InvalidDataException("需要 EON 工程");}
         catch(System.Text.Json.JsonException ex){throw new InvalidDataException("工程 JSON 损坏，无法读取。",ex);}
-        if(!obj.ContainsKey("format"))return (input,new());
+        if(!obj.ContainsKey("format"))return (input,obj,new(),"auto");
         if(obj["format"]?.ToString()=="eon-1d-workspace")
-            return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(TreeModel.Unwrap(obj)),new());
+        {
+            var tree=TreeModel.Unwrap(obj);
+            return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(tree),tree,new(),"auto");
+        }
         if(obj["canvas"]?["format"]?.ToString()=="eon-1d-workspace"){
             obj["canvas"]=TreeModel.Unwrap(obj["canvas"]!.AsObject()).DeepClone();
             if(obj["zero"] is JsonObject {Count:0})obj["zero"]=new ZeroOptions().Values();
@@ -160,7 +169,7 @@ public sealed record ZeroOptions(int Steps=800,int Minimum=2,int Maximum=80,doub
         var options=new ZeroOptions(zero["steps_per_cycle"]!.GetValue<int>(),zero["min_cycles"]!.GetValue<int>(),
             zero["max_cycles"]!.GetValue<int>(),zero["tol"]!.GetValue<double>());
         options.Validate();
-        return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(canvas),options);
+        return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(canvas),canvas,options,obj["solver"]!.ToString());
     }
     internal byte[] Pack(JsonObject graph,string solver="auto")
     {

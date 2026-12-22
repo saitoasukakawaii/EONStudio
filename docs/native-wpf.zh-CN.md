@@ -168,7 +168,7 @@ Windows 本地包包含随包工具 `eon-driven.exe`，仅在耦合任务存在�
 - [主窗口](../windows/MainWindow.xaml)、[主题](../windows/NativeTheme.xaml)、[交互](../windows/MainWindow.Workbench.cs)负责 WPF 布局和命令。Nodify 负责连线、定位和缩放，ScottPlot.WPF 绘制结果。原生路径无需启动本机 HTTP 服务。[原生图窗](../windows/NativeFigure.xaml)与建模窗口共用主题。
 - [0D 转换与运行](../windows/ZeroSolver.cs)从 v2 端口方向生成实际求解输入。分支的 in 和 out 各连接一个压力节点 p。两侧 p 指向同一节点。C 的参考输入使用独立的 ref。Junction 的 P_pa 仅用于耦合初猜。
 - 0D 使用随包 C++ 求解器，原始末拍 CSV 使用 mmHg、mL、mL/s，进入图形层时转成 SI，按显示选项转换。未收敛的末拍须明确标记。耦合沿用 [现有适配](../windows/Runner.cs)，本机 Python 编译图，C++ 求解。切换显示和导出不应改变工程值。
-- 原生画布支持基础 v2 图及上述 0D 边界扩展。血管树功能范围见上文。完整工程中额外的布局与草稿、CGS 全局切换和参数研究仍需逐项迁移。不要直接覆盖另一种格式的工程。0D 运行历史目前保留目录文件，界面的历史比较使用耦合结果。
+- 原生画布支持基础 v2 图及上述 0D 边界扩展。血管树功能范围见上文。完整工程中额外的布局与草稿、CGS 全局切换和参数研究仍需逐项迁移。不要直接覆盖另一种格式的工程。新版 0D、1D 和耦合运行可在同一个历史窗口打开与比较。旧版缺少结果索引的任务仍可直接查看目录。详见[工作台操作](native-integration.zh-CN.md)。
 
 ## 后续迁移验收
 

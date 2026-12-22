@@ -85,7 +85,8 @@ public partial class MainWindow
             }
             var target=DesktopWorker.DirectoryFor("imports");
             var result=await Task.Run(()=>ResultPackage.Read(file,target,job.Token));
-            DisplayResult(result,target,true);Message("已校验并打开耦合结果包，当前工程保持不变");
+            var snapshot=RunArchive.Snapshot(new ArchivedRun(target,DateTime.Now,result.Status));
+            DisplayResult(result,target,true,source:snapshot);Message("已校验并打开耦合结果包，当前工程保持不变");
         }catch(OperationCanceledException){Message("已取消");}
         catch(Exception ex){Message(ex.Message,true);}
         finally{SetBusy(null);}

@@ -100,6 +100,13 @@ internal static class ZeroSolver
         var converged=transient?process.ExitCode==0:summary["converged"]!.GetValue<bool>();
         if(converged!=(process.ExitCode==0))throw new InvalidDataException("0D 退出码与收敛状态不一致");
         await File.WriteAllTextAsync(Path.Combine(dir,"summary.json"),summary.ToJsonString(),token);
+        return Read(dir,config,summary,token);
+    }
+
+    internal static Result Read(string dir,JsonObject config,JsonObject summary,CancellationToken token)
+    {
+        bool transient=summary["mode"]?.ToString()=="cuff_transient";
+        bool converged=transient||summary["converged"]!.GetValue<bool>();
         var path=Path.Combine(dir,"model.csv");
         if(new FileInfo(path).Length>64*1024*1024)throw new InvalidDataException("单拍数据超过 64 MiB");
         using var csv=File.OpenText(path);
@@ -107,7 +114,7 @@ internal static class ZeroSolver
         if(keys[0]!=(transient?"time_s":"phase_s")||keys.Distinct().Count()!=keys.Length)throw new InvalidDataException("0D 采样列名不正确");
         int count=config["steps_per_cycle"]!.GetValue<int>();
         if(transient)count=checked(count*config["max_cycles"]!.GetValue<int>());
-        if(count is <2 or >1000000)throw new InvalidDataException("0D 数据点数不在可读取范围");
+        if(count is <2 or >1000000||(long)count*keys.Length>64*1024*1024)throw new InvalidDataException("0D 数据点数不在可读取范围");
         var time=new double[count];
         List<(int column,double factor,Trace trace)> values=[];
         for(int i=1;i<keys.Length;i++)

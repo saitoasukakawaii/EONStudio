@@ -15,7 +15,7 @@ public partial class MainWindow
         if(active!=null||invalidField)return;
         try{
             graph.ValidateRoute();
-            var dialog=new StudyWindow(this,graph,Equals(((MenuItem)sender).Tag,"inverse"));
+            var dialog=new StudyWindow(this,graph,Equals(((MenuItem)sender).Tag,"inverse"),currentSolution?displayed:null);
             if(dialog.ShowDialog()==true&&dialog.Candidate is Graph candidate){
                 BindGraph(candidate,(Tree.SelectedItem as Block)?.Id);
                 RecordEdit();Message("已应用反演参数，可撤销。请重新运行计算。");
@@ -33,7 +33,7 @@ public partial class StudyWindow:Window
     Result? baseline;
     CancellationTokenSource? active;
     internal Graph? Candidate{get;private set;}
-    internal StudyWindow(Window owner,Graph model,bool fit){
+    internal StudyWindow(Window owner,Graph model,bool fit,Result? solved=null){
         InitializeComponent();Owner=owner;
         inverse=fit;Title=Heading.Text=fit?"当前模型  ·  参数反演":"当前模型  ·  参数敏感性分析";
         snapshot=model.Export();
@@ -47,9 +47,15 @@ public partial class StudyWindow:Window
         Report.Text=fit?"先验标准差可留空。目标值和尺度使用通道单位。波形按观测时间线性插值，各通道按权重与点数归一。":"双击图形可编辑或导出。全局分析使用波形的时间均值。";
         Loaded+=async(_,_)=>await Busy(async token=>{
             Status.Text="正在计算当前工程的基线…";
-            baseline=await Task.Run(()=>Solve(Graph.Restore(snapshot),Path.Combine(root,"base"),token),token);
+            if(solved==null)baseline=await Task.Run(()=>Solve(Graph.Restore(snapshot),Path.Combine(root,"base"),token),token);
+            else{
+                var dir=Path.Combine(root,"base");
+                Directory.CreateDirectory(dir);
+                await File.WriteAllBytesAsync(Path.Combine(dir,"input.eon"),snapshot,token);
+                baseline=solved;
+            }
             Channel.ItemsSource=baseline.Traces;Channel.SelectedIndex=0;
-            Status.Text=$"基线已完成  ·  {fields.Count} 个候选参数，{baseline.Traces.Count} 个通道。勾选参数后添加响应。";
+            Status.Text=$"{(solved==null?"基线已完成":"已复用本次求解结果")}  ·  {fields.Count} 个候选参数，{baseline.Traces.Count} 个通道。勾选参数后添加响应。";
         });
         Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();}};
     }

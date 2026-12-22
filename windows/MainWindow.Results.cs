@@ -9,6 +9,8 @@ namespace EONStudio;
 public partial class MainWindow
 {
     Result? displayed;
+    bool currentSolution;
+    Graph? resultGraph;
     readonly List<Trace> curves=[];
     readonly Dictionary<string,List<Trace>> channelsByUnit=[];
     static string RunsRoot => Path.Combine(Tools.Home,"runs");
@@ -16,6 +18,10 @@ public partial class MainWindow
     void SetBusy(CancellationTokenSource? job)
     {
         active=job;
+        if(job!=null){jobTime.Restart();jobTimer.Start();}
+        else{jobTime.Stop();jobTimer.Stop();}
+        ShowTime();
+        HistoryButton.IsEnabled=job==null;
         Stop.IsEnabled=job!=null;
         Stop.Visibility=job!=null?Visibility.Visible:Visibility.Collapsed;
         RunSettings.IsEnabled=job==null;
@@ -75,7 +81,10 @@ public partial class MainWindow
     void ClearChart()
     {
         channelsByUnit.Clear();
+        previews.Clear();
         displayed=null;
+        resultGraph=null;
+        currentSolution=false;
         AuditButton.Visibility=Visibility.Collapsed;
         PreviewVisible(false);ComparePanel.Visibility=Visibility.Collapsed;
         curves.Clear();
@@ -84,6 +93,7 @@ public partial class MainWindow
         ResultSource.Text="拖动端口连线   ·   滚轮缩放   ·   右键拖动画布   ·   F5 运行";
         ResultSource.ToolTip=null;
         ResultSummary.Text="";
+        if(!Chart.Plot.GetPlottables().Any())return;
         Chart.Plot.Clear();
         Chart.Plot.HideLegend();
         Chart.Plot.XLabel("");
@@ -91,24 +101,40 @@ public partial class MainWindow
         Chart.Refresh();
     }
 
-    void DisplayResult(Result result,string folder,bool historical,bool zero=false)
+    void DisplayResult(Result result,string folder,bool historical,bool zero=false,Graph? source=null)
     {
-        ClearChart();
+        bool first=displayed==null;
+        var previous=historical?[]:curves.Select(t=>t.Name).ToArray();
+        displayed=null;
+        channelsByUnit.Clear();
+        previews.Clear();
+        curves.Clear();
+        Channels.ItemsSource=null;
+        Comparison.ItemsSource=null;
+        if(first||historical)ComparePanel.Visibility=Visibility.Collapsed;
         displayed=result;
+        currentSolution=!historical;
+        resultGraph=historical?source:graph;
         lastRun=folder;
         ResultSource.Text=(historical ? "历史结果" : "本次运行")+"   ·   "+result.Status+"   ·   "+Path.GetFileName(folder);
         AuditButton.Visibility=result.Audit==null?Visibility.Collapsed:Visibility.Visible;
         AuditButton.ToolTip=result.Audit?.Summary;
         ResultSource.ToolTip=result.Steps is VariableStep steps?$"{result.Status}\n最大归一化步长误差 {steps.Worst:G5}\n{folder}":folder;
         ResultTools.IsEnabled=active==null;
-        ProfileButton.IsEnabled=!zero;
-        CompareRun.Visibility=zero?Visibility.Collapsed:Visibility.Visible;
+        ProfileButton.Visibility=zero?Visibility.Collapsed:Visibility.Visible;
         Channels.ItemsSource=result.Traces;
         var bed=result.Traces.FindIndex(t=>t.Name.EndsWith("_bed_arterial_in",StringComparison.Ordinal));
-        Channels.SelectedIndex=Math.Max(0,bed);
+        var selected=previous.Length==0?-1:result.Traces.FindIndex(t=>t.Name==previous[0]);
+        Channels.SelectedIndex=selected<0?Math.Max(0,bed):selected;
+        if(selected>=0&&previous.Length>1){
+            foreach(var name in previous.Skip(1))
+                if(result.Traces.Find(t=>t.Name==name) is Trace other&&Waveforms.Compatible(curves[0],other))
+                    curves.Add(other);
+            if(curves.Count>1)DrawCurves();
+        }
         LogPane.Visibility=Visibility.Collapsed;
         PreviewVisible(true);
-        FitLater();
+        if(first)FitLater();
     }
 
     void PlotChannel(object sender,SelectionChangedEventArgs e)
@@ -138,20 +164,56 @@ public partial class MainWindow
     static Trace CgsDisplay(Trace t){
         var (unit,scale)=t.Unit switch{
             "Pa"=>("dyn/cm²",10d),"m³/s"=>("cm³/s",1e6),"m³"=>("cm³",1e6),"m²"=>("cm²",1e4),"m/s"=>("cm/s",100d),_=>(t.Unit,1d)};
-        return scale==1?t:new Trace(t.Name,t.X,t.Y.Select(v=>v*scale).ToArray(),unit);
+        return scale==1?t:t with{Y=t.Y.Select(v=>v*scale).ToArray(),Unit=unit};
     }
     void ChangeUnits(object sender,RoutedEventArgs e){
         if(Practical==null||Cgs==null)return;
         if(Cgs.IsChecked==true&&Practical.IsChecked==true){
             (sender==Cgs?Practical:Cgs).IsChecked=false;return;
         }
-        DrawCurves();
+        DrawCurves(false);
     }
 
-    Trace[] VisibleCurves()
+    Trace ConvertDisplay(Trace t)=>Cgs.IsChecked==true?CgsDisplay(t):Analysis.Display(t,Practical.IsChecked==true);
+    Trace[] VisibleCurves()=>curves.Select(ConvertDisplay).ToArray();
+
+    internal FigureData FullResolution(ScottPlot.WPF.WpfPlot chart,FigureData data)
     {
-        bool practical=Practical.IsChecked==true;
-        return curves.Select(t=>Cgs.IsChecked==true?CgsDisplay(t):Analysis.Display(t,practical)).ToArray();
+        if(chart!=Chart||displayed==null||curves.Count!=data.Curves.Length)return data;
+        var original=VisibleCurves();
+        return data with{Curves=data.Curves.Select((c,i)=>c with{
+            X=(double[])original[i].X.Clone(),Y=(double[])original[i].Y.Clone()}).ToArray()};
+    }
+
+    // Preserve both ends and the time order of all extrema. Never replace solver samples.
+    readonly Dictionary<Trace,Trace> previews=new(ReferenceEqualityComparer.Instance);
+    Trace Preview(Trace t)
+    {
+        const int buckets=1024;
+        int n=t.Y.Length;
+        if(n<=4096)return t;
+        if(previews.TryGetValue(t,out var hit))return hit;
+        double[] x=new double[buckets*2+2],y=new double[x.Length];
+        int count=0;
+        void Add(int i){x[count]=t.X[i];y[count++]=t.Y[i];}
+        Add(0);
+        for(int k=0;k<buckets;k++){
+            int start=1+(int)((long)k*(n-2)/buckets),end=1+(int)((long)(k+1)*(n-2)/buckets);
+            int lo=start,hi=start;
+            for(int i=start+1;i<end;i++){
+                if(t.Y[i]<t.Y[lo])lo=i;
+                if(t.Y[i]>t.Y[hi])hi=i;
+            }
+            Add(Math.Min(lo,hi));
+            if(lo!=hi)Add(Math.Max(lo,hi));
+        }
+        Add(n-1);
+        var thin=t with{X=count==x.Length?x:x[..count],Y=count==y.Length?y:y[..count]};
+        if(!t.Name.Contains(" @ ",StringComparison.Ordinal)){
+            if(previews.Count==32)previews.Remove(previews.Keys.First());
+            previews.Add(t,thin);
+        }
+        return thin;
     }
 
     void CompareWith(Result other,string id)
@@ -164,23 +226,25 @@ public partial class MainWindow
         Message("已叠加   "+id+"   ·   "+other.Status);
     }
 
-    void DrawCurves()
+    void DrawCurves(bool updateChoices=true)
     {
         if (displayed==null || curves.Count==0) return;
         var main=curves[0];
-        if(!channelsByUnit.TryGetValue(main.Unit,out var candidates)){
-            candidates=displayed.Traces.Where(t=>t.Unit==main.Unit).ToList();
-            channelsByUnit[main.Unit]=candidates;
+        if(updateChoices){
+            if(!channelsByUnit.TryGetValue(main.Unit,out var candidates)){
+                candidates=displayed.Traces.Where(t=>t.Unit==main.Unit).ToList();
+                channelsByUnit[main.Unit]=candidates;
+            }
+            var options=candidates.Where(t=>!curves.Contains(t)&&Waveforms.Compatible(main,t)).ToList();
+            Comparison.ItemsSource=options;
+            Comparison.SelectedIndex=options.Count>0 ? 0 : -1;
+            Comparison.IsEnabled=OverlayButton.IsEnabled=options.Count>0 && curves.Count<Waveforms.Limit;
+            ResetButton.IsEnabled=curves.Count>1;
+            CompareRun.IsEnabled=curves.Count<Waveforms.Limit;
         }
-        var options=candidates.Where(t=>!curves.Contains(t)&&Waveforms.Compatible(main,t)).ToList();
-        Comparison.ItemsSource=options;
-        Comparison.SelectedIndex=options.Count>0 ? 0 : -1;
-        Comparison.IsEnabled=OverlayButton.IsEnabled=options.Count>0 && curves.Count<Waveforms.Limit;
-        ResetButton.IsEnabled=curves.Count>1;
-        CompareRun.IsEnabled=curves.Count<Waveforms.Limit;
         Chart.Plot.Clear();
         Trace[] visible;
-        try { visible=VisibleCurves(); }
+        try { visible=curves.Select(t=>ConvertDisplay(Preview(t))).ToArray(); }
         catch (InvalidDataException ex) { ResultSummary.Text=ex.Message; Chart.Refresh(); return; }
         main=visible[0];
         foreach (var trace in visible)
@@ -198,10 +262,14 @@ public partial class MainWindow
         Chart.Plot.YLabel(main.Unit);
         Chart.Plot.Axes.AutoScale();
         Chart.Refresh();
-        ResultSummary.Text=$"{curves.Count} 条曲线   ·   每条 {main.X.Length} 点   ·   主曲线范围 {main.Y.Min():G6} 至 {main.Y.Max():G6} {main.Unit}";
+        ResultSummary.Text=$"{curves.Count} 条曲线   ·   每条 {curves[0].X.Length:N0} 点{(main.X.Length<curves[0].X.Length?"（极值预览）":"")}   ·   主曲线范围 {main.Y.Min():G6} 至 {main.Y.Max():G6} {main.Unit}";
         if (visible.Length>1)
         {
-            var delta=main.Y.Zip(visible[^1].Y,(a,b)=>Math.Abs(a-b)).Max();
+            // Each preview can use different extrema indices. Compare aligned raw samples.
+            var a=curves[0].Y;var b=curves[^1].Y;
+            double delta=0;
+            for(int i=0;i<a.Length;i++)delta=Math.Max(delta,Math.Abs(a[i]-b[i]));
+            delta*=ConvertDisplay(curves[0] with{X=[0],Y=[1]}).Y[0];
             ResultSummary.Text+=$"   ·   与最后叠加曲线最大绝对差 {delta:G6} {main.Unit}";
         }
     }
@@ -221,11 +289,25 @@ public partial class MainWindow
             var dialog=new HistoryDialog(runs,compare) { Owner=this };
             if (dialog.ShowDialog()!=true || dialog.Selection is not ArchivedRun run) return;
             Message("正在核对历史结果   "+run.Id);
-            var result=await Task.Run(()=>RunArchive.Open(run.Folder,job.Token),job.Token);
+            var restore=dialog.Restore;
+            var (result,copy)=await Task.Run(()=>{
+                var replay=RunArchive.Replay(run,job.Token);
+                Graph? snapshot=null;
+                if(!compare){
+                    try{snapshot=RunArchive.Snapshot(run);}
+                    catch(Exception ex) when(!restore&&ex is InvalidDataException or IOException or System.Text.Json.JsonException){}
+                }
+                return (replay,snapshot);
+            },job.Token);
             job.Token.ThrowIfCancellationRequested();
             if (compare) { CompareWith(result,run.Id); return; }
-            DisplayResult(result,run.Folder,true);
-            Message("已打开历史曲线，当前工程保持不变");
+            if(restore&&copy!=null){
+                if(!Discard())return;
+                LoadGraph(copy,null,true);
+                ScheduleDraft();
+            }
+            DisplayResult(result,run.Folder,true,run.Route!="0D–1D",copy);
+            Message(!restore?"已打开历史曲线，当前工程保持不变":"已恢复求解时的工程副本，按 Ctrl+S 另存");
         }
         catch (OperationCanceledException) { Message("已取消读取历史结果"); }
         catch (Exception ex) { Message(ex.Message,true); }

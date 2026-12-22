@@ -19,7 +19,7 @@ public partial class MainWindow
         }
         try{
             string id=(string)((FrameworkElement)sender).Tag;
-            var panel=new ModuleDialog(this,id,graph,displayed);
+            var panel=new ModuleDialog(this,id,resultGraph??graph,resultGraph==null?null:displayed);
             panel.ShowDialog();
         }catch(Exception ex){Message(ex.Message,true);}
     }

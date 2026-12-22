@@ -72,7 +72,7 @@ public partial class MainWindow
     {
         if(Palette==null)return;
         if(paletteDelay==null){
-            paletteDelay=new(){Interval=TimeSpan.FromMilliseconds(110)};
+            paletteDelay=new(){Interval=TimeSpan.FromMilliseconds(60)};
             paletteDelay.Tick+=(_,_)=>{paletteDelay.Stop();BuildPalette();};
         }
         paletteDelay.Stop();paletteDelay.Start();
@@ -89,9 +89,38 @@ public partial class MainWindow
     {
         string query=Search.Text.Trim();
         SearchPrompt.Visibility=query.Length==0?Visibility.Visible:Visibility.Collapsed;
-        Palette.Children.Clear();
+        paletteDelay?.Stop();
+        if(paletteRows.Count==0)CreatePalette();
+        var terms=query.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        int count=0;
+        foreach(var section in paletteRows){
+            int matches=0;
+            foreach(var (button,keywords) in section.Rows){
+                bool visible=terms.All(term=>keywords.Contains(term,StringComparison.OrdinalIgnoreCase));
+                button.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+                if(visible)matches++;
+            }
+            section.Header.Visibility=matches==0?Visibility.Collapsed:Visibility.Visible;
+            count+=matches;
+        }
+        noMatches.Visibility=count==0?Visibility.Visible:Visibility.Collapsed;
+        PaletteScroll.ScrollToTop();
+    }
+    void SearchKey(object sender,KeyEventArgs e){
+        if(e.Key==Key.Escape){Search.Clear();Editor.Focus();e.Handled=true;}
+        if(e.Key!=Key.Enter)return;
+        e.Handled=true;
+        BuildPalette();
+        var matches=Palette.Children.OfType<Button>().Where(b=>b.Visibility==Visibility.Visible&&b.Tag is string).ToArray();
+        if(matches.Length==1)matches[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        else Message(matches.Length==0?"组件库中没有匹配项":$"有 {matches.Length} 个匹配项，请选择一个组件");
+    }
+    readonly List<(TextBlock Header,List<(Button Button,string Keywords)> Rows)> paletteRows=[];
+    readonly Button noMatches=new(){Content="无匹配组件 · 清空搜索"};
+    void CreatePalette()
+    {
         var entries=Project.Kinds.Concat(TreeModel.Trees.Select(p=>p.Key));
-        var items=entries.Where(k=>(k+" "+ModuleIcon.For(k).Title).Contains(query,StringComparison.OrdinalIgnoreCase));
+        var items=entries.Distinct();
         string Category(string key)=>key switch {
             _ when key.StartsWith("Z_Chamber_")||key is "Z_Leaflet" or "Z_MynardValve" or "Z_MynardHeart"=>"心腔与瓣膜",
             "Chamber" or "Valve"=>"心腔与瓣膜","Junction" or "BC_pressure" or "BC_flow" or "Ground"=>"节点与边界",
@@ -100,7 +129,10 @@ public partial class MainWindow
             _ when key.EndsWith("1D")||key=="BC_velocity"=>"1D 血管",_=>"0D 集总元件"};
         foreach(var group in items.OrderBy(k=>Category(k) switch {"心腔与瓣膜"=>0,"0D 集总元件"=>1,"节点与边界"=>2,"1D 血管树"=>3,_=>4}).GroupBy(Category))
         {
-            Palette.Children.Add(new TextBlock{Text=group.Key,Style=(Style)FindResource("Caption")});
+            var header=new TextBlock{Text=group.Key,Style=(Style)FindResource("Caption")};
+            Palette.Children.Add(header);
+            List<(Button,string)> rows=[];
+            paletteRows.Add((header,rows));
             foreach(var type in group)
             {
                 var icon=ModuleIcon.For(type);
@@ -117,15 +149,12 @@ public partial class MainWindow
                     pressed=null;button.ReleaseMouseCapture();
                     DragDrop.DoDragDrop(button,new DataObject(DragType,type),DragDropEffects.Copy);
                 };
+                rows.Add((button,type+" "+icon.Title+" "+group.Key));
                 Palette.Children.Add(button);
             }
         }
-        if(Palette.Children.Count==0)
-        {
-            var clear=new Button{Content="无匹配组件 · 清空搜索"};
-            clear.Click+=(_,_)=>Search.Clear();
-            Palette.Children.Add(clear);
-        }
+        noMatches.Click+=(_,_)=>Search.Clear();
+        Palette.Children.Add(noMatches);
     }
     void DragModule(object sender,DragEventArgs e)
     {
@@ -219,12 +248,11 @@ public partial class MainWindow
     {
         // Upgrade legacy scalar Pressure on explicit edit only, retaining its
         // endpoints and history. Validate the complete snapshot before binding.
-        var (raw,zero)=ZeroOptions.Unpack(graph.Export());
-        var doc=JsonNode.Parse(raw)!.AsObject();
+        var doc=graph.EditorDocument();
         var node=doc["nodes"]!.AsArray().Single(n=>n!["id"]!.ToString()==item.Id)!;
         if(item.Kind=="Pressure")node["type"]="BC_pressure";
         node["params"]=parameters.DeepClone();
-        var replacement=Graph.Restore(zero==new ZeroOptions()?System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(doc):zero.Pack(doc));
+        var replacement=graph.WithDocument(doc);
         if(history.Current.SequenceEqual(replacement.Export()))return;
         BindGraph(replacement,item.Id);RecordEdit();
     }
@@ -235,6 +263,7 @@ public partial class MainWindow
     void ShowExamples(object sender,RoutedEventArgs e)
     {
         var button=(Button)sender;
+        if(button==FileMenu)PopulateRecent();
         foreach(var item in button.ContextMenu.Items.OfType<MenuItem>().Where(i=>i.IsCheckable))
             item.IsChecked=Equals(item.Tag,graph.Solver);
         button.ContextMenu.PlacementTarget=button;
@@ -256,6 +285,7 @@ public partial class MainWindow
         LogPane.Visibility=close?Visibility.Collapsed:Visibility.Visible;
         Errors.Visibility=errors?Visibility.Visible:Visibility.Collapsed;
         Log.Visibility=errors?Visibility.Collapsed:Visibility.Visible;
+        if(!close)(errors?Errors:Log).ScrollToEnd();
     }
     void ToggleLog(object sender,RoutedEventArgs e)=>ViewLog(false,true);
     void ToggleErrors(object sender,RoutedEventArgs e)=>ViewLog(true,true);
@@ -265,12 +295,20 @@ public partial class MainWindow
         ToggleResult.Visibility=DetailButton.Visibility=displayed==null?Visibility.Collapsed:Visibility.Visible;
         ToggleResult.Content=show?"收起":"展开";
     }
+    void ResizePreview(object sender,DragDeltaEventArgs e)
+    {
+        ResultPane.Height=Math.Clamp(ResultPane.ActualHeight-e.VerticalChange,220,ResultPane.MaxHeight);
+    }
+    void ResetPreviewHeight(object sender,MouseButtonEventArgs e)=>ResultPane.Height=248;
     void TogglePreview(object sender,RoutedEventArgs e)=>PreviewVisible(!ResultPane.IsVisible);
     void MoreCurves(object sender,RoutedEventArgs e)=>ComparePanel.Visibility=ComparePanel.IsVisible?Visibility.Collapsed:Visibility.Visible;
     void OpenDetail(object sender,RoutedEventArgs e)=>NativeFigure.Open(this,Chart);
     void Shortcuts(object sender,KeyEventArgs e)
     {
         if(e.Handled||active!=null||e.IsRepeat||Editor.IsDragging)return;
+        if(Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.S){
+            e.Handled=true;SaveProject(true);return;
+        }
         if(Keyboard.Modifiers==ModifierKeys.Control)
         {
             if(Keyboard.FocusedElement is not TextBoxBase&&e.Key is Key.C or Key.X or Key.V or Key.A){
@@ -282,6 +320,9 @@ public partial class MainWindow
                 case Key.S: SaveProject(false);break;
                 case Key.N: New(sender,e);break;
                 case Key.O: Open(sender,e);break;
+                case Key.G: LocateNode(sender,e);break;
+                case Key.L: LocateChannel(sender,e);break;
+                case Key.H: History(sender,e);break;
                 case Key.F: Search.Focus();Search.SelectAll();break;
                 default:return;
             }
@@ -289,6 +330,8 @@ public partial class MainWindow
         }
         else if(Keyboard.Modifiers==ModifierKeys.None)
         {
+            if(e.Key==Key.Home&&Keyboard.FocusedElement is not TextBoxBase){FitLater();e.Handled=true;}
+            if(e.Key==Key.F4){Settings(sender,e);e.Handled=true;}
             if(e.Key==Key.F5){Run(Start,e);e.Handled=true;}
             if(e.Key==Key.Delete&&Keyboard.FocusedElement is not TextBoxBase && Editor.IsKeyboardFocusWithin)
             {Remove(sender,e);e.Handled=true;}

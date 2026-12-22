@@ -168,11 +168,20 @@ public sealed class Graph
     }
     internal static Graph Restore(byte[] bytes)
     {
-        var (raw,options)=ZeroOptions.Unpack(bytes);
+        var (raw,doc,options,solver)=ZeroOptions.ReadDocument(bytes);
         Project.CheckEditor(raw,false);
-        var result=FromDocument(JsonNode.Parse(raw)!.AsObject());
+        var result=FromDocument(doc);
         result.Zero=options;
-        result.Solver=JsonNode.Parse(bytes)?["solver"]?.ToString()??"auto";
+        result.Solver=solver;
+        return result;
+    }
+
+    internal Graph WithDocument(JsonObject doc)
+    {
+        Project.CheckEditor(JsonSerializer.SerializeToUtf8Bytes(doc),false);
+        var result=FromDocument(doc);
+        result.Zero=Zero;
+        result.Solver=Solver;
         return result;
     }
 
@@ -243,10 +252,31 @@ public sealed class Graph
                 { ["a"] = l.A.Endpoint(), ["b"] = l.B.Endpoint() }).ToArray())
         };
 
+    static readonly JsonSerializerOptions Indented=new(){WriteIndented=true};
+
+    // ItemsMoved changes positions only. Preserve the previously validated parameters,
+    // topology, solver and trials. Save, restore and solve still validate the full graph.
+    internal byte[] LayoutSnapshot(byte[] previous)
+    {
+        var root=JsonNode.Parse(previous)!.AsObject();
+        var canvas=root["canvas"]??root;
+        var nodes=(canvas["workspace"]??canvas)["nodes"]!.AsArray();
+        if(nodes.Count!=Nodes.Count)return Export();
+        for(int i=0;i<nodes.Count;i++){
+            var b=Nodes[i];var p=b.Location;
+            if(nodes[i]!["id"]!.ToString()!=b.Id||!(Math.Abs(p.X)<=1e7&&Math.Abs(p.Y)<=1e7))return Export();
+            nodes[i]!["x"]=p.X;nodes[i]!["y"]=p.Y;
+        }
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(root,root.ContainsKey("format")?null:Indented);
+        // A packed canvas can be smaller than the 1 MiB editor limit.
+        if(bytes.Length>1048576||previous.Length<bytes.Length&&root.ContainsKey("format"))return Export();
+        return bytes;
+    }
+
     public byte[] Export(bool strict = false)
     {
         var doc=EditorDocument();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, new JsonSerializerOptions { WriteIndented = true });
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc,Indented);
         Project.CheckEditor(bytes,strict,validateSamples:false);
         if(strict)return bytes;
         if(Zero!=new ZeroOptions()||Solver!="auto")return Zero.Pack(doc,Solver);

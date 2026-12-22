@@ -15,6 +15,13 @@ from workbench_session import workbench
 app=Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix="eon-wpf-") as scratch:
     base=Path(scratch)
+    workflow=base/"workflow"
+    run=subprocess.run([str(app/"EONStudio.Native.exe"),"--workflow-check",str(workflow)],
+                       cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=180)
+    if run.returncode or not (workflow/"passed.txt").exists():
+        error=base/"smoke-error.txt"
+        raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else f"Workflow exited {run.returncode}")
+    print((workflow/"workflow.txt").read_text(encoding="utf-8-sig"))
     folder=base/"check"
     run=subprocess.run([str(app/"EONStudio.Native.exe"),"--native-check",str(folder)],
                        cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=900)

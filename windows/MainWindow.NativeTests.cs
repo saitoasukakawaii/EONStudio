@@ -11,22 +11,24 @@ namespace EONStudio;
 public partial class MainWindow
 {
     internal void LoadNativeExample()=>LoadGraph(ZeroSolver.Example(),null);
+    async Task CaptureWorkflow(FrameworkElement content,string folder,string name)
+    {
+        await Task.Delay(450);
+        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+        content.UpdateLayout();
+        var bitmap=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(content);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file=File.Create(Path.Combine(folder,name+".png"));png.Save(file);
+    }
+
     internal async Task CheckNative(string folder,bool onlyFigure=false)
     {
         if(Directory.Exists(folder)&&Directory.EnumerateFileSystemEntries(folder).Any())
             throw new IOException("请使用新的原生测试输出目录");
         Directory.CreateDirectory(folder);
         draftFolder=Path.Combine(folder,"recovery");
-        async Task Capture(FrameworkElement content,string name)
-        {
-            await Task.Delay(450);
-            await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
-            content.UpdateLayout();
-            var bitmap=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
-            bitmap.Render(content);
-            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
-            using var file=File.Create(Path.Combine(folder,name+".png"));png.Save(file);
-        }
+        Task Capture(FrameworkElement content,string name)=>CaptureWorkflow(content,folder,name);
         foreach(var cases in new[]{new ZeroOptions(2,1,2),new ZeroOptions(2,2,2,1)}){
             bool rejected=false;
             try{cases.Validate();}catch(InvalidDataException){rejected=true;}

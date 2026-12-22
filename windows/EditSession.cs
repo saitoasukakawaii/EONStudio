@@ -6,11 +6,12 @@ namespace EONStudio;
 internal sealed class EditHistory
 {
     const int MaxUndo=64, MaxBytes=16*1024*1024;
-    readonly List<byte[]> states=[];
+    readonly List<(byte[] Bytes,bool Layout)> states=[];
     int index, size;
     string? group;
     byte[]? saved;
-    public byte[] Current => states[index];
+    public byte[] Current => states[index].Bytes;
+    public bool LayoutStep(bool redo)=>redo?CanRedo&&states[index+1].Layout:CanUndo&&states[index].Layout;
     public bool CanUndo => index>0;
     public bool CanRedo => index+1<states.Count;
     public bool Dirty => saved==null || !Current.AsSpan().SequenceEqual(saved);
@@ -18,7 +19,7 @@ internal sealed class EditHistory
     public void Reset(byte[] initial, bool recovered=false)
     {
         states.Clear();
-        states.Add(initial);
+        states.Add((initial,false));
         size=initial.Length;
         index=0;
         group=null;
@@ -28,7 +29,7 @@ internal sealed class EditHistory
     public void MarkSaved() { saved=Current; EndGroup(); }
     public void EndGroup() => group=null;
 
-    public bool Record(byte[] next,string? field=null)
+    public bool Record(byte[] next,string? field=null,bool layout=false)
     {
         if (Current.AsSpan().SequenceEqual(next)) return false;
         while (CanRedo) Remove(states.Count-1);
@@ -37,7 +38,7 @@ internal sealed class EditHistory
             Remove(index--);
             if (Current.AsSpan().SequenceEqual(next)) { EndGroup(); return true; }
         }
-        states.Add(next);
+        states.Add((next,layout));
         size+=next.Length;
         index++;
         group=field;
@@ -49,7 +50,7 @@ internal sealed class EditHistory
         return true;
     }
 
-    void Remove(int at) { size-=states[at].Length; states.RemoveAt(at); }
+    void Remove(int at) { size-=states[at].Bytes.Length; states.RemoveAt(at); }
 
     public bool Move(bool redo)
     {

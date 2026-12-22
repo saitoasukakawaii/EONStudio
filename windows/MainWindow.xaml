@@ -50,13 +50,14 @@
      <TextBlock FontWeight="Bold" FontSize="20" VerticalAlignment="Center" Margin="10,0,18,0">EON<Run Foreground="{StaticResource Brand}">Studio</Run></TextBlock>
      <Border Background="{StaticResource Line}" Width="1" Height="25" Margin="0,0,12,0"/>
      <StackPanel x:Name="Toolbar" Orientation="Horizontal">
-      <Button Content="文件   ▾" Click="ShowExamples">
+      <Button Content="文件   ▾" Click="ShowExamples" Name="FileMenu">
        <Button.ContextMenu><ContextMenu>
         <MenuItem Header="新建" Click="New" InputGestureText="Ctrl+N"/>
         <MenuItem Header="打开" Click="Open" InputGestureText="Ctrl+O"/>
+        <MenuItem Header="最近工程" x:Name="RecentFiles"/>
         <MenuItem Header="保存" Click="Save" InputGestureText="Ctrl+S"/>
         <MenuItem Header="导入 0D YAML / JSON" Click="ImportZero"/>
-        <MenuItem Header="另存为" Click="SaveAs" InputGestureText=""/>
+        <MenuItem Header="另存为" Click="SaveAs" InputGestureText="Ctrl+Shift+S"/>
        </ContextMenu></Button.ContextMenu>
       </Button>
       <Button Content="算例   ▾" Click="ShowExamples">
@@ -137,7 +138,7 @@
       <Button Content="工具   ▾" Click="ShowExamples">
        <Button.ContextMenu><ContextMenu>
         <MenuItem Header="网格检查" Click="InspectMesh"/>
-        <MenuItem Header="耦合运行历史" Click="History"/><MenuItem Header="打开任务目录" Click="ShowFolder"/>
+        <MenuItem Header="运行历史" Click="History" InputGestureText="Ctrl+H"/><MenuItem Header="打开任务目录" Click="ShowFolder"/>
         <Separator/><MenuItem Header="耦合工具路径" Click="Configure"/>
        </ContextMenu></Button.ContextMenu>
       </Button>
@@ -149,6 +150,7 @@
   <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Height="36" Padding="14,0">
    <DockPanel LastChildFill="True">
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+     <TextBlock x:Name="Elapsed" VerticalAlignment="Center" Foreground="{StaticResource Brand}" Margin="8,0" FontSize="12"/>
      <TextBlock x:Name="RecoveryStatus" Foreground="#058465" VerticalAlignment="Center" FontSize="12" Margin="8,0"/>
      <Button Content="运行日志" Click="ToggleLog" FontSize="12"/><Button Content="错误记录" Click="ToggleErrors" FontSize="12"/>
      <TextBlock Text="WPF   ·   本机" Foreground="{StaticResource Muted}" Margin="14,0,0,0" VerticalAlignment="Center" FontSize="12"/>
@@ -159,16 +161,19 @@
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="218" MinWidth="182"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*" MinWidth="465"/><ColumnDefinition Width="4"/><ColumnDefinition Width="278" MinWidth="222"/></Grid.ColumnDefinitions>
    <DockPanel x:Name="Explorer" Grid.Column="0" Margin="12,0">
-    <Border DockPanel.Dock="Top" Height="51"><TextBlock Text="组件库" Margin="6,0" Style="{StaticResource HeadingStyle}"/></Border>
+    <DockPanel DockPanel.Dock="Top" Height="51">
+     <Button DockPanel.Dock="Right" Content="定位模块" Click="LocateNode" ToolTip="在画布中搜索已添加的组件或血管树端口  Ctrl+G" FontSize="12" VerticalAlignment="Center"/>
+     <TextBlock Text="组件库" Margin="6,0" Style="{StaticResource HeadingStyle}"/>
+    </DockPanel>
     <Grid DockPanel.Dock="Top" Margin="1,0,1,6">
-     <TextBox x:Name="Search" Padding="30,6,8,6" Height="34" TextChanged="FilterPalette" ToolTip="搜索名称或类型  Ctrl+F"/>
+     <TextBox x:Name="Search" Padding="30,6,8,6" Height="34" TextChanged="FilterPalette" KeyDown="SearchKey" ToolTip="按名称或类型搜索，Enter 添加唯一匹配，Esc 清空  Ctrl+F"/>
      <Path Data="M11 6 A5 5 0 1 1 1 6 A5 5 0 1 1 11 6 M10 10 L15 15" Stroke="#73859E" StrokeThickness="1.6" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False"/>
-     <TextBlock x:Name="SearchPrompt" Text="搜索组件" Margin="32,0" FontSize="12" Foreground="#8291A8" VerticalAlignment="Center" IsHitTestVisible="False"/>
+     <TextBlock x:Name="SearchPrompt" Text="搜索组件     Ctrl+F" Margin="32,0" FontSize="12" Foreground="#8291A8" VerticalAlignment="Center" IsHitTestVisible="False"/>
     </Grid>
     <Expander DockPanel.Dock="Bottom" Header="模型节点" Margin="1,4,1,9">
      <ListBox x:Name="Tree" DisplayMemberPath="Label" SelectionChanged="SelectBlock" Height="104" BorderThickness="0"/>
     </Expander>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Palette"/></ScrollViewer>
+    <ScrollViewer Name="PaletteScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Palette"/></ScrollViewer>
    </DockPanel>
    <GridSplitter Grid.Column="1" Background="#EBEFF6" HorizontalAlignment="Stretch"/>
    <Grid Grid.Column="2">
@@ -184,8 +189,8 @@
       <Button x:Name="UndoButton" Click="UndoEdit" Content="↶  撤销" ToolTip="Ctrl+Z"/>
       <Button x:Name="RedoButton" Click="RedoEdit" Content="↷  重做" ToolTip="Ctrl+Y"/>
       <Border Width="1" Height="19" Background="{StaticResource Line}" Margin="6,0"/>
-      <Button Content="适应画布" Click="Fit"/>
-      <Button Content="计算参数" Click="Settings" x:Name="RunSettings"/>
+      <Button Content="适应画布" Click="Fit" ToolTip="显示所有模块  Home"/>
+      <Button Content="计算参数" Click="Settings" x:Name="RunSettings" ToolTip="计算工况与求解设置  F4"/>
      </StackPanel>
     </DockPanel>
     <Grid Grid.Row="1">
@@ -282,7 +287,14 @@
       <StackPanel Orientation="Horizontal"><Button Content="−" Click="ZoomOut"/><TextBlock VerticalAlignment="Center" Text="{Binding ViewportZoom,ElementName=Editor,StringFormat={}{0:P0}}" FontSize="12"/><Button Content="＋" Click="ZoomIn"/></StackPanel>
      </Border>
     </Grid>
-    <DockPanel Grid.Row="2" Margin="8,4">
+    <Thumb Grid.Row="2" Height="7" Cursor="SizeNS" VerticalAlignment="Top" Visibility="{Binding Visibility,ElementName=ResultPane}"
+           DragDelta="ResizePreview" ToolTip="拖动调整波形预览高度，双击恢复" MouseDoubleClick="ResetPreviewHeight">
+     <Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Grid Background="Transparent"><Border Background="#CBDAEE" Height="3" Width="54" CornerRadius="2"/></Grid>
+     </ControlTemplate></Thumb.Template>
+    </Thumb>
+    <DockPanel Grid.Row="2" Margin="8,7,8,4">
+     <Button DockPanel.Dock="Right" Content="运行历史" Click="History" x:Name="HistoryButton" ToolTip="查看或恢复已完成的任务  Ctrl+H"/>
      <Button DockPanel.Dock="Right" Content="独立绘图" x:Name="DetailButton" Click="OpenDetail"/>
      <Button DockPanel.Dock="Right" Content="收起" x:Name="ToggleResult" Click="TogglePreview"/>
      <Button DockPanel.Dock="Right" x:Name="AuditButton" Content="周期收敛" Visibility="Collapsed" Click="ShowAudit"/>
@@ -295,6 +307,7 @@
           ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
         <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
        </ComboBox>
+       <Button Content="查找" ToolTip="按名称、物理量或单位查找通道  Ctrl+L" Click="LocateChannel"/>
        <CheckBox x:Name="Practical" Margin="8,0" VerticalAlignment="Center" Content="常用单位" Checked="ChangeUnits" Unchecked="ChangeUnits"/>
        <CheckBox x:Name="Cgs" VerticalAlignment="Center" Content="CGS" Checked="ChangeUnits" Unchecked="ChangeUnits"/>
        <Button Content="波形测量" Click="MeasureWave"/><Button Content="沿程分布" Click="ShowProfiles" x:Name="ProfileButton"/>
@@ -308,9 +321,9 @@
        </ComboBox>
        <Button x:Name="OverlayButton" Content="叠加" Click="Overlay"/>
        <Button x:Name="ResetButton" Content="清除叠加" Click="ResetOverlay"/>
-       <Button x:Name="CompareRun" Content="对比耦合任务" Click="History"/>
+       <Button x:Name="CompareRun" Content="对比历史任务" Click="History"/>
       </WrapPanel>
-      <TextBlock DockPanel.Dock="Bottom" x:Name="ResultSummary" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Margin="3,3"/>
+      <TextBlock DockPanel.Dock="Bottom" x:Name="ResultSummary" FontSize="12" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Margin="3,3"/>
       <plot:WpfPlot x:Name="Chart"/>
      </DockPanel>
     </Grid>

@@ -5,12 +5,12 @@ using System.Text.Json.Nodes;
 
 namespace EONStudio;
 
-internal sealed record ArchivedRun(string Folder,DateTime Completed,string Status)
+internal sealed record ArchivedRun(string Folder,DateTime Completed,string Status,string Route="0D–1D",string Model="")
 {
     public string Id => Path.GetFileName(Folder);
 }
 
-internal static class RunArchive
+internal static partial class RunArchive
 {
     const string Index="studio-result.json";
     sealed record Receipt(int Version,string Status,bool Periodic,Dictionary<string,string> Files);
@@ -133,6 +133,11 @@ internal static class RunArchive
         }
         else if(File.Exists(Path.Combine(dir,"drives.json")))files=[..files,"drives.json",periodic?"output/periodic_history.csv":"output/ledger.csv"];
         if(File.Exists(Path.Combine(dir,"editor.eon")))files=[..files,"editor.eon"];
+        return HashFiles(dir,files,token);
+    }
+
+    static Dictionary<string,string> HashFiles(string dir,IEnumerable<string> files,CancellationToken token)
+    {
         Dictionary<string,string> digests=[];
         byte[] buffer=new byte[65536];
         foreach (var file in files)
@@ -153,7 +158,11 @@ internal static class RunArchive
     public static void Complete(string dir,Result result,CancellationToken token)
     {
         var record=new Receipt(3,result.Status,result.Periodic,Fingerprint(dir,result.Periodic,3,token));
-        var index=Path.Combine(dir,Index);
+        WriteIndex(Path.Combine(dir,Index),record,token);
+    }
+
+    static void WriteIndex<T>(string index,T record,CancellationToken token)
+    {
         string temp=index+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
         {
@@ -182,8 +191,10 @@ internal static class RunArchive
         {
             token.ThrowIfCancellationRequested();
             var file=Path.Combine(dir,Index);
-            if (!File.Exists(file)) continue;
-            try { runs.Add(new(dir,File.GetLastWriteTime(file),ReadReceipt(dir).Status)); }
+            try {
+                if(File.Exists(file))runs.Add(new(dir,File.GetLastWriteTime(file),ReadReceipt(dir).Status));
+                else if(File.Exists(Path.Combine(dir,LocalIndex)))runs.Add(DescribeLocal(dir));
+            }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
             {
                 runs.Add(new(dir,DateTime.MinValue,"索引不可读"));

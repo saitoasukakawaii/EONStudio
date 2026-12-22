@@ -70,8 +70,7 @@ public partial class MainWindow
     {
         var old=TreeModel.Ports(TreeModel.Vessels(tree.Parameters)).ToDictionary(p=>p.Name);
         var next=TreeModel.Ports(TreeModel.Vessels(values)).ToDictionary(p=>p.Key);
-        var raw=JsonNode.Parse(graph.Export(false))!.AsObject();
-        var doc=TreeModel.Unwrap(raw["canvas"]?.AsObject()??raw);
+        var doc=graph.EditorDocument();
         foreach(var e in doc["edges"]!.AsArray())foreach(var end in new[]{e!["a"],e["b"]}){
             if(end!["node"]!.ToString()!=tree.Id)continue;
             var key=old[end["port"]!.ToString()].Key;
@@ -81,8 +80,8 @@ public partial class MainWindow
         doc["nodes"]!.AsArray().Single(n=>n!["id"]!.ToString()==tree.Id)!["params"]=values.DeepClone();
         if(TreeRun.Standalone(graph))foreach(var other in doc["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString()==TreeModel.Kind))
             JointNetwork.ShareTime(TreeModel.Trial(values),other!["params"]!["trial"]!.AsObject());
-        var replacement=Graph.Restore(JsonSerializer.SerializeToUtf8Bytes(doc));replacement.Zero=graph.Zero;
-        replacement.Export();
+        var replacement=graph.WithDocument(doc);
+        if(history.Current.AsSpan().SequenceEqual(replacement.Export()))return;
         BindGraph(replacement,tree.Id);RecordEdit();Message("血管树、端口映射和试算边界已更新，可按 Ctrl+Z 撤销");
     }
 
