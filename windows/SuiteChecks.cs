@@ -34,8 +34,18 @@ internal partial class SuiteWindow
             }
             Cut.IsChecked=true;Toggle(Cut,new RoutedEventArgs());
         }
-        for(int i=0;i<100&&(Picture.Source==null||rendering!=null);i++)await Task.Delay(60);
-        Check(Picture.Source!=null,"missing image");
+        async Task WaitForFrame()
+        {
+            for(int i=0;i<200&&(Picture.Source==null||rendering!=null||scheduled||Fields.SelectedIndex!=result!.Selected);i++)
+                await Task.Delay(40);
+            Check(Picture.Source!=null&&rendering==null&&!scheduled&&Fields.SelectedIndex==result!.Selected,"missing or stale image");
+        }
+        await WaitForFrame();
+        var adapter=SelectedAdapter;
+        if(Environment.GetEnvironmentVariable("EON_TEST_REQUIRE_GPU")=="1")
+            Check(gpu!=null&&Picture.Source==surface,fallback??"expected a hardware renderer");
+        var snapshot=SnapshotFrame();
+        Check(snapshot.PixelWidth>0&&snapshot.PixelHeight>0,"empty export");
         await MainWindow.CaptureWorkflow((FrameworkElement)Content,folder,Module.Key);
         var report=result;
         var stored=SuiteResult.Read(report.PathOf("result.eonview"));
@@ -49,6 +59,34 @@ internal partial class SuiteWindow
         view.Close();
         Width=980;Height=650;
         await MainWindow.CaptureWorkflow((FrameworkElement)Content,folder,"small");
+        if(adapter.Id>=0){
+            Adapter.SelectedItem=ViewAdapter.Cpu;
+            await WaitForFrame();
+            Check(gpu==null&&Picture.Source is System.Windows.Media.Imaging.BitmapSource,"CPU switch");
+            Adapter.SelectedItem=adapter;
+            await WaitForFrame();
+            Check(gpu!=null&&Picture.Source==surface,"GPU switch");
+            if(!IsVolume){
+                var sw=System.Diagnostics.Stopwatch.StartNew();
+                const int frames=45;
+                for(int i=0;i<frames;i++){
+                    yaw+=.025;zoom=1+.2*Math.Sin(i*.1);
+                    for(int j=0;j<15;j++)Draw();
+                    var done=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void Presented(object? sender,EventArgs e){
+                        System.Windows.Media.CompositionTarget.Rendering-=Presented;
+                        done.TrySetResult();
+                    }
+                    System.Windows.Media.CompositionTarget.Rendering+=Presented;
+                    await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    Check(!scheduled&&gpu!=null,"dropped update");
+                }
+                gpu!.Finish();
+                File.WriteAllText(Path.Combine(folder,"interaction.txt"),
+                    $"{adapter.Name} · {frames} WPF ticks · {sw.Elapsed.TotalMilliseconds/frames:F2} ms/tick");
+            }
+        }
+        File.WriteAllText(Path.Combine(folder,"adapter.txt"),adapter.Name);
         File.WriteAllText(Path.Combine(folder,"passed.txt"),Module.Name+" · "+report.Count+" samples · "+report.Fields.Length+" fields\n"+lastFolder);
     }
 }

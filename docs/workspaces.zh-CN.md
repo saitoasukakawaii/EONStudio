@@ -18,6 +18,12 @@
 5. 「传至 EONSim」只传递流体网格，默认按入口标签 1、出口 2、壁面 3 生成沿 +X 的 1 Pa 压差模板。务必核对边界方向、标签、物性与网格单位。按 F5 计算，选择速度模和「半域剖切」检查狭窄区。剖切按单元中心相对 Y 中面的所在侧取半域，显示保留单元的表面，未插值到精确截面。
 6. 新工作区的每次计算写入独立目录。默认位置为 %LOCALAPPDATA%\EONStudio\Workspaces，可在左下更改。整目录移动后从首页打开 result.eonview 可以重读结果，保留其配套的 BIN、CSV 和网格。读取结果不运行原始算例，左侧仍是当前计算输入。0D/1D 结果继续从 EONCardio 的运行历史和结果包打开。
 
+## GPU 显示
+
+影像、网格和三维节点场的结果区右上角可以选择显卡，悬停查看完整名称和专用显存。默认按专用显存从大到小排列可共享 WPF 画面的设备。选择只作用于当前窗口。切换时保留当前相机、剖切状态和已加载的结果。显卡不可用、驱动重置、显存分配失败或缺少 eon_view.dll 时可使用 CPU 兼容模式。远程桌面或多显卡跨屏显示时，可试用显示器所在显卡。
+
+GPU 负责影像切片和掩膜、网格、线框与三维场显示。原始节点数据、数值求解、分割算法、曲线统计和 CSV 保持原有精度与计算路径。极密的网格线会随屏幕上的间距缩小而淡出，放大后可查看。边缘抗锯齿可能使 GPU 与 CPU 导出的 PNG 在轮廓附近有细微差别。
+
 ## 三维求解环境
 
 本机测试采用 EONSim-new 的 Linux 可执行文件，通过默认 WSL 发行版单进程运行，使用本机 PETSc、MPI、HDF5 等动态库。Windows 包不包含 WSL 系统或整套 Linux 依赖。在其他主机需准备兼容环境，或从「选择」指定已配好依赖的 eonsim 可执行文件。Windows EXE 直接启动，Linux 文件使用默认 /mnt 盘符挂载。只运行可信算例和程序。已验证 Linux 路径，尚未验证 Windows 原生求解器。
@@ -25,6 +31,9 @@
 独立算例支持 mesh 和 fsi.domains.solid_mesh 指向的现有 MSH。相对路径从输入算例所在目录解析，运行副本改写为本次任务目录中的输入，主输出固定为 solution.vtu。其他外部资源、MPI 多进程、分区、集群提交、HDF5/XDMF 和整套高级参数尚未接入。多帧 VTU 载入末帧，可另行打开其他帧。后处理使用标量或向量节点数据。内置查看器面向线性 Tet4、Hex8、Wedge6、Pyramid5、Tri3 和 Quad4 的中小规模结果，最多 200 万节点和 200 万单元。影像最多 1.28 亿体素。
 
 ## 构建与回归
+
+- Windows 的 MSVC 构建使用 Windows SDK 编译 eon_view 目标，链接系统 D3D11、DXGI、D3D9 与 D3DCompiler。将生成的 eon_view.dll 置于 NativeDir 再发布。支持 Direct3D 11.0 及以上硬件，无需安装 CUDA。检查完整包时设置 EON_TEST_REQUIRE_GPU=1，防止 GPU 出错转为软件模式后误报通过。
+- 在有 GPU 的 Windows 主机上运行 `python tests/check_rendering.py <程序目录> <新的验证目录> [更多 result.eonview 文件]`。测试使用 1,048,576 个三角形、1024 × 1024 × 48 合成体数据，并报告每个设备预热后 21 次绘制的中位耗时。每帧等待 GPU 完成，显示器刷新、桌面合成、初始上传与 PNG 回读不在该时间内。
 
 - 在带有原生求解器和嵌入式 Python 3.13 x64 的心血管便携目录上构建。用当前 windows/EONStudio.csproj 执行 Release 自包含发布，保留原有 catalog.json 和 engine 文件。单独的 dotnet publish 不会下载三个仓库或 PETSc。
 - 使用 packaging/stage_suite.py 给新目录加入模块。参数 --app 指向发布目录，--med、--mesh、--sim 指向三个仓库，--packages 指向 CPython 3.13 x64 的 site-packages，--solver 指向要随包测试的求解器。--archive 可选，目标 ZIP 必须尚不存在。模块依赖包括 EONMedImage 原生扩展 API 7、NumPy、SimpleITK、pydicom、meshio、rich 及随包依赖，保留软件包许可证和版本记录。

@@ -17,6 +17,15 @@ target_include_directories(eon_studio PRIVATE "${JSON_INCLUDE_DIR}")
 target_compile_definitions(eon_studio PRIVATE EON_BUILD)
 install(TARGETS eon_studio RUNTIME DESTINATION . LIBRARY DESTINATION lib)
 
+# The desktop can also run without this optional hardware renderer.
+if(WIN32 AND MSVC)
+  add_library(eon_view SHARED native/view.cpp)
+  target_compile_features(eon_view PRIVATE cxx_std_17)
+  set_property(TARGET eon_view PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(eon_view PRIVATE d3d11 d3d9 dxgi d3dcompiler)
+  install(TARGETS eon_view RUNTIME DESTINATION .)
+endif()
+
 # Optional Windows inspection module. Both CI packages supply a pinned checkout.
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/mesh-source/native/sdk/CMakeLists.txt")
   file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/mesh-source/native/sdk/dotnet/EonMesh.cs" mesh_adapter)

@@ -63,10 +63,12 @@ internal partial class SuiteWindow:Window
         Next.Content=IsVolume?"传至 EONMesh  →":"传至 EONSim  →";
         KeyDown+=async (_,e)=>{if(e.Key==Key.F5&&running==null){e.Handled=true;await RunJob();}};
         Closing+=(_,e)=>{if(running!=null){running.Cancel();e.Cancel=true;Status.Text="正在取消，任务结束后可关闭";}};
-        Closed+=(_,_)=>{closed=true;rendering?.Cancel();};
+        Closed+=(_,_)=>{closed=true;StopScene();};
+        Scene.LostMouseCapture+=(_,_)=>{if(grabbed!=null){grabbed=null;Draw();}};
         foreach(var field in new[]{Editor,Sigma,High,Low,Seed,SolverFile})
             field.TextChanged+=(_,_)=>{if(!setting&&result!=null)ClearView("输入已修改，请重新计算");};
         Select(path??Sample());
+        _=DetectAdapters();
     }
 
     string Sample()=>IsVolume?"":SuiteRunner.Asset(IsMesh?"tube-cfd.json":"rotated_channel.yaml");
@@ -141,7 +143,7 @@ solver:
 
     void ClearView(string status)
     {
-        rendering?.Cancel();result=null;
+        StopScene();result=null;
         ViewTitle.Text=IsVolume?"影像后处理":IsMesh?"网格后处理":"场后处理";
         StartHere.Visibility=Visibility.Visible;
         Visual.Visibility=Handoff.Visibility=Visibility.Collapsed;
@@ -229,7 +231,7 @@ solver:
         }
         Actions.IsEnabled=DirectoryButton.IsEnabled=true;
         StartHere.Visibility=Visibility.Collapsed;Visual.Visibility=Visibility.Visible;
-        setting=false;ResetScene();
+        setting=false;ResetScene();PrepareScene();
     }
     string HandoffFile()=>result!.PathOf(IsVolume?"tube.json":"mesh/fluid.msh");
     void Transfer(object sender,RoutedEventArgs e)
@@ -244,11 +246,22 @@ solver:
         catch(Exception ex){Failure(ex);}
     }
     void ShowLog(object sender,RoutedEventArgs e)=>Logs.Visibility=VisibleIf(!Logs.IsVisible);
-    void ChangeField(object sender,SelectionChangedEventArgs e)
+    async void ChangeField(object sender,SelectionChangedEventArgs e)
     {
-        if(setting||result==null||Fields.SelectedIndex<0)return;
-        try{result.Field(Fields.SelectedIndex);Draw();}
-        catch(Exception ex){setting=true;Fields.SelectedIndex=result.Selected;setting=false;Failure(ex);}
+        if(setting||result is not { } current||Fields.SelectedIndex<0)return;
+        int index=Fields.SelectedIndex;
+        int ticket=++fieldTicket;
+        try{
+            var next=current.Snapshot();
+            if(IsVolume)next.Field(index);
+            else await Task.Run(()=>next.Field(index));
+            if(ticket!=fieldTicket||result!=current||closed)return;
+            result=next;
+            Draw();
+        }catch(Exception ex){
+            if(ticket!=fieldTicket||result!=current||closed)return;
+            setting=true;Fields.SelectedIndex=current.Selected;setting=false;Failure(ex);
+        }
     }
     void ChangeAxis(object sender,SelectionChangedEventArgs e){if(!setting&&result!=null)SetAxis();}
     void SliceChange(object sender,RoutedPropertyChangedEventArgs<double> e){if(!setting)Draw();}
@@ -294,35 +307,6 @@ solver:
         e.Handled=true;
     }
 
-    async void Draw()
-    {
-        if(setting||closed||result is not { } data||Scene.ActualWidth<10||Scene.ActualHeight<10)return;
-        rendering?.Cancel();
-        using var cts=rendering=new();
-        try{
-            bool overlay=Overlay.IsChecked==true;
-            if(IsVolume){
-                int axis=2-Plane.SelectedIndex,index=(int)Slice.Value;
-                SliceIndex.Text=$"{index+1} / {Slice.Maximum+1}";
-                int x=axis==0?1:0,y=axis==2?1:2;
-                double ratio=data.Shape[x]*data.Spacing[x]/(data.Shape[y]*data.Spacing[y]);
-                Picture.Width=Math.Min(Scene.ActualWidth,(Scene.ActualHeight-1)*ratio);
-                Picture.Height=Picture.Width/ratio;Picture.Stretch=Stretch.Fill;
-                Picture.Source=data.Slice(axis,index,overlay);
-                return;
-            }
-            RangeLow.Text=data.Min.ToString("G5",CultureInfo.InvariantCulture);
-            RangeHigh.Text=data.Max.ToString("G5",CultureInfo.InvariantCulture);
-            double scale=Math.Min(grabbed==null?1.25:.72,1700/Math.Max(Scene.ActualWidth,Scene.ActualHeight));
-            int w=(int)(Scene.ActualWidth*scale),h=(int)(Scene.ActualHeight*scale);
-            double a=yaw,b=pitch,m=zoom;bool cut=Cut.IsChecked==true;
-            await Task.Delay(grabbed==null?45:5,cts.Token);
-            var view=await Task.Run(()=>data.Render(w,h,a,b,m,cut,overlay,cts.Token),cts.Token);
-            if(!cts.IsCancellationRequested&&result==data)Picture.Source=view;
-        }catch(OperationCanceledException){}
-        catch(Exception ex){Failure(ex);}
-        finally{if(rendering==cts)rendering=null;}
-    }
     void Plot(object sender,RoutedEventArgs e)
     {
         if(result!=null)NativeFigure.Open(this,result.Curve());
@@ -338,10 +322,11 @@ solver:
     }
     void SavePng(object sender,RoutedEventArgs e)
     {
-        if(Picture.Source is not BitmapSource image)return;
+        if(Picture.Source==null)return;
         var dlg=new SaveFileDialog{Filter="PNG|*.png",FileName=Module.Exe+".png"};
         if(dlg.ShowDialog(this)!=true)return;
         try{
+            var image=SnapshotFrame();
             if(IsVolume&&Picture.Height>0&&double.IsFinite(Picture.Width)){
                 // Respect voxel spacing in the exported slice as in the viewport.
                 double scale=Math.Min(2,4096/Math.Max(Picture.Width,Picture.Height));

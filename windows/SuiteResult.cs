@@ -30,7 +30,11 @@ internal sealed class SuiteResult
     internal double Min{get;private set;}
     internal double Max{get;private set;}
     internal int Selected{get;private set;}
-    byte[] gray=[],mask=[];
+    internal byte[] Gray{get;private set;}=[];
+    internal byte[] Mask{get;private set;}=[];
+    internal double[] Center{get;}=new double[3];
+    readonly double[] half=new double[3];
+    internal double Size{get;private set;}=1;
     double[][] profile=[];
     static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
     internal string PathOf(string file)=>Path.Combine(Folder,file);
@@ -71,8 +75,8 @@ internal sealed class SuiteResult
                 result.Spacing.All(s=>double.IsFinite(s)&&s>0));
             long n=(long)result.Shape[0]*result.Shape[1]*result.Shape[2];
             Check(n<=128000000);
-            result.gray=result.ArrayFile<byte>("gray.bin",(int)n);
-            result.mask=result.ArrayFile<byte>("mask.bin",(int)n);
+            result.Gray=result.ArrayFile<byte>("gray.bin",(int)n);
+            result.Mask=result.ArrayFile<byte>("mask.bin",(int)n);
             var rows=File.ReadLines(result.PathOf("profile.csv")).Skip(1).Take(result.Count+1)
                 .Select(row=>row.Split(',').Select(x=>double.Parse(x,Inv)).ToArray()).ToArray();
             Check(rows.Length==result.Count&&rows.All(r=>r.Length==3&&r.All(double.IsFinite)));
@@ -81,6 +85,7 @@ internal sealed class SuiteResult
         }else{
             result.Points=result.ArrayFile<double>("xyz.bin",result.Count*3);
             Check(result.Points.All(double.IsFinite));
+            result.Measure();
             result.Faces=result.Triangles("outer.bin");
             if(result.Cut)result.Section=result.Triangles("cut.bin");
         }
@@ -88,6 +93,9 @@ internal sealed class SuiteResult
         return result;
     }
 
+    // Field changes only replace array references. A shallow snapshot keeps a pending
+    // render consistent without copying the mesh or rereading the active field.
+    internal SuiteResult Snapshot()=>(SuiteResult)MemberwiseClone();
     internal void Field(int index)
     {
         var next=Module=="image"?profile[index]:ArrayFile<double>($"field{index}.bin",Count);
@@ -127,8 +135,8 @@ internal sealed class SuiteResult
         int[] step=[1,Shape[0],Shape[0]*Shape[1]];
         int[] pixels=new int[w*h];
         for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-            int p=step[axis]*index+x*step[col]+y*step[row],v=gray[p];
-            pixels[y*w+x]=overlay&&mask[p]!=0?((v/3)<<16)|((110+v/2)<<8)|(100+v/2):v*65793;
+            int p=step[axis]*index+x*step[col]+y*step[row],v=Gray[p];
+            pixels[y*w+x]=overlay&&Mask[p]!=0?((v/3)<<16)|((110+v/2)<<8)|(100+v/2):v*65793;
         }
         var bitmap=BitmapSource.Create(w,h,96,96,PixelFormats.Bgr32,null,pixels,w*4);
         bitmap.Freeze();
@@ -144,6 +152,28 @@ internal sealed class SuiteResult
         return (Channel(16)<<16)|(Channel(8)<<8)|Channel(0);
     }
 
+    void Measure()
+    {
+        for(int k=0;k<3;k++){
+            double lo=Points[k],hi=lo;
+            for(int i=k+3;i<Points.Length;i+=3){
+                lo=Math.Min(lo,Points[i]);hi=Math.Max(hi,Points[i]);
+            }
+            Center[k]=lo*.5+hi*.5;
+            half[k]=hi*.5-lo*.5;
+        }
+        Size=Math.Max(1e-30,half.Max());
+    }
+
+    // Fit the rotated bounding box in constant time. Both backends rotate around
+    // the same fixed centre, including when only the half-domain is visible.
+    internal double Fit(int w,int h,double c,double s,double u,double v,double zoom)
+    {
+        double x=Math.Abs(c)*half[0]+Math.Abs(s)*half[1];
+        double y=Math.Abs(v)*(Math.Abs(s)*half[0]+Math.Abs(c)*half[1])+Math.Abs(u)*half[2];
+        return .425*zoom/Math.Max(1e-30,Math.Max(x/w,y/h));
+    }
+
     // Orthographic projection with per-pixel visibility. Interpolate the scalar
     // before applying the colour scale so the same value always has the same hue.
     internal BitmapSource Render(int w,int h,double yaw,double pitch,double zoom,bool cut,bool wire,
@@ -152,16 +182,14 @@ internal sealed class SuiteResult
         var x=new double[Count];var y=new double[Count];var z=new double[Count];
         var values=Data;var min=Min;double span=Max>min?Max-min:1;
         double c=Math.Cos(yaw),s=Math.Sin(yaw),u=Math.Cos(pitch),v=Math.Sin(pitch);
+        double factor=Fit(w,h,c,s,u,v,zoom);
         for(int i=0;i<Count;i++){
-            var a=Points[i*3];var b=Points[i*3+1];var d=Points[i*3+2];
-            x[i]=a*c-b*s;
-            y[i]=(a*s+b*c)*v-d*u;
+            if((i&16383)==0)token.ThrowIfCancellationRequested();
+            var a=Points[i*3]-Center[0];var b=Points[i*3+1]-Center[1];var d=Points[i*3+2]-Center[2];
+            x[i]=(a*c-b*s)*factor+w*.5;
+            y[i]=((a*s+b*c)*v-d*u)*factor+h*.5;
             z[i]=(a*s+b*c)*u+d*v;
         }
-        var dx=x.Max()-x.Min();var dy=y.Max()-y.Min();
-        double factor=.85*zoom/Math.Max(1e-15,Math.Max(dx/w,dy/h));
-        double cx=x.Min()+dx/2,cy=y.Min()+dy/2;
-        for(int i=0;i<Count;i++){x[i]=(x[i]-cx)*factor+w*.5;y[i]=(y[i]-cy)*factor+h*.5;}
         var depth=new double[w*h];Array.Fill(depth,double.NegativeInfinity);
         var pixels=new int[w*h];Array.Fill(pixels,0xF7F9FD);
         var faces=cut&&Cut?Section:Faces;

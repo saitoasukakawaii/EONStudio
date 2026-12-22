@@ -21,6 +21,12 @@ public partial class App : Application
         try
         {
             var module=SuiteModule.Entry;
+            if(e.Args is ["--render-check",var file,var report]){
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                await Task.Run(()=>RenderChecks.Run(file,report));
+                Shutdown(0);
+                return;
+            }
             if(e.Args is ["--home-check",var output]){
                 ShutdownMode=ShutdownMode.OnExplicitShutdown;
                 var home=new SuiteHome();
@@ -104,7 +110,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--render-check" or "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

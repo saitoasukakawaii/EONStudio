@@ -109,7 +109,10 @@
     <Border Background="#F7F9FD" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12">
      <Grid>
       <DockPanel x:Name="Visual" Visibility="Collapsed">
-       <WrapPanel DockPanel.Dock="Top">
+       <DockPanel DockPanel.Dock="Top">
+        <ComboBox x:Name="Adapter" DockPanel.Dock="Right" Width="186" Margin="6,0,0,0"
+                  VerticalAlignment="Top" SelectionChanged="ChangeAdapter" AutomationProperties.Name="图形渲染器"/>
+       <WrapPanel>
         <ComboBox x:Name="Fields" MinWidth="156" MaxWidth="245" SelectionChanged="ChangeField" Margin="0,0,8,0"/>
         <ComboBox x:Name="Plane" Width="108" SelectionChanged="ChangeAxis" Margin="0,0,8,0">
          <ComboBoxItem Content="XY 平面"/><ComboBoxItem Content="XZ 平面"/><ComboBoxItem Content="YZ 平面"/>
@@ -118,6 +121,7 @@
         <CheckBox x:Name="Cut" Content="半域剖切" VerticalAlignment="Center" Click="Toggle" Margin="6,0,10,0"/>
         <Button Content="复位" Click="ResetView"/>
        </WrapPanel>
+       </DockPanel>
        <Grid DockPanel.Dock="Bottom" Margin="4,8,4,3">
         <DockPanel x:Name="SlicePanel"><TextBlock x:Name="SliceIndex" DockPanel.Dock="Right" Width="96" TextAlignment="Right"/>
          <Slider x:Name="Slice" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="SliceChange"/>
@@ -133,7 +137,7 @@
         </DockPanel>
        </Grid>
        <Grid x:Name="Scene" ClipToBounds="True" Background="Transparent" Margin="1,8,1,0" MouseLeftButtonDown="Grab" MouseLeftButtonUp="Release" MouseMove="Rotate" MouseWheel="Wheel" SizeChanged="ResizeScene">
-        <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <Image x:Name="Picture" Stretch="Uniform" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="Linear"/>
         <TextBlock x:Name="GestureHint" Style="{StaticResource Note}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="#EFF7F9FD" Padding="5,2"/>
        </Grid>
       </DockPanel>
