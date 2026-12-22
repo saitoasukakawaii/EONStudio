@@ -1,0 +1,153 @@
+<Window x:Class="EONStudio.SuiteWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Width="1210" Height="810" MinWidth="980" MinHeight="650" WindowStartupLocation="CenterScreen"
+ UseLayoutRounding="True" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="#18273F" Background="White">
+ <Window.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NativeTheme.xaml"/></ResourceDictionary.MergedDictionaries>
+   <Style x:Key="Note" TargetType="TextBlock">
+    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="LineHeight" Value="19"/><Setter Property="FontSize" Value="12"/>
+   </Style>
+  </ResourceDictionary>
+ </Window.Resources>
+ <DockPanel Background="White">
+  <Border DockPanel.Dock="Top" Padding="16,0" Height="65" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+   <DockPanel LastChildFill="False">
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+     <Button Content="打开结果" Click="Reopen" x:Name="ReopenButton" Style="{StaticResource Outline}"/>
+     <Button Content="结果目录" Click="OpenDirectory" x:Name="DirectoryButton" IsEnabled="False"/>
+     <Button x:Name="RunButton" Content="运行计算   F5" Style="{StaticResource Primary}" Click="Start" Margin="10,0,0,0" Padding="17,7"/>
+     <Button x:Name="StopButton" Content="取消计算" Visibility="Collapsed" Click="Stop" Foreground="#CC3951" Style="{StaticResource Outline}"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+     <Border x:Name="IconTile" Width="35" Height="35" Background="#2563EB" CornerRadius="10">
+      <Path x:Name="ModuleIconPath" Width="23" Height="23" Stretch="Uniform" Stroke="White" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeEndLineCap="Round"/>
+     </Border>
+     <Button x:Name="Switch" Click="ChangeWorkspace" FontWeight="Bold" FontSize="19" Margin="4,0,9,0" ToolTip="切换工作区"/>
+     <Border Width="1" Height="22" Background="{StaticResource Line}" Margin="0,0,15,0"/>
+     <TextBlock x:Name="Summary" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,6">
+   <DockPanel>
+    <Button DockPanel.Dock="Right" Content="运行日志" Click="ShowLog" FontSize="12"/>
+    <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Height="5" Width="96" Margin="10,0" Visibility="Collapsed"/>
+    <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+   </DockPanel>
+  </Border>
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="320" MinWidth="265" MaxWidth="500"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="Controls">
+    <StackPanel Margin="17,14,15,18">
+     <TextBlock Text="计算输入" Style="{StaticResource HeadingStyle}"/>
+     <UniformGrid Columns="2" Margin="0,11,0,9">
+      <Button Content="打开文件" Style="{StaticResource Outline}" Click="SelectInput"/>
+      <Button Content="载入示例" Style="{StaticResource Outline}" Click="Demo"/>
+     </UniformGrid>
+     <Border CornerRadius="8" Background="#F3F7FD" Padding="12,11">
+      <StackPanel>
+       <TextBlock x:Name="SourceName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+       <TextBlock x:Name="Hint" Style="{StaticResource Note}" Margin="0,5,0,0"/>
+      </StackPanel>
+     </Border>
+     <StackPanel x:Name="Imaging" Visibility="Collapsed">
+      <Button Content="打开 DICOM 序列目录" Click="Dicom" Style="{StaticResource Outline}" Margin="1,10,1,0"/>
+      <TextBlock Text="分割参数" Style="{StaticResource HeadingStyle}" Margin="0,20,0,6"/>
+      <UniformGrid Columns="2">
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="强度下限" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="180"/></StackPanel>
+       <StackPanel Margin="4,0,0,0"><TextBlock Text="强度上限" Style="{StaticResource Caption}"/><TextBox x:Name="High" Text="900"/></StackPanel>
+      </UniformGrid>
+      <TextBlock Text="高斯平滑 σ (mm)" Style="{StaticResource Caption}"/><TextBox x:Name="Sigma" Text="0.22"/>
+      <TextBlock Text="种子坐标   ·   LPS (mm)" Style="{StaticResource Caption}"/><TextBox x:Name="Seed"/>
+      <TextBlock Text="输入 x,y,z 进行六邻域生长。留空时保留阈值区间内的全部体素。" Style="{StaticResource Note}" Margin="1,6,0,0"/>
+     </StackPanel>
+     <StackPanel x:Name="Config">
+      <DockPanel Margin="0,17,0,8">
+       <Button x:Name="Alternative" DockPanel.Dock="Right" Content="流固示例" Foreground="#2563EB" Click="WallExample"/>
+       <TextBlock x:Name="ConfigLabel" Style="{StaticResource HeadingStyle}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBox x:Name="Editor" FontFamily="Cascadia Mono, Consolas" FontSize="12" AcceptsReturn="True" Height="262" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+     </StackPanel>
+     <StackPanel x:Name="Solver" Visibility="Collapsed">
+      <TextBlock Text="EONSim 可执行文件" Style="{StaticResource Caption}"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="选择" Click="SelectSolver" Style="{StaticResource Outline}"/>
+       <TextBox x:Name="SolverFile" IsReadOnly="True" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
+      <TextBlock Text="Linux 版通过默认 WSL 发行版运行，需匹配的 PETSc 与 MPI。可改用 Windows 版 EXE。" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+     </StackPanel>
+     <TextBlock Text="输出位置" Style="{StaticResource Caption}"/>
+     <DockPanel>
+      <Button Content="更改" DockPanel.Dock="Right" Click="OutputFolder" Style="{StaticResource Outline}"/>
+      <TextBlock x:Name="Root" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+     </DockPanel>
+     <TextBlock x:Name="Scope" Style="{StaticResource Note}" Margin="0,13,0,0"/>
+     <Button x:Name="Audit" Content="四面体网格检查" Visibility="Collapsed" Style="{StaticResource Outline}" Click="InspectMesh" Margin="1,14"/>
+    </StackPanel>
+   </ScrollViewer>
+   <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#EDF1F7"/>
+   <DockPanel Grid.Column="2" Margin="18,14,18,16">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" x:Name="Actions" IsEnabled="False">
+      <Button Content="独立绘图" Click="Plot"/>
+      <Button Content="导出 CSV" Click="ExportCsv"/>
+      <Button Content="保存图像" Style="{StaticResource Outline}" Click="SavePng"/>
+     </StackPanel>
+     <TextBlock x:Name="ViewTitle" Style="{StaticResource HeadingStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
+    <UniformGrid x:Name="Metrics" DockPanel.Dock="Top" Rows="1" Margin="-4,0,-4,12"/>
+    <StackPanel DockPanel.Dock="Bottom">
+     <DockPanel Margin="0,10,0,0" x:Name="Handoff" Visibility="Collapsed">
+      <Button DockPanel.Dock="Right" x:Name="Next" Style="{StaticResource Primary}" Padding="14,7" Click="Transfer"/>
+      <TextBlock x:Name="TransferHint" Style="{StaticResource Note}" Margin="0,0,18,0" VerticalAlignment="Center"/>
+     </DockPanel>
+     <TextBox x:Name="Logs" IsReadOnly="True" Height="124" Margin="0,9,0,0" Visibility="Collapsed" VerticalContentAlignment="Top" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas, Microsoft YaHei UI"/>
+    </StackPanel>
+    <Border Background="#F7F9FD" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12">
+     <Grid>
+      <DockPanel x:Name="Visual" Visibility="Collapsed">
+       <WrapPanel DockPanel.Dock="Top">
+        <ComboBox x:Name="Fields" MinWidth="156" MaxWidth="245" SelectionChanged="ChangeField" Margin="0,0,8,0"/>
+        <ComboBox x:Name="Plane" Width="108" SelectionChanged="ChangeAxis" Margin="0,0,8,0">
+         <ComboBoxItem Content="XY 平面"/><ComboBoxItem Content="XZ 平面"/><ComboBoxItem Content="YZ 平面"/>
+        </ComboBox>
+        <CheckBox x:Name="Overlay" VerticalAlignment="Center" Click="Toggle" Margin="6,0,10,0"/>
+        <CheckBox x:Name="Cut" Content="半域剖切" VerticalAlignment="Center" Click="Toggle" Margin="6,0,10,0"/>
+        <Button Content="复位" Click="ResetView"/>
+       </WrapPanel>
+       <Grid DockPanel.Dock="Bottom" Margin="4,8,4,3">
+        <DockPanel x:Name="SlicePanel"><TextBlock x:Name="SliceIndex" DockPanel.Dock="Right" Width="96" TextAlignment="Right"/>
+         <Slider x:Name="Slice" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="SliceChange"/>
+        </DockPanel>
+        <DockPanel x:Name="Scale">
+         <TextBlock x:Name="RangeLow" DockPanel.Dock="Left"/><TextBlock x:Name="RangeHigh" DockPanel.Dock="Right"/>
+         <Border CornerRadius="3" Height="10" Margin="12,0">
+          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+           <GradientStop Color="#234783" Offset="0"/><GradientStop Color="#177BE4" Offset=".25"/><GradientStop Color="#25C5BE" Offset=".5"/>
+           <GradientStop Color="#F3D769" Offset=".75"/><GradientStop Color="#E05244" Offset="1"/>
+          </LinearGradientBrush></Border.Background>
+         </Border>
+        </DockPanel>
+       </Grid>
+       <Grid x:Name="Scene" ClipToBounds="True" Background="Transparent" Margin="1,8,1,0" MouseLeftButtonDown="Grab" MouseLeftButtonUp="Release" MouseMove="Rotate" MouseWheel="Wheel" SizeChanged="ResizeScene">
+        <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <TextBlock x:Name="GestureHint" Style="{StaticResource Note}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Background="#EFF7F9FD" Padding="5,2"/>
+       </Grid>
+      </DockPanel>
+      <StackPanel x:Name="StartHere" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="410">
+       <Border Width="62" Height="62" Background="#E3EDFE" CornerRadius="16" Margin="0,0,0,18">
+        <Path x:Name="EmptyIcon" Width="36" Height="36" Stroke="#2563EB" StrokeThickness="2" Stretch="Uniform" StrokeLineJoin="Round"/>
+       </Border>
+       <TextBlock x:Name="EmptyTitle" FontSize="20" FontWeight="SemiBold" TextAlignment="Center"/>
+       <TextBlock x:Name="EmptyBody" Style="{StaticResource Note}" FontSize="13" Margin="0,9,0,16" TextAlignment="Center"/>
+       <Button x:Name="ExampleRun" Content="运行当前输入" Padding="18,9" HorizontalAlignment="Center" Click="Start" Style="{StaticResource Primary}"/>
+      </StackPanel>
+     </Grid>
+    </Border>
+   </DockPanel>
+  </Grid>
+ </DockPanel>
+</Window>

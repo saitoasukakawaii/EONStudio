@@ -1,5 +1,7 @@
 # EON Studio
 
+[完整 WPF 工作区与独立程序](docs/workspaces.zh-CN.md) · EONCardio 统一 0D 和 1D，EONMedImage 处理影像，EONMesh 生成和检查网格，EONSim 运行有限元算例及读取 VTU。
+
 [跨仓库同步与原生集成](docs/module-sync.zh-CN.md) · 依赖版本、工作台入口、验收方法和集成范围
 
 [开发规范与验收清单](docs/development-requirements.zh-CN.md) · 工作台、血管树、边界、参数、分析、AI 与 Windows 交付
@@ -14,7 +16,7 @@
 
 0D–1D 闭环在「计算参数 → 自适应步长」可开启误差控制。使用「工具 → 时间步长与网格收敛」检查当前工程中各个端口的时间和空间差异。求解日志分别记录输入准备、求解进程与归档耗时。参见[操作和适用范围](docs/native-wpf.zh-CN.md)与[性能基准和收敛复核](docs/engineering-review.zh-CN.md)。
 
-运行 `EONStudio.exe` 或 `EONStudio.Native.exe`，默认打开 0D 左心室与体循环闭环。白色工具栏、分类组件库、点阵画布与参数栏沿用 0D 工作台样式。F5 启动随包求解器，双击预览在独立的 WPF 图窗调整图形、曲线、坐标和标注并导出。可从「算例」切换到单段或分叉耦合模型。
+完整包从 `EONStudio.exe` 或 `EONStudio.Native.exe` 打开工作区首页。直接运行 `EONCardio.exe` 或使用心血管精简包，默认打开 0D 左心室与体循环闭环。白色工具栏、分类组件库、点阵画布与参数栏沿用 0D 工作台样式。F5 启动随包求解器，双击预览在独立的 WPF 图窗调整图形、曲线、坐标和标注并导出。可从「算例」切换到单段或分叉耦合模型。
 
 原生入口选择「算例 → 0D 时变流量与参考压力」。双击流量源 Inlet 或压力源 Pext，导入单周期 CSV 并预览插值或拟合曲线。C 两侧的血流接点共用 p，底部 ref 是独立参考压力输入。支持接地、恒定值及单周期波形。[查看操作、端口约定与数值核对](docs/native-wpf.zh-CN.md)。
 

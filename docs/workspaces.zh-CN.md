@@ -1,0 +1,32 @@
+# EONStudio 多工作区使用与验收
+
+完整 Windows 包解压后保留目录结构。EONStudio.exe 和 EONStudio.Native.exe 进入首页，工作区左上角可切换窗口。各工作区也可独立启动，关闭首页不会中断其他窗口。所有 EXE 共享同目录的 EONStudio.dll、.NET 运行时、engine 和 modules，单独拷贝一个 EXE 无法运行。
+
+| 程序 | 输入与计算 | 后处理 |
+| --- | --- | --- |
+| EONCardio.exe | 0D、1D、0D–1D 耦合共用画布和模块库。默认打开 0D 闭环 | 原有独立图窗、波分析、参数研究及运行历史 |
+| EONMedImage.exe | 经典单帧 CT 或 MR 单序列目录、NIfTI、NRRD、MHA、NPZ。高斯平滑、阈值或六邻域区域生长 | 按体素轴浏览三个正交平面。显示掩膜，输出 mask.mha、mask.npz、截面积和等效半径 |
+| EONMesh.exe | EONMesh 的 tube JSON 配方，支持流体、共形流固双域 Tet4。也可导入 MSH | 网格旋转、缩放、半域剖切、质量分布、独立 Tet4 检查和报告 |
+| EONSim.exe | EONSim-new 的 YAML / JSON 算例。可从米制流体 MSH 生成一份可编辑的 Stokes 模板 | 直接打开 VTU，切换压力、速度模或分量等数值场，显示节点分布并导出 CSV |
+
+## 从合成管道开始
+
+1. 在 EONMedImage 点击「载入示例」，按 F5。初始灰度阈值仅用于合成数据。实际影像按需要设置上下限，种子输入为 LPS 毫米坐标。DICOM 目录只放一组常规单帧 CT 或 MR，切片必须平行且等距。压缩传输语法需要可用解码器。仅在本机处理，输出目录可能含输入路径、配置和影像数据，请按原始数据的访问范围保管。
+2. 选择 XZ 或 YZ 平面，滚轮移动切片。点击「独立绘图」或双击图像可查看沿体素 Z 轴的截面积或等效半径。二者按原始分辨率计算。屏幕灰度按分位数映射，导出的 PNG 是可视化图像。
+3. 「传至 EONMesh」将每层掩膜总面积 A 转为等效圆半径 √(A/π)，沿体素 Z 轴选取最多 32 个截面，生成沿 +X 的直管配方。只对至少两层连续的非空截面提供入口。该近似丢弃中心线弯曲、截面形状和分叉，多个区域会合并计面积。用于单管方法测试，不能代替解剖表面重建。
+4. 在 EONMesh 编辑 stations、sectors、radial_layers、axial_size 等字段并运行。生成器会复核输出。双域配方将 fluid.msh、solid.msh 分开保存。视图默认显示流体域，可另行打开固体域。最小平均比是四面体单元极小值，着色为相邻单元质量在节点上的算术平均。
+5. 「传至 EONSim」只传递流体网格，默认按入口标签 1、出口 2、壁面 3 生成沿 +X 的 1 Pa 压差模板。务必核对边界方向、标签、物性与网格单位。按 F5 计算，选择速度模和「半域剖切」检查狭窄区。剖切按单元中心相对 Y 中面的所在侧取半域，显示保留单元的表面，未插值到精确截面。
+6. 新工作区的每次计算写入独立目录。默认位置为 %LOCALAPPDATA%\EONStudio\Workspaces，可在左下更改。整目录移动后从首页打开 result.eonview 可以重读结果，保留其配套的 BIN、CSV 和网格。读取结果不运行原始算例，左侧仍是当前计算输入。0D/1D 结果继续从 EONCardio 的运行历史和结果包打开。
+
+## 三维求解环境
+
+本机测试采用 EONSim-new 的 Linux 可执行文件，通过默认 WSL 发行版单进程运行，使用本机 PETSc、MPI、HDF5 等动态库。Windows 包不包含 WSL 系统或整套 Linux 依赖。在其他主机需准备兼容环境，或从「选择」指定已配好依赖的 eonsim 可执行文件。Windows EXE 直接启动，Linux 文件使用默认 /mnt 盘符挂载。只运行可信算例和程序。已验证 Linux 路径，尚未验证 Windows 原生求解器。
+
+独立算例支持 mesh 和 fsi.domains.solid_mesh 指向的现有 MSH。相对路径从输入算例所在目录解析，运行副本改写为本次任务目录中的输入，主输出固定为 solution.vtu。其他外部资源、MPI 多进程、分区、集群提交、HDF5/XDMF 和整套高级参数尚未接入。多帧 VTU 载入末帧，可另行打开其他帧。后处理使用标量或向量节点数据。内置查看器面向线性 Tet4、Hex8、Wedge6、Pyramid5、Tri3 和 Quad4 的中小规模结果，最多 200 万节点和 200 万单元。影像最多 1.28 亿体素。
+
+## 构建与回归
+
+- 在带有原生求解器和嵌入式 Python 3.13 x64 的心血管便携目录上构建。用当前 windows/EONStudio.csproj 执行 Release 自包含发布，保留原有 catalog.json 和 engine 文件。单独的 dotnet publish 不会下载三个仓库或 PETSc。
+- 使用 packaging/stage_suite.py 给新目录加入模块。参数 --app 指向发布目录，--med、--mesh、--sim 指向三个仓库，--packages 指向 CPython 3.13 x64 的 site-packages，--solver 指向要随包测试的求解器。--archive 可选，目标 ZIP 必须尚不存在。模块依赖包括 EONMedImage 原生扩展 API 7、NumPy、SimpleITK、pydicom、meshio、rich 及随包依赖，保留软件包许可证和版本记录。
+- modules/sources.json 记录打包时各源码仓库的 HEAD。预编译求解器和原生扩展以实际文件摘要为准，仓库 HEAD 不能证明二进制来源。modules/files.json 与 engine/files.json 分开维护，更新计算适配器后重新构建清单。
+- 执行 python tests/check_suite.py <解压目录> <新的验收目录>。依次验证首页、四个独立程序、真实合成管道计算、网格字节一致性、后处理重读和原工作台回归。无 WSL 的构建机可用 --skip-sim 选测，需单列未验证的三维计算。仅用合成数据验收，结果不用于临床决策。

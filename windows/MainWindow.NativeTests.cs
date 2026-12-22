@@ -11,10 +11,10 @@ namespace EONStudio;
 public partial class MainWindow
 {
     internal void LoadNativeExample()=>LoadGraph(ZeroSolver.Example(),null);
-    async Task CaptureWorkflow(FrameworkElement content,string folder,string name)
+    internal static async Task CaptureWorkflow(FrameworkElement content,string folder,string name)
     {
         await Task.Delay(450);
-        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+        await content.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
         content.UpdateLayout();
         var bitmap=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
         bitmap.Render(content);

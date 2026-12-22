@@ -1,0 +1,60 @@
+<Window x:Class="EONStudio.SuiteHome" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="EONStudio · 工作区" Width="1080" Height="720" MinWidth="890" MinHeight="630"
+ WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI"
+ UseLayoutRounding="True" Foreground="#18273F" FontSize="13" Background="#F5F8FC">
+ <Window.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NativeTheme.xaml"/></ResourceDictionary.MergedDictionaries>
+   <Style x:Key="WorkspaceTile" TargetType="Button" BasedOn="{StaticResource Outline}">
+    <Setter Property="Background" Value="White"/><Setter Property="Margin" Value="8"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Padding" Value="23,17"/>
+    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+   </Style>
+   <DataTemplate x:Key="Detail">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+     <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+      <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{Binding Tint}"/>
+      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="21" Margin="0,6,0,11" Foreground="#162B46"/>
+      <TextBlock Text="{Binding Description}" Foreground="#516882" TextWrapping="Wrap" LineHeight="21"/>
+      <TextBlock Text="进入工作区    →" Foreground="{Binding Tint}" Margin="0,16,0,0" FontWeight="SemiBold"/>
+     </StackPanel>
+     <Viewbox Grid.Column="1" VerticalAlignment="Center" MaxHeight="118">
+      <Canvas Width="110" Height="110">
+       <Rectangle Width="110" Height="110" RadiusX="24" RadiusY="24" Fill="{Binding Tint}" Opacity=".067"/>
+       <Path Data="{Binding Accent}" Stroke="{Binding Tint}" StrokeThickness="1.4" Opacity=".38" StrokeLineJoin="Round"/>
+       <Path Data="{Binding Shape}" Stroke="{Binding Tint}" StrokeThickness="2.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+      </Canvas>
+     </Viewbox>
+    </Grid>
+   </DataTemplate>
+  </ResourceDictionary>
+ </Window.Resources>
+ <DockPanel Background="#F5F8FC">
+  <Border DockPanel.Dock="Top" Height="72" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="32,0">
+   <DockPanel>
+    <Button DockPanel.Dock="Right" Content="打开计算结果" Style="{StaticResource Outline}" VerticalAlignment="Center" Click="Restore" Padding="16,8"/>
+    <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+     <Border Background="{StaticResource Brand}" CornerRadius="10" Width="35" Height="35">
+      <Path Data="M0,12 H6 L10,2 15,21 19,12 H25" Stroke="White" StrokeThickness="2.2" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <TextBlock FontWeight="Bold" FontSize="22" VerticalAlignment="Center" Margin="10,0,16,0">EON<Run Foreground="{StaticResource Brand}">Studio</Run></TextBlock>
+     <Border Width="1" Height="23" Background="{StaticResource Line}" Margin="0,0,16,0"/>
+     <TextBlock Text="研究工作台" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Bottom" Padding="34,7,34,16">
+   <TextBlock x:Name="Hint" Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="按 F5 运行当前输入。可在各窗口左上角切换工作区，已打开的窗口会保留当前进度。"/>
+  </Border>
+  <DockPanel Margin="26,20,26,9">
+   <DockPanel DockPanel.Dock="Top" Margin="8,0,8,10">
+    <TextBlock Text="选择工作区" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
+   </DockPanel>
+   <UniformGrid x:Name="Tiles" Columns="2" Rows="2"/>
+  </DockPanel>
+ </DockPanel>
+</Window>

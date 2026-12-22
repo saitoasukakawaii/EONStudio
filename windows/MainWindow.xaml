@@ -48,7 +48,9 @@
      <Border Background="{StaticResource Brand}" CornerRadius="10" Width="35" Height="35">
       <Path Data="M0,12 H6 L10,2 15,21 19,12 H25" Stroke="White" StrokeThickness="2.2" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      </Border>
-     <TextBlock FontWeight="Bold" FontSize="20" VerticalAlignment="Center" Margin="10,0,18,0">EON<Run Foreground="{StaticResource Brand}">Studio</Run></TextBlock>
+     <Button Click="SelectWorkspace" ToolTip="切换工作区 · 影像、网格、三维求解与 0D / 1D" Padding="7,3" Margin="2,0,6,0">
+      <TextBlock FontWeight="Bold" FontSize="20">EON<Run Foreground="{StaticResource Brand}">Studio</Run><Run Foreground="{StaticResource Muted}" FontSize="13">  ▾</Run></TextBlock>
+     </Button>
      <Border Background="{StaticResource Line}" Width="1" Height="25" Margin="0,0,12,0"/>
      <StackPanel x:Name="Toolbar" Orientation="Horizontal">
       <Button Content="文件   ▾" Click="ShowExamples" Name="FileMenu">
@@ -138,6 +140,10 @@
       </Button>
       <Button Content="工具   ▾" Click="ShowExamples">
        <Button.ContextMenu><ContextMenu>
+        <MenuItem Header="EONMedImage · 影像分割" Tag="image" Click="OpenWorkspace"/>
+        <MenuItem Header="EONMesh · 网格生成" Tag="mesh" Click="OpenWorkspace"/>
+        <MenuItem Header="EONSim · 三维有限元" Tag="sim" Click="OpenWorkspace"/>
+        <Separator/>
         <MenuItem Header="网格检查" Click="InspectMesh"/>
         <MenuItem Header="运行历史" Click="History" InputGestureText="Ctrl+H"/><MenuItem Header="打开任务目录" Click="ShowFolder"/>
         <Separator/><MenuItem Header="耦合工具路径" Click="Configure"/>

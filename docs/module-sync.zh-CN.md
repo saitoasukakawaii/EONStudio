@@ -1,5 +1,9 @@
 # 跨仓库同步与原生集成
 
+## 完整工作区包
+
+[工作区集成与验收](workspaces.zh-CN.md)补充 EONMedImage、EONMesh 管道生成和 EONSim-new 单进程适配。完整包使用独立的 modules 清单。以下日期记录对应心血管基础包，保留原有核验范围。
+
 ## 2026-12-20 核验范围
 
 以 [modules.json](../packaging/modules.json) 中的完整 Git 提交号为准。便携包在 `engine/native/modules.json` 保留相同的清单。更新工作台时应一并更换程序、求解器、算例和参数描述，单独覆盖某个 EXE 可能使求解输入与界面不一致。

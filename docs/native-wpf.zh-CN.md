@@ -1,6 +1,6 @@
 # 原生 WPF 工作台
 
-Windows x64 研究预览版。两个可执行入口均进入同一个原生建模工作台。详见[原生工作台设计与验收](native-integration.zh-CN.md)。
+Windows x64 研究预览版。完整包进入[工作区首页](workspaces.zh-CN.md)。EONCardio.exe 直接进入原生建模工作台。详见[原生工作台设计与验收](native-integration.zh-CN.md)。
 
 ## 模块公式
 

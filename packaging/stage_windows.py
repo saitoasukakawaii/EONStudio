@@ -108,6 +108,8 @@ def archive_native(app, archive):
         for path in sorted(app.rglob("*")):
             if not path.is_file():
                 continue
+            if path.name in {"EONMedImage.exe","EONMesh.exe","EONSim.exe"} and not (app/"modules/files.json").is_file():
+                continue
             if "webview2" in path.name.lower():
                 raise ValueError(f"Unexpected browser dependency {path}")
             if path==index:

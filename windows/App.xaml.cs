@@ -20,6 +20,31 @@ public partial class App : Application
         DesktopPlot.Register();
         try
         {
+            var module=SuiteModule.Entry;
+            if(e.Args is ["--home-check",var output]){
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                var home=new SuiteHome();
+                home.Show();
+                await home.Check(Path.GetFullPath(output));
+                Shutdown(0);
+                return;
+            }
+            if(e.Args is ["--home"]||e.Args.Length==0&&module==null&&SuiteRunner.Installed){
+                new SuiteHome().Show();
+                return;
+            }
+            if(e.Args is ["--workspace",var key])module=SuiteModule.All.Single(x=>x.Key==key);
+            if(module!=null&&module.Key!="cardio"){
+                if(e.Args is ["--suite-check",var root,..]){
+                    ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                    var page=new SuiteWindow(module,e.Args.Length==3?e.Args[2]:null);
+                    page.Show();
+                    await page.CheckWorkspace(Path.GetFullPath(root));
+                    page.Close();
+                    Shutdown(0);
+                }else SuiteModule.Open(module.Key,e.Args.Length==1?Path.GetFullPath(e.Args[0]):null);
+                return;
+            }
             if(e.Args is ["--smoke-mesh", var meshPath])
             {
                 ShutdownMode=ShutdownMode.OnExplicitShutdown;
@@ -60,7 +85,7 @@ public partial class App : Application
             if(e.Args is ["--native-joint",var sample]&&sample is "series" or "pairedMultiWK" or "pairedTree" or "loop" or "jointLoop" or "avWK" or "avTree" or "avFork")window.LoadJoint(sample);
             else if(e.Args is ["--native-tree",var preset]&&TreeModel.Trees[preset]!=null)window.LoadTreeSample(preset);
             else if(e.Args is ["--native-boundaries"])window.LoadBoundaryExample();
-            else if(e.Args.Length==0||e.Args is ["--native"])window.LoadNativeExample();
+            else if(e.Args.Length==0||e.Args is ["--native"] or ["--workspace","cardio"])window.LoadNativeExample();
             window.Show();
             if (e.Args.Length == 2 && e.Args[0]=="--smoke")
             {
@@ -79,7 +104,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }
