@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../windows/AI/*.cs"/>
+    <Compile Include="../windows/ZeroModels.Metadata.cs;../windows/RunArchive.Receipts.cs"/>
     <Compile Include="../windows/EditSession.cs;../windows/TreeModel.cs;../windows/BoundarySignal.cs;../windows/ProjectIO.cs;../windows/Runner.cs;../windows/RuntimeFiles.cs;../windows/Inspection.cs;../windows/Waves.cs;../windows/Analysis.cs;../windows/Results.cs;../windows/PeriodicAudit.cs;../windows/VariableStep.cs;../windows/RunArchive.cs"/>
     <Content Include="../native/catalog.json;../examples/pulse.eon" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
