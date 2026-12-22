@@ -17,8 +17,6 @@ internal sealed partial class NativeFigure:Window
     internal FigureData Data {get;}
     readonly List<Scatter> curves=[];
     readonly List<ScottPlot.IPlottable> marks=[];
-    static readonly ScottPlot.Alignment[] corners=[ScottPlot.Alignment.UpperRight,ScottPlot.Alignment.UpperLeft,
-        ScottPlot.Alignment.LowerRight,ScottPlot.Alignment.LowerLeft];
     static readonly Line[] patterns=[Line.Solid,Line.Dashed,Line.Dotted];
     static readonly CultureInfo invariant=CultureInfo.InvariantCulture;
     bool loading;
@@ -38,7 +36,8 @@ internal sealed partial class NativeFigure:Window
         Width=Math.Min(Width,SystemParameters.WorkArea.Width);
         Height=Math.Min(Height,SystemParameters.WorkArea.Height);
         Summary.Text=$"{data.Curves.Length} 条曲线   ·   {data.Curves.Sum(c=>c.X.Length):N0} 个采样点";
-        Legend.ItemsSource=new[]{"右上","左上","右下","左下","隐藏"};
+        InitializeLayout();
+        Legend.ItemsSource=new[]{"右上","左上","右下","左下","隐藏","自由拖动"};
         Typeface.ItemsSource=new[]{"Microsoft YaHei UI","SimSun","Arial","Times New Roman","Segoe UI"};
         Pattern.ItemsSource=new[]{"实线","虚线","点线"};
         for(int i=0;i<Sections.Children.Count;i++){
@@ -74,6 +73,7 @@ internal sealed partial class NativeFigure:Window
 
     void Status(string message="",bool error=false)
     {
+        if(message.Length==0&&mathWarning!=null){message=mathWarning;error=true;}
         Hint.Foreground=error?Brushes.Firebrick:(Brush)FindResource("Muted");
         Hint.Text=message.Length>0?message:"正在编辑图形副本，原始求解数据保持不变。";
     }
@@ -82,9 +82,10 @@ internal sealed partial class NativeFigure:Window
     void Restore()
     {
         loading=true;
+        EndDrag();customPosition=new(1,0);screen=default;
         Plot.Clear();curves.Clear();marks.Clear();
         Heading.Text=Data.Title;XTitle.Text=Data.XLabel;YTitle.Text=Data.YLabel;
-        Legend.SelectedIndex=Data.Curves.Length>1?0:4;
+        Legend.SelectedIndex=Data.Curves.Length>0?0:Hidden;
         GridLines.IsChecked=true;FontScale.Value=14;Typeface.SelectedIndex=0;
         Paper.Text="#FFFFFF";InkColor.Text="#23384D";
         foreach(var c in Data.Curves){
@@ -118,9 +119,9 @@ internal sealed partial class NativeFigure:Window
         if(!TryColor(Paper,out var paper)||!TryColor(InkColor,out var ink)){
             Status("请使用六位颜色值，如 #2563EB。",true);return;
         }
-        Plot.Title(Heading.Text);Plot.XLabel(XTitle.Text);Plot.YLabel(YTitle.Text);
         var font=(string)Typeface.SelectedItem;
         float size=(float)FontScale.Value;
+        PrepareDecorations(font,size,ink,paper);
         Plot.Axes.Color(ink);
         Plot.FigureBackground.Color=Plot.DataBackground.Color=paper;
         Plot.Grid.IsVisible=GridLines.IsChecked==true;
@@ -131,10 +132,6 @@ internal sealed partial class NativeFigure:Window
             label.FontName=font;label.FontSize=size;label.ForeColor=ink;
         }
         Plot.Axes.Title.Label.FontSize=size+5;
-        if(Legend.SelectedIndex>=0&&Legend.SelectedIndex<corners.Length)Plot.ShowLegend(corners[Legend.SelectedIndex]);
-        else Plot.HideLegend();
-        Plot.Legend.FontName=font;Plot.Legend.FontSize=size;Plot.Legend.FontColor=ink;
-        Plot.Legend.ShowItemsFromHiddenPlottables=false;Plot.Legend.BackgroundColor=paper;
         foreach(var note in marks.OfType<Note>()){note.LabelFontName=font;note.LabelFontSize=size;}
         Status();View.Refresh();
     }
@@ -163,7 +160,7 @@ internal sealed partial class NativeFigure:Window
         ((ComboBoxItem)CurveChoice.SelectedItem).Content=$"{CurveChoice.SelectedIndex+1}   {line.LegendText}";
         line.Color=color;line.LineWidth=(float)StrokeWidth.Value;line.MarkerSize=(float)PointSize.Value;
         line.LinePattern=patterns[Pattern.SelectedIndex];
-        Status();View.Refresh();
+        StylePlot();
     }
 
     void Fit(object sender,RoutedEventArgs e)=>AutoScale();
@@ -212,7 +209,7 @@ internal sealed partial class NativeFigure:Window
     {
         MarkChoice.ItemsSource=marks.Select((m,i)=>m is Note n?$"{i+1}   {n.LabelText}":$"{i+1}   竖线   x = {((VerticalLine)m).X:G6}").ToArray();
         MarkChoice.SelectedIndex=Math.Min(selected,marks.Count-1);
-        ShowMark();View.Refresh();
+        ShowMark();StylePlot();
     }
     void ShowMark()
     {

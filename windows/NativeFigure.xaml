@@ -32,6 +32,16 @@
   <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,10">
    <DockPanel>
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+     <Button Content="插入公式  ▾" Click="FormulaMenu" ToolTip="先将光标放在图题、轴标题、图例或标注文字中，再选择公式">
+      <Button.ContextMenu><ContextMenu>
+       <MenuItem Header="压力下标    Pₗᵥ" Tag="$P_{LV}$" Click="InsertFormula"/>
+       <MenuItem Header="单位与上标    cm³/s" Tag="$\mathrm{cm}^3/\mathrm{s}$" Click="InsertFormula"/>
+       <MenuItem Header="阻力    ΔP / Q" Tag="$R=\frac{\Delta P}{Q}$" Click="InsertFormula"/>
+       <MenuItem Header="波速    √(Eh / 2ρR)" Tag="$c=\sqrt{\frac{Eh}{2\rho R}}$" Click="InsertFormula"/>
+       <MenuItem Header="时间导数    dP / dt" Tag="$\frac{\mathrm{d}P}{\mathrm{d}t}$" Click="InsertFormula"/>
+       <MenuItem Header="脉动流量    Q(t)" Tag="$Q(t)=Q_0+A\sin(\omega t)$" Click="InsertFormula"/>
+      </ContextMenu></Button.ContextMenu>
+     </Button>
      <Button Content="恢复原图" Click="Reset"/>
      <Button Content="适应数据" Click="Fit" Style="{StaticResource Outline}"/>
      <Button Content="导出图形…" Click="Save" Style="{StaticResource Primary}" Margin="10,0,0,0"/>
@@ -47,7 +57,7 @@
   </Border>
   <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="18,9">
    <DockPanel>
-    <TextBlock DockPanel.Dock="Right" Text="滚轮缩放   ·   左键平移" Margin="12,0,0,0" FontWeight="Normal"/>
+    <TextBlock DockPanel.Dock="Right" Text="拖动图例   ·   滚轮缩放   ·   空白处平移" Margin="12,0,0,0" FontWeight="Normal"/>
     <TextBlock x:Name="Hint" Margin="0" TextTrimming="CharacterEllipsis" FontWeight="Normal"/>
    </DockPanel>
   </Border>
@@ -65,7 +75,8 @@
        <TextBlock Text="图题"/><TextBox x:Name="Heading" MaxLength="512"/>
        <TextBlock Text="横轴标题"/><TextBox x:Name="XTitle" MaxLength="512"/>
        <TextBlock Text="纵轴标题"/><TextBox x:Name="YTitle" MaxLength="512"/>
-       <TextBlock Text="图例位置"/><ComboBox x:Name="Legend"/>
+       <TextBlock Text="图例位置   ·   可直接拖动"/><ComboBox x:Name="Legend"/>
+       <TextBlock Text="文字中用 $…$ 排版公式，例如 $P_{LV}$" FontWeight="Normal" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,9,0,1"/>
        <CheckBox x:Name="GridLines" Content="显示网格"/>
        <TextBlock Text="文字字体"/><ComboBox x:Name="Typeface"/>
        <TextBlock Text="字号"/><Slider x:Name="FontScale" Minimum="9" Maximum="28" IsSnapToTickEnabled="True" AutoToolTipPlacement="TopLeft"/>
@@ -126,7 +137,7 @@
   </Border>
   <Border Background="#F5F8FC" Padding="18">
    <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12" CornerRadius="9">
-    <plot:WpfPlot x:Name="View"/>
+    <Grid Name="PlotSurface" Background="Transparent"><plot:WpfPlot x:Name="View" Cursor="Arrow"/></Grid>
    </Border>
   </Border>
  </DockPanel>

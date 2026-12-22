@@ -27,7 +27,8 @@ internal sealed partial class NativeFigure
 
     internal void Export(string path,int w,int h)
     {
-        // Render the same plot, with the current limits, independent of monitor DPI.
+        // File renders have their own size and must not replace the on-screen drag bounds.
+        exporting=true;
         try{
             switch(Path.GetExtension(path).ToLowerInvariant()){
                 case ".png":Plot.SavePng(path,w,h);break;
@@ -53,6 +54,6 @@ internal sealed partial class NativeFigure
                     break;
                 default:throw new InvalidDataException("不支持该导出格式。");
             }
-        }finally{View.Refresh();}
+        }finally{exporting=false;View.Refresh();}
     }
 }

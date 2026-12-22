@@ -6,7 +6,7 @@ namespace EONStudio;
 
 internal sealed partial class NativeFigure
 {
-    internal void CheckEditing(string folder)
+    internal async Task CheckEditing(string folder,Func<FrameworkElement,string,Task> capture)
     {
         static void Check(bool ok,string name){
             if(!ok)throw new InvalidDataException("WPF figure check failed: "+name);
@@ -27,11 +27,64 @@ internal sealed partial class NativeFigure
         Check(copy.Marks.Last().X==.25&&copy.Curves[0].X.SequenceEqual(Data.Curves[0].X),"measurement");
         AddNote(this,e);NoteText.Text="波形测试";ApplyMark(this,e);
         Check(Plot.GetPlottables<Text>().Single().LabelText=="波形测试","note");
+        var originalAxis=Plot.Axes.GetLimits();
+        Check(screen.Bounds.Width>0&&screen.Figure.Width>0,"on-screen legend hit bounds");
+        Check(!FigureMath.HasFormula("p_LV"),"raw column name");
+        Heading.Text=@"脉搏波速   $c=\sqrt{\frac{Eh}{2\rho R}}$";
+        XTitle.Text=@"时间  $t$ (s)";
+        YTitle.Text=@"压力  $P_{LV}$ (mmHg)";
+        CurveName.Text=@"左心室  $P_{LV}$";
+        NoteText.Text=@"$R=\frac{\Delta P}{Q}$";
+        MarkX.Text="0.48";ApplyMark(this,e);
+        Check(mathWarning==null&&noteMath.Count==1&&titleMath!=null&&xMath!=null&&yMath!=null,"math labels");
+        using(var image=Plot.GetImage(1000,640)){
+            var bounds=screen.Bounds;
+            Check(bounds.Right<screen.Area.Right&&bounds.Top>screen.Area.Top,"upper right");
+            Check(screen.FromView(new Point(250,160),500,320).X==500,"DPI mapping");
+            StartDrag(new(bounds.MidX,bounds.MidY));
+            MoveLegend(new(-200,800));
+            Check(customPosition.X==0&&customPosition.Y==1&&Legend.SelectedIndex==Custom,"drag clamp");
+            CancelDrag();
+            Check(Legend.SelectedIndex==0&&!movingLegend,"cancel drag");
+            StartDrag(new(bounds.MidX,bounds.MidY));
+            MoveLegend(new(screen.Area.Left+(screen.Area.Width-bounds.Width)*.64f+bounds.Width/2,
+                screen.Area.Top+(screen.Area.Height-bounds.Height)*.14f+bounds.Height/2));
+            EndDrag();
+        }
+        using(var image=Plot.GetImage(823,501)){
+            var at=screen.FreePosition(screen.Bounds.Left,screen.Bounds.Top);
+            Check(Math.Abs(at.X-.64)<.002&&Math.Abs(at.Y-.14)<.002&&screen.Bounds.Bottom<=screen.Area.Bottom,"relative legend");
+        }
+        Check(Plot.Axes.GetLimits().Left==originalAxis.Left&&Plot.Axes.GetLimits().Right==originalAxis.Right,"drag moved axes");
+        await capture((FrameworkElement)Content,"math-legend");
+        var last=screen;
         foreach(string format in formats){
             var file=Path.Combine(folder,"export."+format);
             Export(file,960,600);
             Check(new FileInfo(file).Length>100,format);
         }
+        Check(screen==last,"export changed drag surface");
+        var svg=File.ReadAllText(Path.Combine(folder,"export.svg"));
+        Check(!svg.Contains(@"\frac")&&!svg.Contains(@"\sqrt")&&!svg.Contains("P_{LV}"),"unrendered formula");
+        Heading.Text=@"$\frac{x}$";Check(mathWarning!=null,"partial formula");
+        Heading.Text=@"$\unsupported{q}$";Check(mathWarning!=null,"invalid command");
+        Heading.Text="$"+new string('{',20)+"a"+new string('}',20)+"$";
+        Check(mathWarning!=null,"nesting bound");
+        Heading.Text="普通图题";Check(mathWarning==null&&titleMath==null,"formula recovery");
+        CurveVisible.IsChecked=false;UpdateCurve();
+        Check(entries.Count==0,"invisible series in legend");
+        CurveVisible.IsChecked=true;UpdateCurve();
+        Check(entries.Count==1,"restored legend");
+        foreach(var label in new[]{@"$\frac{\mathrm{d}P}{\mathrm{d}t}$",@"$\mathrm{cm}^3/\mathrm{s}$",
+            @"$Q(t)=Q_0+A\sin(\omega t)$",@"$x_i^2$"}){
+            Heading.Text=label;Check(mathWarning==null,"formula template "+label);
+        }
+        Heading.Text="压力";Heading.Select(2,0);lastLabel=Heading;
+        InsertFormula(new System.Windows.Controls.MenuItem{Tag="$P_{LV}$"},e);
+        InsertFormula(new System.Windows.Controls.MenuItem{Tag="$P_{RV}$"},e);
+        Check(Heading.Text=="压力$P_{RV}$"&&mathWarning==null,"replace formula body");
+        Legend.SelectedIndex=Hidden;
+        using(var image=Plot.GetImage(640,480))Check(screen.Bounds.IsEmpty,"hide legend");
         DeleteMark(this,e);Restore();
         Check(curves[0].LegendText==Data.Curves[0].Name&&marks.Count==Data.Marks.Length&&
               Plot.Axes.Bottom.TickGenerator is ScottPlot.TickGenerators.NumericAutomatic,"restore");

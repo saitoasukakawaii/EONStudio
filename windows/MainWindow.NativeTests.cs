@@ -86,7 +86,7 @@ public partial class MainWindow
         await Capture((FrameworkElement)figure.Content,"figure");
         var source=Chart.Plot.GetPlottables<ScottPlot.Plottables.Scatter>().First();
         var before=source.Color;
-        figure.CheckEditing(folder);
+        await figure.CheckEditing(folder,Capture);
         Check(source.Color==before&&source.LegendText==figure.Data.Curves[0].Name,"modified a preview");
         figure.Close();
         if(onlyFigure){
