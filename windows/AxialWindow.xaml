@@ -15,6 +15,7 @@
    <DockPanel>
     <Button DockPanel.Dock="Right" x:Name="Stop" Click="Cancel" Content="取消" Visibility="Collapsed"/>
     <Button DockPanel.Dock="Right" x:Name="Folder" Click="ShowFolder" Content="结果目录" IsEnabled="False"/>
+    <Button DockPanel.Dock="Right" x:Name="Whole" Click="Expand" Content="主动脉与侧支" Style="{StaticResource Outline}" IsEnabled="False" Margin="8,0"/>
     <Button DockPanel.Dock="Right" x:Name="Build" Click="Reconstruct" Style="{StaticResource Primary}" Content="生成 1D 与共形网格" IsEnabled="False"/>
     <Button DockPanel.Dock="Right" x:Name="Analyze" Click="Segment" Style="{StaticResource Outline}" Content="自动分割" Margin="0,0,10,0"/>
     <StackPanel Orientation="Horizontal">
@@ -78,7 +79,7 @@
       <TextBlock x:Name="Stats" Style="{StaticResource Help}"/>
      </StackPanel>
      <Grid Background="#101824" MouseWheel="Browse">
-      <Image x:Name="Picture" Stretch="Uniform"/>
+      <Image x:Name="Picture" Stretch="Uniform" MouseLeftButtonDown="CorrectAt"/>
       <TextBlock x:Name="Empty" Text="选择局部 CTA 或合成示例，再点击自动分割" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center"/>
      </Grid>
     </DockPanel>
@@ -92,6 +93,16 @@
      <TextBlock Style="{StaticResource HeadingStyle}" Text="血栓候选 · 低增强区" Margin="0,14,0,0"/>
      <ComboBox x:Name="Clots" Margin="0,10,0,2" SelectionChanged="FocusClot"/>
      <TextBlock Style="{StaticResource Help}" Text="独立保存血栓候选掩膜。低增强也可能来自慢流、伪影或边缘误差，暂不赋予固体材料。"/>
+     <TextBlock Style="{StaticResource HeadingStyle}" Text="点选校正" Margin="0,12,0,4"/>
+     <ComboBox x:Name="Tool" SelectedIndex="0">
+      <ComboBoxItem>浏览切片</ComboBoxItem><ComboBoxItem>移动隔膜 · 校正腔界</ComboBoxItem>
+      <ComboBoxItem>缩放内壁轮廓</ComboBoxItem><ComboBoxItem>添加血栓候选</ComboBoxItem>
+      <ComboBoxItem>擦除血栓候选</ComboBoxItem><ComboBoxItem>添加交通口</ComboBoxItem><ComboBoxItem>移除交通口</ComboBoxItem>
+     </ComboBox>
+     <DockPanel Margin="0,6"><TextBlock Text="半径 mm" VerticalAlignment="Center"/>
+      <Button DockPanel.Dock="Right" Click="UndoEdit" Content="撤销校正"/>
+      <TextBox x:Name="BrushRadius" Text="3" Margin="4,0"/></DockPanel>
+     <TextBlock Style="{StaticResource Help}" Text="选工具后在图上单击。每次校正另存记录，需重新确认交通口。"/>
      <TextBlock Style="{StaticResource HeadingStyle}" Text="跨尺度模型" Margin="0,14,0,8"/>
      <StackPanel x:Name="Outputs" IsEnabled="False">
       <TextBlock x:Name="MeshStats" Style="{StaticResource Help}"/>

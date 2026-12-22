@@ -287,6 +287,42 @@ def axial_job(req):
         axial_fsi.build_bundle(Path.cwd())
 
 
+def aorta_job(req):
+    from eonmedimage.vascular import axial,axial_fsi,aorta,aorta_mesh
+    stage=req["module"]
+    src=req["study"]
+    if stage=="correct":
+        axial.revise(src,Path.cwd(),req["edits"],req["digest"])
+        return
+    study=axial_fsi.load_study(src,expected_digest=req["digest"])
+    if stage=="overview":
+        box=req["box"]
+        image=aorta.read_range(req["source"],req["series"],box)
+        aorta.prepare(image,study,Path.cwd(),box[::2])
+    elif stage=="aorta":
+        aorta.track_cached(req["source"],study,Path.cwd(),req["proximal"],req["distal"],
+                           req["targets"],req["step"],req["low"])
+    else:
+        src=Path(req["source"])/"routes.json"
+        if src.stat().st_size>8000000:
+            raise ValueError("路径文件过大")
+        raw=src.read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=req["routeDigest"]:
+            raise ValueError("复核后的路径已改变")
+        routes=json.loads(raw)
+        for branch in routes["branches"]:
+            branch["radius"]=req["radii"][branch["id"]-1]
+        aorta_mesh.generate(study,routes,Path.cwd(),selected=req["selected"],approved=req["approved"],
+                            merge=req["merge"])
+        aorta_mesh.voxelize(Path.cwd(),req["volume"],routes["low"])
+        aorta_mesh.low_signal(Path.cwd(),req["volume"],req["study"],study)
+        axial_fsi.build_bundle(Path.cwd())
+        topo=json.loads(Path("topology.json").read_bytes())["domains"]["fluid"]["patches"]
+        if topo["1"]["components"]!=1 or topo["2"]["components"]!=len(req["selected"])+1:
+            raise ValueError("重读网格后的出入口数目与 1D 工程不一致")
+        save("paths.json",routes)
+
+
 def mesh_job(req):
     if req["source"].lower().endswith(".msh"):
         return field_job(req["source"],True)
@@ -412,6 +448,9 @@ def sim_job(req):
 def run():
     req=json.loads(Path("request.json").read_text(encoding="utf-8-sig"))
     mode=req["module"]
+    if mode in ("overview","aorta","aorta_fsi","correct"):
+        aorta_job(req)
+        return
     if mode in ("axial","axial_fsi"):
         axial_job(req)
         return

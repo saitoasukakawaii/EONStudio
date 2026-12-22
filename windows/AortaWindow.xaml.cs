@@ -1,0 +1,248 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+namespace EONStudio;
+
+internal partial class AortaWindow:Window
+{
+    sealed class Row
+    {
+        public int Id;
+        public double[][] Path=[];
+        public string Name=>"B"+Id;
+        public string Length{get;set;}="";
+        public Action? Changed;
+        string radius="";
+        bool include;
+        public string Radius{get=>radius;set{radius=value;Changed?.Invoke();}}
+        public bool Include{get=>include;set{include=value;Changed?.Invoke();}}
+    }
+    readonly string root,study,digest;
+    readonly int[] approved;
+    string source,volume="",trace="",routeDigest="",model="";
+    int nx,ny,nz;
+    int[] offset=[];
+    double[] pitch=[];
+    double[][] line=[];
+    Row[] rows=[];
+    byte[] pixels=[],mip=[],labels=[];
+    static readonly int[] ColorsByLabel=[0,0x15D7B1,0xFF922E,0xBD79FF,0x468AFF,0xFF285A,0x35CBDD,0xFFD040,0xEC256A];
+    CancellationTokenSource? work;
+    internal AortaWindow(string root,string study,string digest,int[] approved,string source,string series)
+    {
+        this.root=root;this.study=study;this.digest=digest;this.approved=approved;
+        this.source=Directory.Exists(source)?source:"";
+        InitializeComponent();
+        Series.Text=series;
+        foreach(var box in new[]{Series,Bounds})box.TextChanged+=(_,_)=>ClearVolume();
+        foreach(var box in new[]{Up,Down,Targets,Step,Low})box.TextChanged+=(_,_)=>ClearTrace();
+        Closing+=(_,e)=>{if(work!=null){e.Cancel=true;work.Cancel();}};
+        Detail.Text=$"已选局部交通口 {approved.Length} 处。";
+    }
+    void SaveGuide(object sender,RoutedEventArgs e){
+        var d=new SaveFileDialog{Filter="本机定位记录|*.json",FileName="guides.json"};
+        if(d.ShowDialog(this)!=true)return;
+        try{
+            var spec=new{version=1,series=Series.Text,box=Bounds.Text,proximal=Up.Text,distal=Down.Text,
+                targets=Targets.Text,low=Low.Text,step=Step.Text};
+            File.WriteAllBytes(d.FileName,JsonSerializer.SerializeToUtf8Bytes(spec));
+            Status.Text="定位已保存。保留在病例目录，勾选的分支与汇合假设需再次复核。";
+        }catch(Exception ex){Status.Text=ex.Message;}
+    }
+    void LoadGuide(object sender,RoutedEventArgs e){
+        var d=new OpenFileDialog{Filter="本机定位记录|*.json"};
+        if(d.ShowDialog(this)!=true)return;
+        try{
+            if(new FileInfo(d.FileName).Length>32000)throw new InvalidDataException("定位记录过大");
+            var spec=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(d.FileName));
+            string Field(string key)=>spec.GetProperty(key).GetString()!;
+            var args=new[]{Field("series"),Field("box"),Field("proximal"),Field("distal"),Field("targets"),Field("low"),Field("step")};
+            if(spec.GetProperty("version").GetInt32()!=1||Numbers(args[1]).Length!=6||
+                args.Skip(2).Take(3).Any(s=>Guides(s).Length>30))throw new InvalidDataException("无效定位记录");
+            ClearVolume();
+            (Series.Text,Bounds.Text,Up.Text,Down.Text,Targets.Text,Low.Text,Step.Text)=
+                (args[0],args[1],args[2],args[3],args[4],args[5],args[6]);
+            Status.Text="已导入定位。选择同一期 CT 目录，载入后重新复核分支。";
+        }catch(Exception ex){Status.Text=ex.Message;}
+    }
+    void ClearVolume(){
+        volume="";pixels=mip=[];Trace.IsEnabled=false;Preview.Source=null;ClearTrace();
+    }
+    void ClearTrace(){
+        trace="";line=[];rows=[];Branches.ItemsSource=null;Build.IsEnabled=false;Merge.IsChecked=false;
+        Changed();
+    }
+    void Changed(){Buttons.IsEnabled=Labels.IsEnabled=false;labels=[];model="";Draw();}
+    void InvalidateModel(object sender,RoutedEventArgs e)=>Changed();
+    void Choose(object sender,RoutedEventArgs e){
+        var dlg=new OpenFolderDialog{Title="同一期 CT 所在目录"};
+        if(dlg.ShowDialog(this)==true){source=dlg.FolderName;ClearVolume();Status.Text="已选择本地 CT 目录";}
+    }
+    static int[] Numbers(string s)=>s.Split([',','，',' ','\t'],StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();
+    static int[][] Guides(string s)=>s.Split(['\r','\n',';','；'],StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
+        .Select(x=>Numbers(x) is {Length:3} p?p:throw new InvalidDataException("每行需要三个坐标")).ToArray();
+    static string Coordinates(double[] p)=>string.Join(",",p.Select(x=>(int)Math.Round(x)));
+    static string Hash(byte[] bytes)=>Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+    void Cancel(object sender,RoutedEventArgs e)=>work?.Cancel();
+    async Task Job(int stage){
+        if(work!=null)return;
+        using var cts=work=new();
+        Body.IsEnabled=false;Stop.Visibility=Visibility.Visible;
+        var dir=System.IO.Path.Combine(root,"Aorta-"+Guid.NewGuid().ToString("N")[..12]);
+        try{
+            if(stage==0){
+                ClearVolume();
+                if(!Directory.Exists(source))throw new InvalidDataException("请先选择 CT 目录");
+                int[] box=Numbers(Bounds.Text);
+                if(box.Length!=6)throw new InvalidDataException("请输入六个裁剪端点");
+                Status.Text="分块读取 CT 并核对局部序列…";
+                await SuiteRunner.Execute(dir,new{module="overview",study,digest,source,series=Series.Text.Trim(),box},cts.Token);
+                var f=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(dir,"frame.json")));
+                int[] shape=f.GetProperty("shape").Deserialize<int[]>()!;
+                (nx,ny,nz)=(shape[0],shape[1],shape[2]);
+                pitch=f.GetProperty("spatial").GetProperty("spacing").Deserialize<double[]>()!;
+                offset=f.GetProperty("offset").Deserialize<int[]>()!;
+                var data=await File.ReadAllBytesAsync(Path.Combine(dir,"overview.bin"),cts.Token);
+                if(data.Length!=(long)nx*ny*nz)throw new InvalidDataException("体数据尺寸不匹配");
+                mip=await Task.Run(()=>{
+                    var v=new byte[nx*nz];
+                    for(int z=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++){
+                        int k=(nz-1-z)*nx+x;
+                        v[k]=Math.Max(v[k],data[(z*ny+y)*nx+x]);
+                    }
+                    return v;
+                });
+                pixels=data;volume=dir;Slice.Minimum=offset[2];Slice.Maximum=offset[2]+nz-1;Slice.Value=offset[2]+nz/2;
+                Trace.IsEnabled=true;Projection.IsChecked=false;Draw();Status.Text="空间与灰度核对通过。请点选近端入口、弓部途经点和远端出口。";
+            }else if(stage==1){
+                ClearTrace();Status.Text="正在按增强信号与物理距离追踪主干和候选支路…";
+                await SuiteRunner.Execute(dir,new{module="aorta",study,digest,source=volume,proximal=Guides(Up.Text),
+                    distal=Guides(Down.Text),targets=Guides(Targets.Text),step=BoundarySignal.Number(Step.Text),low=BoundarySignal.Number(Low.Text)},cts.Token);
+                var raw=File.ReadAllBytes(Path.Combine(dir,"routes.json"));
+                routeDigest=Hash(raw);
+                var f=JsonSerializer.Deserialize<JsonElement>(raw);
+                line=f.GetProperty("center").Deserialize<double[][]>()!;
+                rows=f.GetProperty("branches").EnumerateArray().Select(b=>new Row{
+                    Id=b.GetProperty("id").GetInt32(),Path=b.GetProperty("voxels").Deserialize<double[][]>()!,
+                    Radius=b.GetProperty("radius").ToString(),Length=b.GetProperty("length").GetDouble().ToString("F1"),Changed=Changed}).ToArray();
+                Branches.ItemsSource=rows;trace=dir;Build.IsEnabled=true;Projection.IsChecked=true;Draw();
+                Status.Text=$"找到 {rows.Length} 条候选。请逐支复核，勾选需要的分支。修改定位点后重新追踪。";
+            }else{
+                Branches.CommitEdit();Branches.CommitEdit(DataGridEditingUnit.Row,true);
+                Changed();Status.Text="正在拼合侧支开口、检查表面碰撞并生成联合模型…";
+                var selected=rows.Where(r=>r.Include).Select(r=>r.Id).ToArray();
+                var radii=rows.Select(r=>BoundarySignal.Number(r.Radius)).ToArray();
+                await SuiteRunner.Execute(dir,new{module="aorta_fsi",study,digest,source=trace,volume,routeDigest,selected,
+                    approved,radii,merge=Merge.IsChecked==true},cts.Token);
+                string whole=Path.Combine(dir,"whole");
+                var bytes=MainWindow.CtaGraph(whole).Export();
+                TreeRun.Compile(Graph.Restore(bytes));
+                await File.WriteAllBytesAsync(Path.Combine(whole,"cardio.eon"),bytes,cts.Token);
+                var f=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(dir,"model.json")));
+                var raw=await File.ReadAllBytesAsync(Path.Combine(dir,"overlay.bin"),cts.Token);
+                if(raw.Length!=pixels.Length||Array.Exists(raw,x=>x>8))throw new InvalidDataException("标签缓存与影像不匹配");
+                labels=raw;Labels.IsEnabled=true;Labels.IsChecked=true;
+                model=dir;Buttons.IsEnabled=true;Draw();
+                Status.Text=$"已生成 {f.GetProperty("segments")} 段 1D 血管、{f.GetProperty("outlets")} 个出口和 {f.GetProperty("cells")} 个四面体。边界条件和材料为试算假设。";
+            }
+        }finally{Body.IsEnabled=true;Stop.Visibility=Visibility.Collapsed;work=null;}
+    }
+    async Task Run(int stage){try{await Job(stage);}catch(OperationCanceledException){Status.Text="已取消";}catch(Exception e){Status.Text=e.Message;}}
+    async void Read(object sender,RoutedEventArgs e)=>await Run(0);
+    async void Track(object sender,RoutedEventArgs e)=>await Run(1);
+    async void Generate(object sender,RoutedEventArgs e)=>await Run(2);
+    void Redraw(object sender,RoutedEventArgs e)=>Draw();
+    void Draw(){
+        if(pixels.Length==0||Slice.Value<offset[2]||Slice.Value>=offset[2]+nz)return;
+        bool proj=Projection.IsChecked==true;
+        int height=proj?nz:ny,z=(int)Slice.Value-offset[2];
+        int[] pix=new int[nx*height];
+        for(int i=0;i<pix.Length;i++)pix[i]=(proj?mip[i]:pixels[z*nx*ny+i])*65793;
+        if(!proj&&Labels.IsChecked==true&&labels.Length!=0)
+            for(int i=0;i<pix.Length;i++){
+                int tag=labels[z*nx*ny+i];
+                if(tag>0)pix[i]=((pix[i]&0xfefefe)>>1)+((ColorsByLabel[tag]&0xfefefe)>>1);
+            }
+        void Dot(double[] p,int color,int r){
+            if(!proj&&Math.Abs(p[2]-Slice.Value)>2.5)return;
+            int x=(int)Math.Round(p[0]-offset[0]),y=(int)Math.Round(proj?nz-1-p[2]+offset[2]:p[1]-offset[1]);
+            for(int j=Math.Max(0,y-r);j<=Math.Min(height-1,y+r);j++)
+                for(int i=Math.Max(0,x-r);i<=Math.Min(nx-1,x+r);i++)pix[j*nx+i]=color;
+        }
+        foreach(var p in line)Dot(p,0x02efdb,2);
+        foreach(var b in rows){
+            foreach(var p in b.Path)Dot(p,b.Include?0xff8d15:0xaab2cf,1);
+            Dot(b.Path[^1],b.Include?0xffcb15:0xffffff,2);
+        }
+        foreach(var text in new[]{Up.Text,Down.Text,Targets.Text})
+            try{foreach(var p in Guides(text))Dot(p.Select(v=>(double)v).ToArray(),0xff4260,1);}catch(Exception){}
+        Preview.Source=BitmapSource.Create(nx,height,96,96*pitch[0]/pitch[proj?2:1],PixelFormats.Bgr32,null,pix,nx*4);
+        Location.Text=proj?"冠状最大密度投影 · 仅供空间定位":$"轴向层 {Slice.Value:F0}    /    {offset[2]+nz-1}";
+    }
+    void Scroll(object sender,MouseWheelEventArgs e){Projection.IsChecked=false;Slice.Value+=Math.Sign(e.Delta);Draw();}
+    void Place(object sender,MouseButtonEventArgs e){
+        if(Projection.IsChecked==true||pixels.Length==0)return;
+        var p=e.GetPosition(Preview);
+        int x=(int)(p.X*nx/Preview.ActualWidth),y=(int)(p.Y*ny/Preview.ActualHeight);
+        if(x<0||x>=nx||y<0||y>=ny)return;
+        var box=Mode.SelectedIndex switch{0=>Up,1=>Down,_=>Targets};
+        box.Text=(box.Text.TrimEnd()+Environment.NewLine+$"{x+offset[0]},{y+offset[1]},{(int)Slice.Value}").Trim();
+        box.ScrollToEnd();
+    }
+    void Keep(object sender,RoutedEventArgs e){
+        var s=string.Join(Environment.NewLine,rows.Where(r=>r.Include).Select(r=>Coordinates(r.Path[^1])));
+        if(s.Length!=0){Targets.Text=s;Status.Text="终点已复制到左侧。修改后请重新追踪。";}
+    }
+    void Locate(object sender,MouseButtonEventArgs e){
+        if(Branches.SelectedItem is not Row b)return;
+        Projection.IsChecked=false;Slice.Value=Math.Round(b.Path[^1][2]);Draw();
+        Detail.Text=$"{b.Name}  ·  终点 {Coordinates(b.Path[^1])}";
+    }
+    void Cardio(object sender,RoutedEventArgs e)=>MainWindow.OpenCtaGraph(Path.Combine(model,"whole","cardio.eon"));
+    void Folder(object sender,RoutedEventArgs e)=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(model){UseShellExecute=true});
+    async Task Mesh(string name){
+        try{await ((SuiteWindow)SuiteModule.Open("mesh",Path.Combine(model,"mesh",name+".msh"))).RunAxialMesh();}
+        catch(Exception e){Status.Text=e.Message;}
+    }
+    async void Fluid(object sender,RoutedEventArgs e)=>await Mesh("fluid");
+    async void Solid(object sender,RoutedEventArgs e)=>await Mesh("solid");
+    void Sim(object sender,RoutedEventArgs e)=>SuiteModule.Open("sim",Path.Combine(model,"case.yaml"));
+    internal static async Task Check(string root,string config,bool solve)
+    {
+        if(Directory.Exists(root))throw new IOException("测试目录已存在");
+        Directory.CreateDirectory(root);
+        var spec=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(config));
+        string Field(string key)=>spec.GetProperty(key).GetString()!;
+        var study=Field("study");
+        var view=new AortaWindow(root,study,Hash(File.ReadAllBytes(Path.Combine(study,"axial.json"))),
+            [],Field("input"),Field("series"));
+        view.Show();view.Bounds.Text=Field("box");
+        await view.Job(0);
+        view.Up.Text=Field("proximal");view.Down.Text=Field("distal");view.Targets.Text=Field("targets");
+        await view.Job(1);
+        foreach(var i in spec.GetProperty("select").EnumerateArray())view.rows[i.GetInt32()-1].Include=true;
+        view.Branches.Items.Refresh();view.Merge.IsChecked=true;
+        await view.Job(2);
+        await MainWindow.CaptureWorkflow((FrameworkElement)view.Content,root,"aorta");
+        File.WriteAllLines(Path.Combine(root,"outputs.txt"),[view.volume,view.trace,view.model]);
+        var g=Graph.Load(Path.Combine(view.model,"whole","cardio.eon"));
+        await TreeRun.Run(TreeRun.Compile(g),g.Export(),Path.Combine(root,"trial"),default);
+        var rows=File.ReadAllLines(Path.Combine(root,"trial","ports.csv"));
+        if(rows.Length!=201||rows.Skip(1).Any(row=>row.Split(',').Any(v=>!double.IsFinite(BoundarySignal.Number(v)))))
+            throw new InvalidDataException("1D 联合试算失败");
+        foreach(var part in solve?new[]{"fluid","solid","fsi"}:new[]{"fluid","solid"}){
+            var page=(SuiteWindow)(part=="fsi"?SuiteModule.Open("sim",Path.Combine(view.model,"case.yaml")):
+                  SuiteModule.Open("mesh",Path.Combine(view.model,"mesh",part+".msh")));
+            await page.CheckDomain(root,part);
+            page.Close();
+        }
+        File.WriteAllText(Path.Combine(root,"passed.txt"),view.Status.Text);
+        view.Close();
+    }
+}

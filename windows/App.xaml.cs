@@ -41,7 +41,11 @@ public partial class App : Application
             }
             if(e.Args is ["--workspace",var key])module=SuiteModule.All.Single(x=>x.Key==key);
             if(module!=null&&module.Key!="cardio"){
-                if(e.Args is ["--axial-check",var local,..]&&module.Key=="image"){
+                if(e.Args is ["--aorta-check",var dest,var spec,..]&&module.Key=="image"){
+                    ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                    await AortaWindow.Check(Path.GetFullPath(dest),spec,e.Args.Contains("--solve"));
+                    Shutdown(0);
+                }else if(e.Args is ["--axial-check",var local,..]&&module.Key=="image"){
                     ShutdownMode=ShutdownMode.OnExplicitShutdown;
                     var arg=e.Args[2..].Where(s=>s!="--solve").ToArray();
                     await AxialWindow.Check(Path.GetFullPath(local),arg.ElementAtOrDefault(0)??"",
@@ -123,7 +127,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--axial-check" or "--cta-check" or "--render-check" or "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--aorta-check" or "--axial-check" or "--cta-check" or "--render-check" or "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

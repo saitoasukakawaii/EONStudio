@@ -23,6 +23,7 @@ internal partial class AxialWindow:Window
     string[] paths=[];
     CancellationTokenSource? work;
     bool loading,reopened;
+    readonly Stack<string> history=new();
     record Choice(int Id,int Z,string Text,int X,int Y)
     {
         public override string ToString()=>Text;
@@ -61,7 +62,7 @@ internal partial class AxialWindow:Window
     }
     void Clear()
     {
-        study="";Stale();Build.IsEnabled=Folder.IsEnabled=false;
+        history.Clear();study="";Stale();Whole.IsEnabled=Build.IsEnabled=Folder.IsEnabled=false;
         gray=[];labels=[];approved.Clear();filled.Clear();focus=null;
         Bridges.ItemsSource=Clots.ItemsSource=null;Connect.IsEnabled=false;
         Connect.IsChecked=false;Picture.Source=null;Empty.Visibility=Visibility.Visible;
@@ -140,7 +141,7 @@ internal partial class AxialWindow:Window
             Bridges.ItemsSource=candidates;Clots.ItemsSource=clot;
             Stats.Text=$"双腔匹配 {nz-filled.Count} / {nz} 层  ·  插值 {filled.Count} 层  ·  候选交通口 {candidates.Count} 处  ·  低增强候选 {clot.Count} 处\n腔间灰度差中位数 {meta.GetProperty("median_contrast_hu").GetDouble():F1} HU。请核对腔别。";
             Empty.Visibility=Visibility.Collapsed;
-            study=folder;Folder.IsEnabled=Build.IsEnabled=true;
+            study=folder;Whole.IsEnabled=Folder.IsEnabled=Build.IsEnabled=true;
         }finally{loading=false;}
         Bridges.IsEnabled=candidates.Count>0;
         Clots.IsEnabled=clot.Count>0;
@@ -148,6 +149,44 @@ internal partial class AxialWindow:Window
         if(candidates.Count>0)Bridges.SelectedIndex=0;
         else if(clot.Count>0)Clots.SelectedIndex=0;
         Status.Text="已载入分析。请用右侧列表定位候选，关闭标签对照灰度。默认独立双腔，无自动破口。";
+    }
+    void Expand(object sender,RoutedEventArgs e)
+    {
+        if(work!=null||study=="")return;
+        new AortaWindow(root,study,studyDigest,approved.ToArray(),input,Series.Text){Owner=this}.ShowDialog();
+    }
+    void RestoreEdit(string path)
+    {
+        int z=(int)Slice.Value;
+        var stack=history.ToArray();
+        Clear();
+        foreach(var f in stack.Reverse())history.Push(f);
+        LoadStudy(path);Slice.Value=z;Draw();
+        Status.Text="已载入修订记录。请重新确认需要打通的交通口。";
+    }
+    void UndoEdit(object sender,RoutedEventArgs e)
+    {
+        if(work!=null||!history.TryPop(out var f))return;
+        try{RestoreEdit(f);}catch(Exception ex){Status.Text=ex.Message;}
+    }
+    async void CorrectAt(object sender,MouseButtonEventArgs e)
+    {
+        if(Tool.SelectedIndex<1||work!=null||study=="")return;
+        var p=e.GetPosition(Picture);
+        var scale=Math.Min(Picture.ActualWidth/nx,Picture.ActualHeight/ny);
+        var x=(int)Math.Floor((p.X-Picture.ActualWidth*.5)/scale+nx*.5);
+        var y=(int)Math.Floor((p.Y-Picture.ActualHeight*.5)/scale+ny*.5);
+        if(x<0||x>=nx||y<0||y>=ny)return;
+        using var cts=work=new();
+        Body.IsEnabled=Build.IsEnabled=Whole.IsEnabled=Analyze.IsEnabled=false;Stop.Visibility=Visibility.Visible;
+        try{
+            double[][] edits=[[Tool.SelectedIndex,x,y,Slice.Value,BoundarySignal.Number(BrushRadius.Text)]];
+            var dir=NewFolder("Correction");
+            Status.Text="正在应用局部校正…";
+            await SuiteRunner.Execute(dir,new{module="correct",study,digest=studyDigest,edits},cts.Token);
+            history.Push(study);RestoreEdit(dir);
+        }catch(Exception ex){Status.Text=ex.Message;}
+        finally{work=null;Body.IsEnabled=true;Analyze.IsEnabled=!reopened;Whole.IsEnabled=Build.IsEnabled=study!="";Stop.Visibility=Visibility.Collapsed;}
     }
     void FocusBridge(object sender,SelectionChangedEventArgs e)
     {
@@ -196,7 +235,7 @@ internal partial class AxialWindow:Window
         if(work!=null)return;
         using var cts=work=new();
         Stop.Visibility=Visibility.Visible;
-        Body.IsEnabled=Analyze.IsEnabled=Build.IsEnabled=false;
+        Body.IsEnabled=Analyze.IsEnabled=Whole.IsEnabled=Build.IsEnabled=false;
         try{
             if(build){
                 Stale();Status.Text="正在划分流固网格、复核界面节点并编译 1D 工程…";
@@ -230,7 +269,7 @@ internal partial class AxialWindow:Window
                     wall=BoundarySignal.Number(Wall.Text),flap=BoundarySignal.Number(Flap.Text),swap=Swap.IsChecked==true},cts.Token);
                 LoadStudy(dest);
             }
-        }finally{work=null;Stop.Visibility=Visibility.Collapsed;Body.IsEnabled=true;Analyze.IsEnabled=!reopened;Build.IsEnabled=study!="";}
+        }finally{work=null;Stop.Visibility=Visibility.Collapsed;Body.IsEnabled=true;Analyze.IsEnabled=!reopened;Whole.IsEnabled=Build.IsEnabled=study!="";}
     }
     async Task Run(bool build)
     {

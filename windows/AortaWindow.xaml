@@ -1,0 +1,80 @@
+<Window x:Class="EONStudio.AortaWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="EONMedImage · 主动脉与侧支" Width="1320" Height="870" MinWidth="1040" MinHeight="700"
+ FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="#192B49" Background="#F4F7FB" WindowStartupLocation="CenterOwner">
+ <Window.Resources><ResourceDictionary>
+  <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NativeTheme.xaml"/></ResourceDictionary.MergedDictionaries>
+  <Style x:Key="Box" TargetType="Border"><Setter Property="Padding" Value="15"/><Setter Property="Background" Value="White"/>
+   <Setter Property="BorderBrush" Value="#DCE6F4"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/></Style>
+  <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="#506689"/><Setter Property="Margin" Value="0,7"/></Style>
+ </ResourceDictionary></Window.Resources>
+ <DockPanel>
+  <Border DockPanel.Dock="Top" Background="White" Padding="16,12"><DockPanel>
+   <Button x:Name="Stop" DockPanel.Dock="Right" Content="取消计算" Visibility="Collapsed" Click="Cancel"/>
+   <TextBlock Text="EONMedImage    /    主动脉与侧支" Foreground="#047F78" FontWeight="Bold" FontSize="18" VerticalAlignment="Center"/>
+  </DockPanel></Border>
+  <Border DockPanel.Dock="Bottom" Padding="18,10" Background="White"><TextBlock x:Name="Status" TextWrapping="Wrap" Text="选择同一期 CT 的大范围裁剪框。按与双腔段相同的序列号及坐标输入。"/></Border>
+  <Grid Margin="12" x:Name="Body">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="276"/><ColumnDefinition Width="*"/><ColumnDefinition Width="318"/></Grid.ColumnDefinitions>
+   <Border Style="{StaticResource Box}"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+    <TextBlock Text="01   影像范围" Style="{StaticResource HeadingStyle}"/>
+    <UniformGrid Columns="2" Margin="0,6,0,0"><Button Content="导入定位" Click="LoadGuide"/><Button Content="保存定位" Click="SaveGuide"/></UniformGrid>
+    <DockPanel Margin="0,8"><Button Content="CT 目录" Click="Choose"/><TextBlock Text=" 序列 " VerticalAlignment="Center"/><TextBox x:Name="Series"/></DockPanel>
+    <TextBlock Text="X、Y、Z 起止值 · 不含右端" Style="{StaticResource Caption}"/>
+    <TextBox x:Name="Bounds" Margin="0,4"/>
+    <Button Content="载入并核对双腔段" Style="{StaticResource Outline}" Click="Read"/>
+    <TextBlock Text="02   主干与侧支定位" Style="{StaticResource HeadingStyle}" Margin="0,15,0,0"/>
+    <TextBlock Text="在轴向图上点选，或输入序列中的 X,Y,Z。每行一个点，层号从 0 开始。可直接改写或删除坐标。" Style="{StaticResource Hint}"/>
+    <ComboBox x:Name="Mode" SelectedIndex="0"><ComboBoxItem>近端 · 从入口到弓顶</ComboBoxItem><ComboBoxItem>远端 · 到腹主动脉末端</ComboBoxItem><ComboBoxItem>侧支 · 追加终点</ComboBoxItem></ComboBox>
+    <TextBlock Text="近端入口及途经点" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
+    <TextBox x:Name="Up" Height="54" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+    <TextBlock Text="远端途经点及出口" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
+    <TextBox x:Name="Down" Height="44" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+    <TextBlock Text="侧支终点 · 留空自动搜索" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
+    <TextBox x:Name="Targets" Height="85" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+    <UniformGrid Columns="2" Margin="0,6">
+     <StackPanel><TextBlock Text="造影下限 HU" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="190"/></StackPanel>
+     <StackPanel Margin="5,0,0,0"><TextBlock Text="主干步长 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Step" Text="3"/></StackPanel>
+    </UniformGrid>
+    <Button x:Name="Trace" Content="追踪主干与侧支" Click="Track" IsEnabled="False" Style="{StaticResource Primary}"/>
+   </StackPanel></ScrollViewer></Border>
+   <Border Grid.Column="1" Style="{StaticResource Box}" Margin="10,0"><DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+     <CheckBox DockPanel.Dock="Right" x:Name="Projection" Content="冠状投影" Click="Redraw"/>
+     <CheckBox DockPanel.Dock="Right" x:Name="Labels" Content="模型标签" Click="Redraw" Margin="0,0,8,0" IsEnabled="False"/>
+     <TextBlock Text="路径复核" Style="{StaticResource HeadingStyle}"/>
+    </DockPanel>
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+     <Slider x:Name="Slice" ValueChanged="Redraw" IsSnapToTickEnabled="True" TickFrequency="1"/>
+     <TextBlock x:Name="Location" Style="{StaticResource Hint}"/>
+     <TextBlock Text="青色为主干，橙色为勾选支路，灰色为其他候选。滚轮翻层，切回轴向后可点选定位。" Style="{StaticResource Hint}"/>
+     <TextBlock Text="轴向模型 · 绿 / 橙为暂定真 / 假腔，紫为瓣，蓝为壁，青为延伸段，黄为侧支，粉为低增强候选。" Style="{StaticResource Hint}"/>
+    </StackPanel>
+    <Grid Background="#101824" MouseWheel="Scroll"><Image x:Name="Preview" Stretch="Uniform" MouseLeftButtonDown="Place"/></Grid>
+   </DockPanel></Border>
+   <Border Grid.Column="2" Style="{StaticResource Box}"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+    <TextBlock Text="03   复核候选分支" Style="{StaticResource HeadingStyle}"/>
+    <TextBlock Text="双击分支行定位到终点。选取需要的侧支，可调整半径。候选编号不表示解剖名称。" Style="{StaticResource Hint}"/>
+    <DataGrid x:Name="Branches" Height="235" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" HeadersVisibility="Column" MouseDoubleClick="Locate" RowHeight="30">
+     <DataGrid.Columns>
+      <DataGridCheckBoxColumn Header="加入" Binding="{Binding Include, UpdateSourceTrigger=PropertyChanged}" Width="45"/>
+      <DataGridTextColumn Header="分支" IsReadOnly="True" Binding="{Binding Name}" Width="48"/>
+      <DataGridTextColumn Header="长 mm" IsReadOnly="True" Binding="{Binding Length}" Width="62"/>
+      <DataGridTextColumn Header="半径 mm" Binding="{Binding Radius, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+     </DataGrid.Columns>
+    </DataGrid>
+    <Button Content="将勾选终点转为可编辑坐标" Style="{StaticResource Outline}" Click="Keep" Margin="0,6"/>
+    <TextBlock x:Name="Detail" Style="{StaticResource Hint}"/>
+    <CheckBox x:Name="Merge" Click="InvalidateModel"><TextBlock TextWrapping="Wrap" Width="219" Text="接受双腔段两端汇合的建模假设"/></CheckBox>
+    <TextBlock Style="{StaticResource Hint}" Text="局部段之外使用单腔近似。确认汇合将改变拓扑，不能据此认定真实破口。"/>
+    <Button x:Name="Build" Click="Generate" Content="生成 1D 与流固网格" Style="{StaticResource Primary}" IsEnabled="False"/>
+    <StackPanel x:Name="Buttons" IsEnabled="False" Margin="0,8">
+     <Button Content="EONCardio · 联合网络" Click="Cardio" Margin="0,3"/>
+     <UniformGrid Columns="2"><Button Content="流体网格" Click="Fluid"/><Button Content="固体网格" Click="Solid"/></UniformGrid>
+     <Button Content="EONSim · 流固试算" Click="Sim" Margin="0,3"/>
+     <Button Content="结果目录" Click="Folder"/>
+    </StackPanel>
+   </StackPanel></ScrollViewer></Border>
+  </Grid>
+ </DockPanel>
+</Window>
