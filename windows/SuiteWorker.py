@@ -301,7 +301,7 @@ def aorta_job(req):
         aorta.prepare(image,study,Path.cwd(),box[::2])
     elif stage=="aorta":
         aorta.track_cached(req["source"],study,Path.cwd(),req["proximal"],req["distal"],
-                           req["targets"],req["step"],req["low"],req["depth"],req.get("children",[]))
+                           req["targets"],req["step"],req["low"],req["depth"],req.get("children",[]),req.get("organs",[]))
     else:
         src=Path(req["source"])/"routes.json"
         if src.stat().st_size>8000000:
@@ -310,7 +310,14 @@ def aorta_job(req):
         if hashlib.sha256(raw).hexdigest()!=req["routeDigest"]:
             raise ValueError("复核后的路径已改变")
         routes=json.loads(raw)
+        pockets={}
+        for key,*values in req.get('pockets',[]):
+            if key not in req["selected"] or key in pockets or len(values)!=4:
+                raise ValueError("双腔支路必须已勾选，每支限一段，需提供三处里程和侧向")
+            pockets[key]=values
         for branch in routes["branches"]:
+            if branch['id'] in pockets:
+                branch['pocket']=pockets[branch['id']]
             branch["radius"]=req["radii"][branch["id"]-1]
             name=req["names"][branch["id"]-1].strip()
             if not 1<=len(name)<=60:
@@ -318,7 +325,8 @@ def aorta_job(req):
             if name!=branch["name"]:
                 branch.update(proposed_name=branch["name"],name=name,name_status="edited")
         from eonmedimage.vascular.mural import load_selection
-        clot=load_selection(req["study"],study,req["clots"],req["modulus"])
+        clot=load_selection(req["study"],study,req["clots"],req["modulus"],
+            req.get("clotDensity",1060.),req.get("clotPoisson",.43),req.get("clotLaw","linear"),req.get("attach",0.))
         report=aorta_mesh.generate(study,routes,Path.cwd(),selected=req["selected"],approved=req["approved"],
                             ends=req["ends"],clot=clot)
         aorta_mesh.voxelize(Path.cwd(),req["volume"],routes["low"])
@@ -330,7 +338,8 @@ def aorta_job(req):
         save("paths.json",routes)
         save("lumen-tracks.json",dict(main=routes['lumen'],branches=[
             dict(id=b["id"],parent=b.get("parent",0),name=b["name"],status=b["name_status"],
-                 source_hint=b["source_hint"],lumen=b["lumen"]) for b in routes["branches"] if b["id"] in req["selected"]]))
+                 endpoint=b.get("endpoint"),source_hint=b["source_hint"],lumen=b["lumen"])
+                 for b in routes["branches"] if b["id"] in req["selected"]]))
 
 
 def mesh_job(req):
@@ -359,6 +368,10 @@ def mesh_job(req):
                 if material.stat().st_size>4000000:
                     raise ValueError("附壁材料映射过大")
                 shutil.copyfile(material,material.name)
+                for name in ("thrombus-full.npz","thrombus-full.obj"):
+                    ref=path.with_name(name)
+                    if ref.is_file() and ref.stat().st_size<=64*1024**2:
+                        shutil.copyfile(ref,name)
             save("eonmesh.json",recipe)
             build_bundle(Path.cwd())
             view=field_job("mesh/solid.msh",True)

@@ -25,7 +25,7 @@
     <Button Content="载入并核对双腔段" Style="{StaticResource Outline}" Click="Read"/>
     <TextBlock Text="02   主干与侧支定位" Style="{StaticResource HeadingStyle}" Margin="0,15,0,0"/>
     <TextBlock Text="在轴向图上点选，或输入序列中的 X,Y,Z。每行一个点，层号从 0 开始。可直接改写或删除坐标。" Style="{StaticResource Hint}"/>
-    <ComboBox x:Name="Mode" SelectedIndex="0"><ComboBoxItem>近端 · 从入口到弓顶</ComboBoxItem><ComboBoxItem>远端 · 到腹主动脉末端</ComboBoxItem><ComboBoxItem>侧支 · 追加终点</ComboBoxItem></ComboBox>
+    <ComboBox x:Name="Mode" SelectedIndex="0"><ComboBoxItem>近端 · 从入口到弓顶</ComboBoxItem><ComboBoxItem>远端 · 到腹主动脉末端</ComboBoxItem><ComboBoxItem>侧支 · 追加终点</ComboBoxItem><ComboBoxItem>器官 · 左肾门</ComboBoxItem><ComboBoxItem>器官 · 右肾门</ComboBoxItem><ComboBoxItem>器官 · 肝门</ComboBoxItem><ComboBoxItem>器官 · 脾门</ComboBoxItem><ComboBoxItem>器官 · 肠系膜</ComboBoxItem></ComboBox>
     <TextBlock Text="近端入口及途经点" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
     <TextBox x:Name="Up" Height="54" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
     <TextBlock Text="远端途经点及出口" Style="{StaticResource Caption}" Margin="0,6,0,2"/>
@@ -36,6 +36,9 @@
     <TextBlock Text="指定子支 · 父编号,X,Y,Z" Style="{StaticResource Caption}"/>
     <TextBox x:Name="ChildrenBox" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
     <TextBlock Text="留空按所选层级搜索。填写后只追踪指定子支，父支须先于子支。" Style="{StaticResource Hint}"/>
+    <TextBlock Text="器官终点 · 编号,X,Y,Z" Style="{StaticResource Caption}"/>
+    <TextBox x:Name="Organs" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+    <TextBlock Text="在上方切换点选模式。1 左肾门，2 右肾门，3 肝门，4 脾门，5 肠系膜。白框点用于辅助命名。" Style="{StaticResource Hint}"/>
     <UniformGrid Columns="2" Margin="0,6">
      <StackPanel><TextBlock Text="造影下限 HU" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="190"/></StackPanel>
      <StackPanel Margin="5,0,0,0"><TextBlock Text="主干步长 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Step" Text="3"/></StackPanel>
@@ -76,12 +79,21 @@
      <ComboBox x:Name="StartEnd" SelectedIndex="0" Margin="0,0,3,0"><ComboBoxItem>近端待核</ComboBoxItem><ComboBoxItem>近端盲闭</ComboBoxItem><ComboBoxItem>延续至入口</ComboBoxItem></ComboBox>
      <ComboBox x:Name="StopEnd" SelectedIndex="0"><ComboBoxItem>远端待核</ComboBoxItem><ComboBoxItem>远端盲闭</ComboBoxItem><ComboBoxItem>延续至出口</ComboBoxItem></ComboBox>
     </UniformGrid>
-    <TextBlock Text="绿、橙点为双腔追踪，黄框为候选。仅局部窗口已确认的开口进入求解。盲闭按连续证据截断，延续将隔膜外推至切面。侧支双腔仅显示追踪证据。" Style="{StaticResource Hint}"/>
+    <TextBlock Text="绿、橙点表示暂定双腔，黄框为信号变化。证据不会自动打通。主干盲闭按连续证据截断，延续将隔膜外推至切面。" Style="{StaticResource Hint}"/>
+    <TextBlock Text="末级侧支双腔 · 复核后填写" Style="{StaticResource Caption}"/>
+    <TextBox x:Name="Pockets" Height="44" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+    <TextBlock Text="每行填支号,起点%,开口%,终点%,侧向。例 6,25,50,80,1 按开口至末端里程建模，假腔两端盲闭。0 据追踪定向，±1 或 ±2 沿截面两轴指定。请核对轴向标签。留空保持单腔。" Style="{StaticResource Hint}"/>
     <UniformGrid Columns="2">
      <StackPanel Margin="0,0,4,0"><TextBlock Text="纳入固体的候选号" Style="{StaticResource Caption}"/><TextBox x:Name="ClotIds"/></StackPanel>
      <StackPanel><TextBlock Text="血栓模量 Pa" Style="{StaticResource Caption}"/><TextBox x:Name="Modulus" Text="75000"/></StackPanel>
     </UniformGrid>
-    <TextBlock Text="仅填已复核的局部编号，如 2,4。留空不建血栓。仅模拟可附壁部分，模量为示例值，密度、泊松比与壁共用。" Style="{StaticResource Hint}"/>
+    <UniformGrid Columns="2" Margin="0,5">
+     <StackPanel Margin="0,0,4,0"><TextBlock Text="密度 kg/m³" Style="{StaticResource Caption}"/><TextBox x:Name="ClotDensity" Text="1060"/></StackPanel>
+     <StackPanel><TextBlock Text="泊松比" Style="{StaticResource Caption}"/><TextBox x:Name="ClotPoisson" Text="0.43"/></StackPanel>
+     <StackPanel Margin="0,4,4,0"><TextBlock Text="血栓本构" Style="{StaticResource Caption}"/><ComboBox x:Name="ClotLaw" SelectedIndex="0"><ComboBoxItem>线弹性</ComboBoxItem><ComboBoxItem>Neo-Hookean</ComboBoxItem><ComboBoxItem>StVK</ComboBoxItem></ComboBox></StackPanel>
+     <StackPanel Margin="0,4,0,0"><TextBlock Text="附壁补接上限 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Attach" Text="0"/></StackPanel>
+    </UniformGrid>
+    <TextBlock Text="只填已复核候选号，留空跳过。材料值为示例。补接 0 关闭，最大 2 mm，仅在确认附壁后启用。保留原体素实体与耦合近似两份几何。" Style="{StaticResource Hint}"/>
     <Button x:Name="Build" Click="Generate" Content="生成 1D 与流固网格" Style="{StaticResource Primary}" IsEnabled="False"/>
     <StackPanel x:Name="Buttons" IsEnabled="False" Margin="0,8">
      <Button Content="EONCardio · 联合网络" Click="Cardio" Margin="0,3"/>
