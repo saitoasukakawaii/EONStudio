@@ -36,9 +36,10 @@
     <TextBlock Text="指定子支 · 父编号,X,Y,Z" Style="{StaticResource Caption}"/>
     <TextBox x:Name="ChildrenBox" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
     <TextBlock Text="留空按所选层级搜索。填写后只追踪指定子支，父支须先于子支。" Style="{StaticResource Hint}"/>
-    <TextBlock Text="器官终点 · 编号,X,Y,Z" Style="{StaticResource Caption}"/>
+    <CheckBox x:Name="AutoOrgans" IsChecked="True" Content="自动识别器官终点候选" Margin="0,6,0,4"/>
+    <TextBlock Text="器官终点校正 · 编号,X,Y,Z" Style="{StaticResource Caption}"/>
     <TextBox x:Name="Organs" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
-    <TextBlock Text="在上方切换点选模式。1 左肾门，2 右肾门，3 肝门，4 脾门，5 肠系膜。白框点用于辅助命名。" Style="{StaticResource Hint}"/>
+    <TextBlock Text="1 左肾门，2 右肾门，3 肝门，4 脾门，5 肠系膜。蓝点为自动候选。上方选择器官再点图，白框点优先于同器官自动结果。" Style="{StaticResource Hint}"/>
     <UniformGrid Columns="2" Margin="0,6">
      <StackPanel><TextBlock Text="造影下限 HU" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="190"/></StackPanel>
      <StackPanel Margin="5,0,0,0"><TextBlock Text="主干步长 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Step" Text="3"/></StackPanel>
@@ -74,15 +75,16 @@
     <TextBlock x:Name="Detail" Style="{StaticResource Hint}"/>
     <TextBlock Text="04   假腔端部与附壁材料" Style="{StaticResource HeadingStyle}"/>
     <TextBlock x:Name="Evidence" Style="{StaticResource Hint}"/>
+    <TextBlock Text="跳转器官终点、双腔、破口及盲端候选" Style="{StaticResource Caption}"/>
     <ComboBox x:Name="Events" SelectionChanged="LocateEvent" Margin="0,0,0,6" ToolTip="定位信号变化，仅供复核，不会自动打通"/>
     <UniformGrid Columns="2">
      <ComboBox x:Name="StartEnd" SelectedIndex="0" Margin="0,0,3,0"><ComboBoxItem>近端待核</ComboBoxItem><ComboBoxItem>近端盲闭</ComboBoxItem><ComboBoxItem>延续至入口</ComboBoxItem></ComboBox>
      <ComboBox x:Name="StopEnd" SelectedIndex="0"><ComboBoxItem>远端待核</ComboBoxItem><ComboBoxItem>远端盲闭</ComboBoxItem><ComboBoxItem>延续至出口</ComboBoxItem></ComboBox>
     </UniformGrid>
     <TextBlock Text="绿、橙点表示暂定双腔，黄框为信号变化。证据不会自动打通。主干盲闭按连续证据截断，延续将隔膜外推至切面。" Style="{StaticResource Hint}"/>
-    <TextBlock Text="末级侧支双腔 · 复核后填写" Style="{StaticResource Caption}"/>
+    <TextBlock Text="多级侧支双腔 · 复核后填写" Style="{StaticResource Caption}"/>
     <TextBox x:Name="Pockets" Height="44" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
-    <TextBlock Text="每行填支号,起点%,开口%,终点%,侧向。例 6,25,50,80,1 按开口至末端里程建模，假腔两端盲闭。0 据追踪定向，±1 或 ±2 沿截面两轴指定。请核对轴向标签。留空保持单腔。" Style="{StaticResource Hint}"/>
+    <TextBlock Text="每行填支号,起点%,各破口%,终点%,侧向。例 7,24,44,64,86,2 为两个破口。起点 0 要求父支两腔分别接续，例 16,0,52,82,0。其余近端及所有远端盲闭。侧向 0 自动，±1 或 ±2 为手动。留空保持单腔。" Style="{StaticResource Hint}"/>
     <UniformGrid Columns="2">
      <StackPanel Margin="0,0,4,0"><TextBlock Text="纳入固体的候选号" Style="{StaticResource Caption}"/><TextBox x:Name="ClotIds"/></StackPanel>
      <StackPanel><TextBlock Text="血栓模量 Pa" Style="{StaticResource Caption}"/><TextBox x:Name="Modulus" Text="75000"/></StackPanel>

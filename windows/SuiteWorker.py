@@ -301,7 +301,8 @@ def aorta_job(req):
         aorta.prepare(image,study,Path.cwd(),box[::2])
     elif stage=="aorta":
         aorta.track_cached(req["source"],study,Path.cwd(),req["proximal"],req["distal"],
-                           req["targets"],req["step"],req["low"],req["depth"],req.get("children",[]),req.get("organs",[]))
+                           req["targets"],req["step"],req["low"],req["depth"],req.get("children",[]),
+                           req.get("organs",[]),auto_organs=req.get("autoOrgans",True))
     else:
         src=Path(req["source"])/"routes.json"
         if src.stat().st_size>8000000:
@@ -312,8 +313,8 @@ def aorta_job(req):
         routes=json.loads(raw)
         pockets={}
         for key,*values in req.get('pockets',[]):
-            if key not in req["selected"] or key in pockets or len(values)!=4:
-                raise ValueError("双腔支路必须已勾选，每支限一段，需提供三处里程和侧向")
+            if key not in req["selected"] or key in pockets or not 3<=len(values)<=11:
+                raise ValueError("双腔支路必须已勾选。每支一行，填写起点、各破口、终点和侧向")
             pockets[key]=values
         for branch in routes["branches"]:
             if branch['id'] in pockets:
@@ -336,7 +337,7 @@ def aorta_job(req):
         if topo["1"]["components"]!=report["inlets"] or topo["2"]["components"]!=report["outlets"]:
             raise ValueError("重读网格后的出入口数目与 1D 工程不一致")
         save("paths.json",routes)
-        save("lumen-tracks.json",dict(main=routes['lumen'],branches=[
+        save("lumen-tracks.json",dict(main=routes['lumen'],automatic_organs=routes['automatic_organs'],branches=[
             dict(id=b["id"],parent=b.get("parent",0),name=b["name"],status=b["name_status"],
                  endpoint=b.get("endpoint"),source_hint=b["source_hint"],lumen=b["lumen"])
                  for b in routes["branches"] if b["id"] in req["selected"]]))
