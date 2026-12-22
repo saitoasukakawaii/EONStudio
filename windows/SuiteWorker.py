@@ -302,7 +302,7 @@ def aorta_job(req):
     elif stage=="aorta":
         aorta.track_cached(req["source"],study,Path.cwd(),req["proximal"],req["distal"],
                            req["targets"],req["step"],req["low"],req["depth"],req.get("children",[]),
-                           req.get("organs",[]),auto_organs=req.get("autoOrgans",True))
+                           req.get("organs",[]),auto_organs=req.get("autoOrgans",True),history=req.get("history"))
     else:
         src=Path(req["source"])/"routes.json"
         if src.stat().st_size>8000000:
@@ -316,11 +316,11 @@ def aorta_job(req):
             if key not in req["selected"] or key in pockets or not 3<=len(values)<=11:
                 raise ValueError("双腔支路必须已勾选。每支一行，填写起点、各破口、终点和侧向")
             pockets[key]=values
-        for branch in routes["branches"]:
+        for order,branch in enumerate(routes["branches"]):
             if branch['id'] in pockets:
                 branch['pocket']=pockets[branch['id']]
-            branch["radius"]=req["radii"][branch["id"]-1]
-            name=req["names"][branch["id"]-1].strip()
+            branch["radius"]=req["radii"][order]
+            name=req["names"][order].strip()
             if not 1<=len(name)<=60:
                 raise ValueError("分支名称需为 1 至 60 个字符")
             if name!=branch["name"]:
@@ -338,9 +338,11 @@ def aorta_job(req):
             raise ValueError("重读网格后的出入口数目与 1D 工程不一致")
         save("paths.json",routes)
         feeds={b['id']:b['feed'] for b in report['branches']}
-        save("lumen-tracks.json",dict(main=routes['lumen'],automatic_organs=routes['automatic_organs'],branches=[
+        save("lumen-tracks.json",dict(main=routes['lumen'],association=routes.get("association"),
+            automatic_organs=routes['automatic_organs'],branches=[
             dict(id=b["id"],parent=b.get("parent",0),name=b["name"],status=b["name_status"],
                  junction_evidence=b["junction_evidence"],modeled_feed=feeds[b["id"]],
+                 bone=b.get("bone"),lineage=b.get("lineage"),previous_parent=b.get("previous_parent"),
                  suggested_pocket=b["suggested_pocket"],modeled_pocket=b.get("pocket"),
                  endpoint=b.get("endpoint"),source_hint=b["source_hint"],lumen=b["lumen"])
                  for b in routes["branches"] if b["id"] in req["selected"]]))

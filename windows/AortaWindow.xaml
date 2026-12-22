@@ -37,6 +37,7 @@
     <TextBox x:Name="ChildrenBox" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
     <TextBlock Text="留空按所选层级搜索。填写后只追踪指定子支，父支须先于子支。" Style="{StaticResource Hint}"/>
     <CheckBox x:Name="AutoOrgans" IsChecked="True" Content="自动识别器官终点候选" Margin="0,6,0,4"/>
+    <CheckBox x:Name="KeepIds" IsChecked="True" Content="沿用同一影像的支号与分叉关系" Margin="0,3,0,4" ToolTip="保留同一影像的追踪历史。取消后，下次追踪将重新编号。保存定位同时保存历史。"/>
     <TextBlock Text="器官终点校正 · 编号,X,Y,Z" Style="{StaticResource Caption}"/>
     <TextBox x:Name="Organs" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
     <TextBlock Text="1 左肾门，2 右肾门，3 肝门，4 脾门，5 肠系膜。蓝点为自动候选，淡紫线为远端增强路径，仅供复核。上方选择器官再点图，白框点优先。" Style="{StaticResource Hint}"/>
@@ -62,7 +63,7 @@
    </DockPanel></Border>
    <Border Grid.Column="2" Style="{StaticResource Box}"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
     <TextBlock Text="03   复核候选分支" Style="{StaticResource HeadingStyle}"/>
-    <TextBlock Text="名称按走向和顺序推定，可直接修改。双击分支定位并查看依据。勾选子支时一并选入父支。" Style="{StaticResource Hint}"/>
+    <TextBlock Text="双击支路查看依据。红紫点提示骨性干扰，△ 表示父支有变化。勾选子支会同时加入父支，请逐项核对。" Style="{StaticResource Hint}"/>
     <DataGrid x:Name="Branches" Height="235" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" HeadersVisibility="Column" MouseDoubleClick="Locate" RowHeight="30">
      <DataGrid.Columns>
       <DataGridCheckBoxColumn Header="加入" Binding="{Binding Include, UpdateSourceTrigger=PropertyChanged}" Width="45"/>
@@ -75,6 +76,7 @@
     <TextBlock x:Name="Detail" Style="{StaticResource Hint}"/>
     <TextBlock Text="04   假腔端部与附壁材料" Style="{StaticResource HeadingStyle}"/>
     <TextBlock x:Name="Evidence" Style="{StaticResource Hint}"/>
+    <CheckBox x:Name="UseBridges" IsEnabled="False" Margin="0,0,0,6" Content="复核后采用三档均支持的主干开口" ToolTip="没有预选主干开口时可批量采用。切换会清空已有求解结果。"/>
     <TextBlock Text="定位器官、分叉来源、双腔、破口及盲端" Style="{StaticResource Caption}"/>
     <ComboBox x:Name="Events" SelectionChanged="LocateEvent" Margin="0,0,0,6" ToolTip="定位信号变化，仅供复核，不会自动打通"/>
     <UniformGrid Columns="2">

@@ -16,7 +16,10 @@ internal partial class AortaWindow:Window
         public int Id;
         public double[][] Path=[];
         public int Parent;
-        public string Name=>Parent>0?$"B{Id} / {Parent}":"B"+Id;
+        public bool Conflict;
+        public bool Bone;
+        public bool SharedSignal;
+        public string Name=>(Conflict?"△":"")+(Parent>0?$"B{Id} / {Parent}":"B"+Id);
         public string Reason="";
         public int[]? Suggestion;
         public string? Hint;
@@ -31,12 +34,16 @@ internal partial class AortaWindow:Window
     }
     readonly string root,study,digest;
     readonly int[] approved;
+    int[] supported=[];
+    int[] SelectedOpenings=>UseBridges.IsChecked==true&&approved.Length==0?supported:approved;
     string source,volume="",trace="",routeDigest="",model="";
     int nx,ny,nz;
     int[] offset=[];
     double[] pitch=[];
     double[][] line=[];
     Row[] rows=[];
+    JsonElement? history;
+    Row Branch(int id)=>rows.Single(r=>r.Id==id);
     sealed record Finding(string Text,double[] Point){public override string ToString()=>Text;}
     readonly List<(double[] Point,int Color)> evidencePoints=[];
     readonly int[] endSuggestions=new int[2];
@@ -54,6 +61,10 @@ internal partial class AortaWindow:Window
         foreach(var box in new[]{Up,Down,Targets,Step,Low,ChildrenBox,Organs})box.TextChanged+=(_,_)=>ClearTrace();
         Depth.SelectionChanged+=(_,_)=>ClearTrace();
         AutoOrgans.Click+=(_,_)=>ClearTrace();
+        UseBridges.Click+=(_,_)=>{
+            Changed();Status.Text=SelectedOpenings.Length>0?
+                "本次将采用主干开口 "+string.Join("、",SelectedOpenings)+"。请逐处复核原层。":"未选择主干开口。";
+        };
         foreach(var combo in new[]{StartEnd,StopEnd})combo.SelectionChanged+=(_,_)=>Changed();
         foreach(var box in new[]{Modulus,ClotIds,ClotDensity,ClotPoisson,Attach,Pockets})box.TextChanged+=(_,_)=>Changed();
         ClotLaw.SelectionChanged+=(_,_)=>Changed();
@@ -66,7 +77,7 @@ internal partial class AortaWindow:Window
         try{
             var spec=new{version=1,series=Series.Text,box=Bounds.Text,proximal=Up.Text,distal=Down.Text,
                 targets=Targets.Text,low=Low.Text,step=Step.Text,children=ChildrenBox.Text,organs=Organs.Text,
-                autoOrgans=AutoOrgans.IsChecked==true,depth=Depth.SelectedIndex+1};
+                autoOrgans=AutoOrgans.IsChecked==true,history=KeepIds.IsChecked==true?history:null,depth=Depth.SelectedIndex+1};
             File.WriteAllBytes(d.FileName,JsonSerializer.SerializeToUtf8Bytes(spec));
             Status.Text="定位已保存。保留在病例目录，勾选的分支与汇合假设需再次复核。";
         }catch(Exception ex){Status.Text=ex.Message;}
@@ -75,13 +86,15 @@ internal partial class AortaWindow:Window
         var d=new OpenFileDialog{Filter="本机定位记录|*.json"};
         if(d.ShowDialog(this)!=true)return;
         try{
-            if(new FileInfo(d.FileName).Length>32000)throw new InvalidDataException("定位记录过大");
+            if(new FileInfo(d.FileName).Length>1000000)throw new InvalidDataException("定位记录过大");
             var spec=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(d.FileName));
             string Field(string key)=>spec.GetProperty(key).GetString()!;
             var args=new[]{Field("series"),Field("box"),Field("proximal"),Field("distal"),Field("targets"),Field("low"),Field("step")};
             if(spec.GetProperty("version").GetInt32()!=1||Numbers(args[1]).Length!=6||
                 args.Skip(2).Take(3).Any(s=>Guides(s).Length>30))throw new InvalidDataException("无效定位记录");
             ClearVolume();
+            history=spec.TryGetProperty("history",out var saved)&&saved.ValueKind==JsonValueKind.Object?saved.Clone():null;
+            KeepIds.IsChecked=true;
             ChildrenBox.Text=spec.TryGetProperty("children",out var children)?children.GetString():"";
             Organs.Text=spec.TryGetProperty("organs",out var organs)?organs.GetString():"";
             AutoOrgans.IsChecked=!spec.TryGetProperty("autoOrgans",out var auto)||auto.GetBoolean();
@@ -100,6 +113,7 @@ internal partial class AortaWindow:Window
         Pockets.Text="";Attach.Text="0";
         Events.ItemsSource=null;evidencePoints.Clear();active=null;
         UseEvidence.IsEnabled=false;Array.Clear(endSuggestions);
+        supported=[];UseBridges.IsChecked=false;UseBridges.IsEnabled=false;
         Changed();
     }
     void Changed(){Buttons.IsEnabled=Labels.IsEnabled=false;labels=[];model="";Draw();}
@@ -121,6 +135,8 @@ internal partial class AortaWindow:Window
     static string Junction(JsonElement b)
     {
         var info=b.GetProperty("junction_evidence");
+        if(info.GetProperty("ostium") is {ValueKind:JsonValueKind.Object} gate&&gate.GetProperty("both_reachable").GetBoolean())
+            return "开口两侧均有增强路径，不能区分供流";
         var origin=info.GetProperty("upstream").GetString();
         return b.GetProperty("source_hint").GetString() switch {
             "TL"=>"偏向暂定真腔","FL"=>"偏向暂定假腔","both_possible"=>"两腔分别延续候选",
@@ -147,6 +163,12 @@ internal partial class AortaWindow:Window
     static string End(int index)=>index switch{1=>"blind",2=>"port",_=>throw new InvalidDataException("请分别复核近端与远端。")};
     static string Hash(byte[] bytes)=>Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
     void Cancel(object sender,RoutedEventArgs e)=>work?.Cancel();
+    static string Crossing(JsonElement item){
+        if(!item.TryGetProperty("crossing",out var result))return "";
+        return result.GetProperty("state").GetString() switch{
+            "persistent"=>" · 三档均支持","threshold_sensitive"=>" · 阈值敏感",
+            "manual"=>" · 人工标记",_=>" · 尚无连续亮桥"};
+    }
     void ReadEvidence(JsonElement record)
     {
         var items=new List<Finding>();
@@ -171,7 +193,7 @@ internal partial class AortaWindow:Window
                     "possible_tear"=>"破口候选",
                     "signal_gap"=>"信号中断",
                     _=>signal.GetProperty("side").GetString()=="proximal"?"近端盲闭候选":"远端盲闭候选"};
-                items.Add(new($"{title} · {kind} · 层 {Math.Round(point[2])}",point));
+                items.Add(new($"{title} · {kind}{Crossing(signal)} · 层 {Math.Round(point[2])}",point));
             }
         }
         Add("主干",record.GetProperty("lumen"));
@@ -185,8 +207,8 @@ internal partial class AortaWindow:Window
         foreach(var hole in record.GetProperty("lumen").GetProperty("focal_openings").EnumerateArray()){
             var point=hole.GetProperty("voxel").Deserialize<double[]>()!;
             int id=hole.GetProperty("id").GetInt32();
-            string state=approved.Contains(id)?"已选":"待核";
-            items.Add(new($"主干 · 局部破口 {id} · {state} · 层 {Math.Round(point[2])}",point));
+            string state=approved.Contains(id)?"局部已选":"局部未选";
+            items.Add(new($"主干 · 局部破口 {id}{Crossing(hole)} · {state} · 层 {Math.Round(point[2])}",point));
         }
         string[] organs=["","左肾","右肾","肝","脾","肠系膜","椎旁 · 注意骨质干扰"];
         foreach(var candidate in record.GetProperty("automatic_organs").EnumerateArray()){
@@ -198,6 +220,11 @@ internal partial class AortaWindow:Window
                 foreach(var p in path.Deserialize<double[][]>()!)evidencePoints.Add((p,0xC6A5FF));
         }
         foreach(var b in record.GetProperty("branches").EnumerateArray()){
+            if(b.TryGetProperty("bone",out var bone)){
+                var risk=bone.GetProperty("voxels").Deserialize<double[][]>()!;
+                foreach(var p in risk)evidencePoints.Add((p,0xFF36C9));
+                if(risk.Length>0)items.Add(new($"B{b.GetProperty("id")} · 骨性干扰 · {bone.GetProperty("continuous_mm").GetDouble():F1} mm",risk[risk.Length/2]));
+            }
             Add("B"+b.GetProperty("id").GetInt32(),b.GetProperty("lumen"));
             var point=b.GetProperty("junction_evidence").GetProperty("voxel").Deserialize<double[]>()!;
             items.Add(new($"B{b.GetProperty("id")} 分叉 · {Junction(b)} · 层 {Math.Round(point[2])}",point));
@@ -244,14 +271,21 @@ internal partial class AortaWindow:Window
                 await SuiteRunner.Execute(dir,new{module="aorta",study,digest,source=volume,proximal=Guides(Up.Text),
                     distal=Guides(Down.Text),targets=Guides(Targets.Text),step=BoundarySignal.Number(Step.Text),low=BoundarySignal.Number(Low.Text),
                     depth=Depth.SelectedIndex+1,children=ChildGuides(ChildrenBox.Text),organs=ChildGuides(Organs.Text),
-                    autoOrgans=AutoOrgans.IsChecked==true},cts.Token);
+                    autoOrgans=AutoOrgans.IsChecked==true,history=KeepIds.IsChecked==true?history:null},cts.Token);
                 var raw=File.ReadAllBytes(Path.Combine(dir,"routes.json"));
                 routeDigest=Hash(raw);
                 var f=JsonSerializer.Deserialize<JsonElement>(raw);
                 line=f.GetProperty("center").Deserialize<double[][]>()!;
+                history=f.GetProperty("history").Clone();
+                var association=f.GetProperty("association");
                 var evidence=f.GetProperty("lumen");
                 ReadEvidence(f);
                 var ends=evidence.GetProperty("ends");
+                supported=evidence.GetProperty("focal_openings").EnumerateArray()
+                    .Where(h=>h.GetProperty("crossing").GetProperty("state").GetString()=="persistent")
+                    .Select(h=>h.GetProperty("id").GetInt32()).ToArray();
+                UseBridges.IsEnabled=approved.Length==0&&supported.Length>0;
+                UseBridges.Content=$"复核后采用三档均支持的主干开口（{supported.Length}）";
                 Evidence.Text=$"近端延伸 {ends[0].GetProperty("count")} 层 · {EndLabel(ends[0])}，远端延伸 {ends[1].GetProperty("count")} 层 · {EndLabel(ends[1])}。连续性事件 {evidence.GetProperty("events").GetArrayLength()} 处，局部已选开口 {approved.Length} 处。";
                 rows=f.GetProperty("branches").EnumerateArray().Select(b=>new Row{
                     Id=b.GetProperty("id").GetInt32(),Path=b.GetProperty("voxels").Deserialize<double[][]>()!,
@@ -259,22 +293,26 @@ internal partial class AortaWindow:Window
                     Label=b.GetProperty("name").GetString()!,
                     Suggestion=b.GetProperty("suggested_pocket").Deserialize<int[]>(),
                     Hint=b.GetProperty("source_hint").GetString(),
+                    Bone=b.TryGetProperty("bone",out _),
+                    SharedSignal=b.GetProperty("junction_evidence").GetProperty("ostium") is
+                        {ValueKind:JsonValueKind.Object} gate&&gate.GetProperty("both_reachable").GetBoolean(),
+                    Conflict=b.GetProperty("lineage").GetString()=="parent_changed",
                     Reason=$"{b.GetProperty("reason")}。{Junction(b)}，双腔候选 {b.GetProperty("lumen").GetProperty("dual_spans").GetArrayLength()} 段",
                     Radius=b.GetProperty("radius").ToString(),
                     Length=b.GetProperty("length").GetDouble().ToString("F1"),Changed=Changed}).ToArray();
                 Branches.ItemsSource=rows;trace=dir;Build.IsEnabled=true;Projection.IsChecked=true;Draw();
                 UseEvidence.IsEnabled=endSuggestions.Any(i=>i!=0)||rows.Any(r=>r.Suggestion!=null);
                 if(!UseEvidence.IsEnabled)Evidence.Text+=" 缺少完整证据，未预填。";
-                Status.Text=$"找到 {rows.Length} 条支路和 {f.GetProperty("automatic_organs").GetArrayLength()} 个终点候选。请在右侧列表定位复核。";
+                Status.Text=$"{rows.Length} 条支路，沿用 {association.GetProperty("matched")} 个支号，恢复 {association.GetProperty("rerooted").GetArrayLength()} 处分叉。父支变化 {rows.Count(r=>r.Conflict)} 处，骨性干扰 {rows.Count(r=>r.Bone)} 条，请复核。";
             }else{
                 Branches.CommitEdit();Branches.CommitEdit(DataGridEditingUnit.Row,true);
                 Changed();Status.Text="正在拼合侧支开口、检查表面碰撞并生成联合模型…";
-                foreach(var row in rows.Reverse())if(row.Include&&row.Parent>0)rows[row.Parent-1].Include=true;
+                foreach(var row in rows.Reverse())if(row.Include&&row.Parent>0)Branch(row.Parent).Include=true;
                 Branches.Items.Refresh();
                 var selected=rows.Where(r=>r.Include).Select(r=>r.Id).ToArray();
                 var radii=rows.Select(r=>BoundarySignal.Number(r.Radius)).ToArray();
                 await SuiteRunner.Execute(dir,new{module="aorta_fsi",study,digest,source=trace,volume,routeDigest,selected,
-                    approved,radii,ends=new[]{End(StartEnd.SelectedIndex),End(StopEnd.SelectedIndex)},
+                    approved=SelectedOpenings,radii,ends=new[]{End(StartEnd.SelectedIndex),End(StopEnd.SelectedIndex)},
                     pockets=Entries(Pockets.Text),clotDensity=BoundarySignal.Number(ClotDensity.Text),
                     clotPoisson=BoundarySignal.Number(ClotPoisson.Text),attach=BoundarySignal.Number(Attach.Text),
                     clotLaw=new[]{"linear","neo_hookean","stvk"}[ClotLaw.SelectedIndex],
@@ -297,11 +335,20 @@ internal partial class AortaWindow:Window
                         return $"B{b.GetProperty("id")} {inlet} · {openings} 处破口";
                     });
                 var conflicts=f.GetProperty("branches").EnumerateArray().Where(b=>{
-                    var hint=rows[b.GetProperty("id").GetInt32()-1].Hint;
+                    var hint=Branch(b.GetProperty("id").GetInt32()).Hint;
                     return hint is "TL" or "FL" or "both_possible" &&
                         b.GetProperty("feed").GetString()!=(hint=="both_possible"?"both":hint);
                 }).Select(b=>$"B{b.GetProperty("id")} 建模连接与增强路径提示不同，请复核");
+                var alerts=rows.Where(r=>r.Include&&(r.Bone||r.Conflict)).Select(r=>$"B{r.Id}");
                 Detail.Text=string.Join("，",contacts.Concat(conflicts));
+                foreach(var b in f.GetProperty("branches").EnumerateArray()){
+                    var row=Branch(b.GetProperty("id").GetInt32());
+                    if(!row.SharedSignal)continue;
+                    var chosen=b.GetProperty("feed").GetString() switch{
+                        "TL"=>"暂定真腔","FL"=>"暂定假腔","both"=>"双通道",_=>"单通道"};
+                    Detail.Text+=$" B{row.Id} 开口两侧均有增强，网格采用{chosen}，需复核。";
+                }
+                if(alerts.Any())Detail.Text+=" 需复核骨性干扰或父支变化 "+string.Join("、",alerts);
                 Status.Text=$"已生成 {f.GetProperty("segments")} 段 1D 血管、{f.GetProperty("outlets")} 个出口和 {f.GetProperty("cells")} 个四面体。边界条件和材料为试算假设。";
                 if(File.Exists(Path.Combine(dir,"thrombus-material.json"))){
                     var report=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(dir,"thrombus-material.json")));
@@ -375,8 +422,8 @@ internal partial class AortaWindow:Window
         box.ScrollToEnd();
     }
     void Keep(object sender,RoutedEventArgs e){
-        foreach(var row in rows.Reverse())if(row.Include&&row.Parent>0)rows[row.Parent-1].Include=true;
-        var chosen=rows.Where(r=>r.Include).ToList();
+        foreach(var row in rows.Reverse())if(row.Include&&row.Parent>0)Branch(row.Parent).Include=true;
+        var chosen=rows.Where(r=>r.Include).OrderBy(r=>r.Parent!=0).ToList();
         var s=string.Join(Environment.NewLine,chosen.Where(r=>r.Parent==0).Select(r=>Coordinates(r.Path[^1])));
         var children=string.Join(Environment.NewLine,chosen.Where(r=>r.Parent>0)
             .Select(r=>(chosen.FindIndex(a=>a.Id==r.Parent)+1)+","+Coordinates(r.Path[^1])));
@@ -385,7 +432,8 @@ internal partial class AortaWindow:Window
     void Locate(object sender,MouseButtonEventArgs e){
         if(Branches.SelectedItem is not Row b)return;
         Projection.IsChecked=false;Slice.Value=Math.Round(b.Path[^1][2]);Draw();
-        Detail.Text=$"{b.Name}  ·  {b.Length} mm  ·  终点 {Coordinates(b.Path[^1])}。{b.Reason}";
+        Detail.Text=$"{b.Name}  ·  {b.Length} mm  ·  终点 {Coordinates(b.Path[^1])}。{b.Reason}"+
+            (b.Conflict?"。父支与上次不同，请对照原路径。":"");
     }
     void Cardio(object sender,RoutedEventArgs e)=>MainWindow.OpenCtaGraph(Path.Combine(model,"whole","cardio.eon"));
     void Folder(object sender,RoutedEventArgs e)=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(model){UseShellExecute=true});
@@ -410,7 +458,15 @@ internal partial class AortaWindow:Window
         view.Up.Text=Field("proximal");view.Down.Text=Field("distal");view.Targets.Text=Field("targets");
         if(spec.TryGetProperty("organs",out var organs))view.Organs.Text=organs.GetString();
         await view.Job(1);
-        foreach(var i in spec.GetProperty("select").EnumerateArray())view.rows[i.GetInt32()-1].Include=true;
+        if(spec.TryGetProperty("retrace",out var retrace)&&retrace.GetBoolean()){
+            view.Targets.Text="";
+            await view.Job(1);
+        }
+        if(spec.TryGetProperty("useSupported",out var automatic)&&automatic.GetBoolean()){
+            if(!view.UseBridges.IsEnabled)throw new InvalidDataException("无独立复核通过的亮桥候选");
+            view.UseBridges.IsChecked=true;
+        }
+        foreach(var i in spec.GetProperty("select").EnumerateArray())view.Branch(i.GetInt32()).Include=true;
         view.Branches.Items.Refresh();
         view.StartEnd.SelectedIndex=spec.GetProperty("proximal_end").GetInt32();
         view.StopEnd.SelectedIndex=spec.GetProperty("distal_end").GetInt32();
