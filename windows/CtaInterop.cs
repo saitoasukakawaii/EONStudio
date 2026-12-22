@@ -160,7 +160,8 @@ public partial class MainWindow
         }
         TreeModel.ValidateTopology(net);
         var ports=TreeModel.Ports(net);
-        if(ports.Count(x=>x.Inlet)!=1||ports.Count!=tree["ports"]!.AsArray().Count)
+        bool paired=tree["axial"]?.GetValue<bool>()==true&&ports.Count==4;
+        if(ports.Count(x=>x.Inlet)!=(paired?2:1)||ports.Count!=tree["ports"]!.AsArray().Count)
             throw new InvalidDataException("端口与分割结果不一致");
         var states=new JsonArray();
         var closed=tree["ports"]!.AsArray().Where(p=>p!["closed"]?.GetValue<bool>()==true)
@@ -178,7 +179,7 @@ public partial class MainWindow
         }
         var config=new JsonObject{["network"]=net,["solver"]=new JsonObject{["couplingConservativeJunctions"]=true}};
         var trial=new JsonObject{["id"]="CTA_1",["duration"]=.2,["steps"]=200,["maxDt"]="",
-            ["focus"]=ports.Single(p=>p.Inlet).Key,["states"]=states};
+            ["focus"]=ports.First(p=>p.Inlet).Key,["states"]=states};
         var parameters=new JsonObject{["config"]=config,["trial"]=trial};
         TreeModel.Validate(parameters,false);
         var g=new Graph{Settings=new JsonObject{["rho"]=1060,["mu"]=.004,["cfl"]=.4,["hr"]=60}};

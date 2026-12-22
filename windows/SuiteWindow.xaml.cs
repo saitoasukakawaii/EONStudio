@@ -79,6 +79,7 @@ internal partial class SuiteWindow:Window
     string Sample()=>IsVolume?"":SuiteRunner.Asset(IsMesh?"tube-cfd.json":"rotated_channel.yaml");
     void ChangeWorkspace(object sender,RoutedEventArgs e)=>SuiteModule.Select(Switch,Module.Key);
     void InspectMesh(object sender,RoutedEventArgs e)=>new MeshWindow{Owner=this}.Show();
+    void OpenAxial(object sender,RoutedEventArgs e)=>new AxialWindow(Root.Text,source){Owner=this}.Show();
     void Demo(object sender,RoutedEventArgs e)=>Select(Sample());
     void WallExample(object sender,RoutedEventArgs e)=>Select(SuiteRunner.Asset("tube-fsi.json"));
 
@@ -125,7 +126,9 @@ internal partial class SuiteWindow:Window
             Config.Visibility=VisibleIf(!post&&!IsVolume);
             Solver.Visibility=VisibleIf(Module.Key=="sim"&&!post);
             Editor.Text=config;
-            if(IsMesh&&Path.GetFileName(file)=="eonmesh.json"&&config.Contains("tet_mesh"))
+            if(IsMesh&&config.Contains("fsi.npz"))
+                Hint.Text="夹层共形网格。复核流固界面后显示固体域。流体、固体与 case.yaml 在结果目录中。";
+            else if(IsMesh&&Path.GetFileName(file)=="eonmesh.json"&&config.Contains("tet_mesh"))
                 Hint.Text="CTA 四面体网格。分区视图中蓝色为入口，青色为管壁，红色为出口。端面为估计区域，须复核。";
             if(IsVolume){
                 loopExample=blindExample=false;Seed.Clear();FalseSeed.Clear();

@@ -266,6 +266,27 @@ def vascular_job(req):
                    step=req["step"],require_mesh=req["mesh"],approved=req.get("approved",[]),blind=req.get("blind",[]))
 
 
+def axial_job(req):
+    from eonmedimage.vascular import axial,axial_fsi
+    from eonmedimage.io.volume import read_volume
+    source=req["source"]
+    if req["module"]=="axial":
+        if not source:
+            image=axial.phantom()
+        elif Path(source).is_dir():
+            image=axial.read_ct_crop(source,req["series"],req["box"])
+        else:
+            image=read_volume(source)
+        result=axial.segment(image,low=req["low"],thrombus=req["thrombus"],
+                             wall=req["wall"],flap=req["flap"],swap=req["swap"])
+        axial.save_study(image,result,Path.cwd())
+    else:
+        study=axial_fsi.load_study(source,expected_digest=req["studyDigest"])
+        axial_fsi.generate(study,Path.cwd(),step=req["step"],radial=req["radial"],
+                           strips=req["strips"],approved=req["approved"],reverse=req["reverse"])
+        axial_fsi.build_bundle(Path.cwd())
+
+
 def mesh_job(req):
     if req["source"].lower().endswith(".msh"):
         return field_job(req["source"],True)
@@ -273,6 +294,22 @@ def mesh_job(req):
     recipe=json.loads(req["text"])
     geom=recipe["geometry"]
     if geom["type"]=="tet_mesh":
+        if geom.get("path")=="fsi.npz":
+            from eonmedimage.vascular.axial_fsi import build_bundle
+            if (set(geom)!={"type","path","fluid_components"} or recipe.get("units")!="mm"
+                    or set(recipe)!={"geometry","version","units","quality"}):
+                raise ValueError("FSI 配方必须使用毫米制共形 Tet4")
+            import zipfile
+            path=Path(req["source"]).parent/"fsi.npz"
+            with zipfile.ZipFile(path) as z:
+                if len(z.infolist())!=6 or sum(p.file_size for p in z.infolist())>192*1024**2:
+                    raise ValueError("FSI 网格过大")
+            shutil.copyfile(path,"fsi.npz")
+            save("eonmesh.json",recipe)
+            build_bundle(Path.cwd())
+            view=field_job("mesh/solid.msh",True)
+            view.update(output="FSI · solid.msh",handoff=False)
+            return view
         if geom!={"type":"tet_mesh","path":"lumen.npz"} or recipe.get("units")!="mm" or (
                 set(recipe)-{"geometry","version","units","quality"}):
             raise ValueError("此处只接受 EONMedImage 的毫米制 lumen.npz 配方")
@@ -375,6 +412,9 @@ def sim_job(req):
 def run():
     req=json.loads(Path("request.json").read_text(encoding="utf-8-sig"))
     mode=req["module"]
+    if mode in ("axial","axial_fsi"):
+        axial_job(req)
+        return
     if mode in ("sections","reconstruct","move_center"):
         vascular_job(req)
         return

@@ -1,6 +1,7 @@
 ﻿EON Studio 0.8.1 | Windows x64 | 研究预览版
 
 完整解压后双击 EONStudio.exe。请保留 engine 文件夹及所有运行库。
+双击 EONMedImage.exe，选择「自动双腔分割与流固重建」。可先用合成示例验收。真假腔、破口与低增强候选均需复核。壁厚、瓣厚、边界和材料为试算假设。使用方法见 workspaces.zh-CN.md 和 cta-workflow.zh-CN.md。
 悬停组件或画布模块预览公式，右键点「查看公式说明」。选中模块后也可点击右侧「模型公式」查看符号、单位与适用条件。
 独立绘图中可直接拖动图例，Esc 取消拖动。标题、轴名、图例与文字标注可使用「插入公式」或输入 $P_{LV}$ 等公式。
 完整包从 EONStudio.exe 或 EONStudio.Native.exe 打开工作区首页，程序共用运行库，请保留 modules 与 engine。精简包直接打开血流工作台。

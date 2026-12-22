@@ -1,0 +1,109 @@
+<Window x:Class="EONStudio.AxialWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="EONMedImage · 自动双腔分割与流固重建" Width="1270" Height="825" MinWidth="1050" MinHeight="690"
+ WindowStartupLocation="CenterOwner" Background="#F4F7FB" Foreground="#192B49"
+ FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True">
+ <Window.Resources><ResourceDictionary>
+  <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NativeTheme.xaml"/></ResourceDictionary.MergedDictionaries>
+  <Style x:Key="Help" TargetType="TextBlock"><Setter Property="Foreground" Value="#506689"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FontSize" Value="12"/><Setter Property="Margin" Value="0,5"/></Style>
+  <Style x:Key="Box" TargetType="Border"><Setter Property="Padding" Value="15"/><Setter Property="Background" Value="White"/>
+    <Setter Property="BorderBrush" Value="#DCE6F4"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/></Style>
+ </ResourceDictionary></Window.Resources>
+ <DockPanel Background="#F4F7FB">
+  <Border DockPanel.Dock="Top" Background="White" Padding="17,14">
+   <DockPanel>
+    <Button DockPanel.Dock="Right" x:Name="Stop" Click="Cancel" Content="取消" Visibility="Collapsed"/>
+    <Button DockPanel.Dock="Right" x:Name="Folder" Click="ShowFolder" Content="结果目录" IsEnabled="False"/>
+    <Button DockPanel.Dock="Right" x:Name="Build" Click="Reconstruct" Style="{StaticResource Primary}" Content="生成 1D 与共形网格" IsEnabled="False"/>
+    <Button DockPanel.Dock="Right" x:Name="Analyze" Click="Segment" Style="{StaticResource Outline}" Content="自动分割" Margin="0,0,10,0"/>
+    <StackPanel Orientation="Horizontal">
+     <TextBlock Text="EONMedImage" VerticalAlignment="Center" FontWeight="Bold" FontSize="19" Foreground="#047F78"/>
+     <TextBlock VerticalAlignment="Center" Text="双腔与流固重建" FontWeight="SemiBold" FontSize="16" Margin="15,0"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Bottom" Background="White" Padding="17,10"><TextBlock x:Name="Status" TextWrapping="Wrap" MaxHeight="56" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/></Border>
+  <Grid x:Name="Body" Margin="12">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="266"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="252"/></Grid.ColumnDefinitions>
+   <Border Style="{StaticResource Box}"><ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+     <TextBlock Style="{StaticResource HeadingStyle}" Text="影像与范围"/>
+     <UniformGrid Columns="2" Margin="0,10,0,4">
+      <Button Content="CT 目录" Click="DirectoryInput" Style="{StaticResource Outline}"/>
+      <Button Content="局部体文件" Click="VolumeInput" Style="{StaticResource Outline}"/>
+      <Button Content="合成示例" Click="Sample"/>
+      <Button Content="重读分析" Click="Reopen"/>
+     </UniformGrid>
+     <TextBlock x:Name="SourceInfo" Style="{StaticResource Help}"/>
+     <StackPanel x:Name="DicomInput">
+      <TextBlock Style="{StaticResource Caption}" Text="CT 序列号"/>
+      <TextBox x:Name="Series"/>
+      <TextBlock Style="{StaticResource Caption}" Text="裁剪范围  ·  X、Y、Z 起止"/>
+      <TextBox x:Name="Bounds" ToolTip="x0,x1,y0,y1,z0,z1"/>
+      <TextBlock Style="{StaticResource Help}" Text="从 0 起，不含结束层。Z 按切片法向排序。最多 1600 万体素。"/>
+     </StackPanel>
+     <TextBlock Text="研究参数" Style="{StaticResource HeadingStyle}" Margin="0,14,0,4"/>
+     <UniformGrid Columns="2">
+      <StackPanel Margin="0,0,4,0"><TextBlock Text="造影下限 HU" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="190"/></StackPanel>
+      <StackPanel Margin="4,0,0,0"><TextBlock Text="低增强上限 HU" Style="{StaticResource Caption}"/><TextBox x:Name="Clot" Text="110"/></StackPanel>
+      <StackPanel Margin="0,0,4,0"><TextBlock Text="假设壁厚 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Wall" Text="1.6"/></StackPanel>
+      <StackPanel Margin="4,0,0,0"><TextBlock Text="假设瓣厚 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Flap" Text="1.3"/></StackPanel>
+     </UniformGrid>
+     <CheckBox x:Name="Swap" Content="交换真腔与假腔推定" Margin="0,12,0,5"/>
+     <TextBlock Style="{StaticResource Help}" Text="适用于近轴向、连续双腔的局部 CTA。自动按增强程度暂定腔别，需核对原始影像。"/>
+     <TextBlock Text="网格与流向" Style="{StaticResource HeadingStyle}" Margin="0,12,0,4"/>
+     <UniformGrid Columns="3">
+      <StackPanel Margin="0,0,3,0"><TextBlock Text="步长 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Step" Text="2"/></StackPanel>
+      <StackPanel Margin="3,0"><TextBlock Text="径向层" Style="{StaticResource Caption}"/><TextBox x:Name="Radial" Text="3"/></StackPanel>
+      <StackPanel Margin="3,0,0,0"><TextBlock Text="截面分带" Style="{StaticResource Caption}"/><TextBox x:Name="Strips" Text="8"/></StackPanel>
+     </UniformGrid>
+     <CheckBox x:Name="Reverse" Margin="0,12,0,2" Content="低层号为入口（默认高层号）"/>
+     <TextBlock Style="{StaticResource Help}" Text="按局部截断面设置端口。须复核流向、边界与材料假设。"/>
+    </StackPanel>
+   </ScrollViewer></Border>
+   <Border Grid.Column="2" Style="{StaticResource Box}">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <CheckBox x:Name="Overlay" DockPanel.Dock="Right" Content="显示标签" IsChecked="True" Click="Refresh"/>
+      <TextBlock Text="CTA  ·  轴向复核" Style="{StaticResource HeadingStyle}"/>
+     </DockPanel>
+     <StackPanel DockPanel.Dock="Bottom">
+      <Slider x:Name="Slice" Margin="2,12,2,0" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="Refresh"/>
+      <TextBlock x:Name="Location" Style="{StaticResource Help}"/>
+      <WrapPanel Margin="0,4,0,8">
+       <TextBlock Foreground="#078575" Text="● 真腔   "/><TextBlock Foreground="#C86814" Text="● 假腔   "/>
+       <TextBlock Foreground="#8448C6" Text="● 内膜瓣   "/><TextBlock Foreground="#245EDA" Text="● 壁   "/><TextBlock Foreground="#CE2852" Text="● 血栓候选"/>
+      </WrapPanel>
+      <TextBlock x:Name="Stats" Style="{StaticResource Help}"/>
+     </StackPanel>
+     <Grid Background="#101824" MouseWheel="Browse">
+      <Image x:Name="Picture" Stretch="Uniform"/>
+      <TextBlock x:Name="Empty" Text="选择局部 CTA 或合成示例，再点击自动分割" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+     </Grid>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="4" Style="{StaticResource Box}"><ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+     <TextBlock Style="{StaticResource HeadingStyle}" Text="破口候选 · 交通口"/>
+     <ComboBox x:Name="Bridges" Margin="0,10,0,6" SelectionChanged="FocusBridge"/>
+     <CheckBox x:Name="Connect" Content="在模型中打通此处" Click="Confirm" IsEnabled="False"/>
+     <TextBlock Style="{StaticResource Help}" Text="亮带可能来自运动或部分容积。仅将复核后选中的区域建为通道，默认保留连续隔膜。"/>
+     <TextBlock Style="{StaticResource HeadingStyle}" Text="血栓候选 · 低增强区" Margin="0,14,0,0"/>
+     <ComboBox x:Name="Clots" Margin="0,10,0,2" SelectionChanged="FocusClot"/>
+     <TextBlock Style="{StaticResource Help}" Text="独立保存血栓候选掩膜。低增强也可能来自慢流、伪影或边缘误差，暂不赋予固体材料。"/>
+     <TextBlock Style="{StaticResource HeadingStyle}" Text="跨尺度模型" Margin="0,14,0,8"/>
+     <StackPanel x:Name="Outputs" IsEnabled="False">
+      <TextBlock x:Name="MeshStats" Style="{StaticResource Help}"/>
+      <Button x:Name="ChannelA" Content="EONCardio · 真腔" Style="{StaticResource Outline}" Click="Cardio" Margin="0,4"/>
+      <Button x:Name="ChannelB" Content="EONCardio · 假腔" Style="{StaticResource Outline}" Click="Cardio" Margin="0,4"/>
+      <Button Content="EONMesh · 流体域" Click="Fluid" Style="{StaticResource Outline}" Margin="0,4"/>
+      <Button Content="EONMesh · 瓣与血管壁" Click="Solid" Style="{StaticResource Outline}" Margin="0,4"/>
+      <Button Content="EONSim · 流固试算" Click="Sim" Style="{StaticResource Primary}" Margin="0,4"/>
+     </StackPanel>
+     <TextBlock Style="{StaticResource Help}" Text="试算采用 1 Pa 压差和假设弹性参数。仅供研究。"/>
+    </StackPanel>
+   </ScrollViewer></Border>
+  </Grid>
+ </DockPanel>
+</Window>
