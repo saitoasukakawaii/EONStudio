@@ -20,6 +20,7 @@ internal sealed class SuiteResult
     public bool Cut{get;set;}
     public int[] Shape{get;set;}=[];
     public double[] Spacing{get;set;}=[];
+    public ImageSpatial? Spatial{get;set;}
     public string? Output{get;set;}
     internal string Folder{get;private set;}="";
     internal double[] Points{get;private set;}=[];

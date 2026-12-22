@@ -120,6 +120,11 @@ internal static class SuiteRunner
 
     public static async Task<SuiteResult> Run(string folder,object request,CancellationToken token)
     {
+        await Execute(folder,request,token);
+        return await Task.Run(()=>SuiteResult.Read(Path.Combine(folder,"result.eonview")),token);
+    }
+    internal static async Task Execute(string folder,object request,CancellationToken token)
+    {
         var python=Path.Combine(AppContext.BaseDirectory,"engine","python","python.exe");
         var worker=Path.Combine(AppContext.BaseDirectory,"SuiteWorker.py");
         await Task.Run(()=>Verify(python,worker,token),token);
@@ -142,6 +147,5 @@ internal static class SuiteRunner
         await File.WriteAllTextAsync(Path.Combine(folder,"run.log"),log);
         token.ThrowIfCancellationRequested();
         if(child.ExitCode!=0)throw new InvalidDataException(log.Length==0?"计算进程退出，代码 "+child.ExitCode:log);
-        return await Task.Run(()=>SuiteResult.Read(Path.Combine(folder,"result.eonview")),token);
     }
 }

@@ -36,7 +36,7 @@ internal partial class SuiteWindow:Window
         Summary.Text=module.Description;
         var (icon,color,label,description,scope)=module.Key switch {
             "image"=>("M2 8V3H7 M17 3H22V8 M22 16V21H17 M7 21H2V16 M6 12A6 6 0 1 0 18 12 A6 6 0 1 0 6 12 M12 8V16 M8 12H16",
-                "#078D83","影像分割与截面测量","打开三维影像或运行合成狭窄管示例。在三个正交平面查看掩膜，并绘制截面积和等效半径曲线。",
+                "#078D83","影像分割与血管重建","打开 CTA 或选择左侧的 Y 形示例，按 F5 分割。提取中心线后可编辑截面、指定入口，并生成 1D 和 3D 模型。",
                 "支持经典单序列 CT/MR、NIfTI、MHA、NRRD 和 NPZ。按体素轴显示，保留 LPS 空间信息。仅供研究。"),
             "mesh"=>("M12 2L22 8V18L12 23L2 18V8Z M12 2V13L22 8 M12 13L2 8 M12 13V23 M2 18L12 13L22 18",
                 "#6453D5","管道网格与单元质量","编辑管道截面和划分参数，生成 Tet4 网格。也可导入 Gmsh 文件查看网格与质量分布。",
@@ -58,9 +58,9 @@ internal partial class SuiteWindow:Window
         Plane.Visibility=SlicePanel.Visibility=VisibleIf(IsVolume);
         Scale.Visibility=VisibleIf(!IsVolume);
         Overlay.Content=IsVolume?"叠加掩膜":"显示网格";
-        GestureHint.Text=IsVolume?"滚轮浏览切片   ·   双击查看沿程曲线":"左键旋转   ·   滚轮缩放   ·   双击查看节点分布";
+        GestureHint.Text=IsVolume?"滚轮翻层   ·   Shift + 单击选种子   ·   双击绘图":"左键旋转   ·   滚轮缩放   ·   双击查看节点分布";
         TransferHint.Text=IsVolume?"沿体素 Z 轴构造等截面积直管近似，忽略弯曲和分叉。":"仅传递流体域。默认按沿 +X 的直管施加 1 Pa 压差，请核对边界条件。";
-        Next.Content=IsVolume?"传至 EONMesh  →":"传至 EONSim  →";
+        Next.Content=IsVolume?"等面积直管 → EONMesh":"传至 EONSim  →";
         KeyDown+=async (_,e)=>{if(e.Key==Key.F5&&running==null){e.Handled=true;await RunJob();}};
         Closing+=(_,e)=>{if(running!=null){running.Cancel();e.Cancel=true;Status.Text="正在取消，任务结束后可关闭";}};
         Closed+=(_,_)=>{closed=true;StopScene();};
@@ -97,7 +97,7 @@ internal partial class SuiteWindow:Window
         var dlg=new OpenFolderDialog{Title="选择新任务的输出位置"};
         if(dlg.ShowDialog(this)==true)Root.Text=dlg.FolderName;
     }
-    void Select(string file)
+    void Select(string file,bool branchExample=false)
     {
         try{
             bool msh=file.EndsWith(".msh",StringComparison.OrdinalIgnoreCase);
@@ -111,15 +111,19 @@ internal partial class SuiteWindow:Window
                 }
             }
             ClearView(post?"可直接读取场或网格":"输入已就绪。按 F5 运行");
-            source=file;SourceName.Text=file.Length==0?"合成狭窄管  ·  96 × 96 × 81":Path.GetFileName(file);
+            bifurcation=branchExample;
+            source=file;SourceName.Text=branchExample?"合成 Y 形 CTA  ·  97 × 65 × 97":file.Length==0?"合成狭窄管  ·  96 × 96 × 81":Path.GetFileName(file);
             SourceName.ToolTip=file.Length==0?null:file;
-            Hint.Text=IsVolume?"输出分割掩膜与截面积曲线，保留输入的物理间距。":
+            Hint.Text=IsVolume?"F5 分割后，点击「提取中心线与编辑截面」生成分叉模型。":
                 post?"只读取现有数据，不重新求解。":IsMesh?"修改 stations、网格尺寸和周向分区数。":
                 msh?"模板假定 X 轴管道，入口 1、出口 2、壁面 3。请核对标签和载荷方向。":"请检查网格相对路径、物理参数与边界标签。";
             Config.Visibility=VisibleIf(!post&&!IsVolume);
             Solver.Visibility=VisibleIf(Module.Key=="sim"&&!post);
             Editor.Text=config;
-            if(file.Length==0){Seed.Clear();Low.Text="180";High.Text="900";Sigma.Text="0.22";}
+            if(IsMesh&&Path.GetFileName(file)=="eonmesh.json"&&config.Contains("tet_mesh"))
+                Hint.Text="CTA 四面体网格。分区视图中蓝色为入口，青色为管壁，红色为出口。端面为估计区域，须复核。";
+            if(IsVolume)Seed.Clear();
+            if(file.Length==0){Low.Text="180";High.Text="900";Sigma.Text="0.22";}
             ExampleRun.Content=post?"读取并后处理":"运行当前输入";
             RunButton.Content=post?"读取结果   F5":"运行计算   F5";
         }catch(Exception ex){Failure(ex);}
@@ -148,6 +152,7 @@ solver:
         StartHere.Visibility=Visibility.Visible;
         Visual.Visibility=Handoff.Visibility=Visibility.Collapsed;
         Actions.IsEnabled=DirectoryButton.IsEnabled=false;
+        Vascular.IsEnabled=false;
         Picture.Source=null;Metrics.Children.Clear();Fields.ItemsSource=null;
         Status.Text=status;Logs.Clear();Logs.Visibility=Visibility.Collapsed;
     }
@@ -173,7 +178,7 @@ solver:
         ClearView("正在准备计算环境…");
         try{
             var folder=Path.Combine(Root.Text,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]);
-            var request=new{module=Module.Key,source,text=Editor.Text,solver=SolverFile.Text,
+            var request=new{module=Module.Key,source,bifurcation,text=Editor.Text,solver=SolverFile.Text,
                 low=BoundarySignal.Number(Low.Text),high=BoundarySignal.Number(High.Text),
                 sigma=BoundarySignal.Number(Sigma.Text),seed=Seed.Text};
             var watch=Stopwatch.StartNew();
@@ -181,7 +186,7 @@ solver:
             lastFolder=folder;
             var data=await SuiteRunner.Run(folder,request,cts.Token);
             cts.Token.ThrowIfCancellationRequested();
-            Present(data);
+            Present(data);canSeed=IsVolume;
             Status.Text=$"已完成    ·    {watch.Elapsed.TotalSeconds:F2} s    ·    {folder}";
         }catch(OperationCanceledException){Status.Text="已取消，未加载未完成的结果";}
         catch(Exception ex){DirectoryButton.IsEnabled=Directory.Exists(lastFolder);Failure(ex);}
@@ -209,6 +214,7 @@ solver:
     }
     void Present(SuiteResult data)
     {
+        canSeed=false;
         result=data;
         lastFolder=data.Folder;
         Logs.Text=string.Join("\n",new[]{"solver.log","run.log"}.Select(data.PathOf)
@@ -230,6 +236,7 @@ solver:
                 CornerRadius=new CornerRadius(8),Margin=new Thickness(4,0,4,0),Padding=new Thickness(12,9,12,10),Child=panel});
         }
         Actions.IsEnabled=DirectoryButton.IsEnabled=true;
+        Vascular.IsEnabled=IsVolume&&File.Exists(data.PathOf("mask.npz"));
         StartHere.Visibility=Visibility.Collapsed;Visual.Visibility=Visibility.Visible;
         setting=false;ResetScene();PrepareScene();
     }
@@ -287,6 +294,9 @@ solver:
     }
     void Grab(object sender,MouseButtonEventArgs e)
     {
+        if(IsVolume&&Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)){
+            PickSeed(e.GetPosition(Picture));e.Handled=true;return;
+        }
         if(e.ClickCount==2){Plot(sender,e);return;}
         if(!IsVolume&&Scene.CaptureMouse())grabbed=e.GetPosition(Scene);
     }

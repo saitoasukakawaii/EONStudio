@@ -41,7 +41,14 @@ public partial class App : Application
             }
             if(e.Args is ["--workspace",var key])module=SuiteModule.All.Single(x=>x.Key==key);
             if(module!=null&&module.Key!="cardio"){
-                if(e.Args is ["--suite-check",var root,..]){
+                if(e.Args is ["--cta-check",var ctaRoot]&&module.Key=="image"){
+                    ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                    var viewer=new SuiteWindow(module);
+                    viewer.Show();
+                    await viewer.CheckCta(Path.GetFullPath(ctaRoot));
+                    viewer.Close();
+                    Shutdown(0);
+                }else if(e.Args is ["--suite-check",var root,..]){
                     ShutdownMode=ShutdownMode.OnExplicitShutdown;
                     var page=new SuiteWindow(module,e.Args.Length==3?e.Args[2]:null);
                     page.Show();
@@ -110,7 +117,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--render-check" or "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--cta-check" or "--render-check" or "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

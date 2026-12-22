@@ -54,7 +54,10 @@
       </StackPanel>
      </Border>
      <StackPanel x:Name="Imaging" Visibility="Collapsed">
-      <Button Content="打开 DICOM 序列目录" Click="Dicom" Style="{StaticResource Outline}" Margin="1,10,1,0"/>
+      <UniformGrid Columns="2" Margin="0,9,0,1">
+       <Button Content="DICOM 目录" Click="Dicom" Style="{StaticResource Outline}"/>
+       <Button Content="Y 形 CTA 示例" Click="CtaExample" Style="{StaticResource Outline}"/>
+      </UniformGrid>
       <TextBlock Text="分割参数" Style="{StaticResource HeadingStyle}" Margin="0,20,0,6"/>
       <UniformGrid Columns="2">
        <StackPanel Margin="0,0,4,0"><TextBlock Text="强度下限" Style="{StaticResource Caption}"/><TextBox x:Name="Low" Text="180"/></StackPanel>
@@ -62,7 +65,15 @@
       </UniformGrid>
       <TextBlock Text="高斯平滑 σ (mm)" Style="{StaticResource Caption}"/><TextBox x:Name="Sigma" Text="0.22"/>
       <TextBlock Text="种子坐标   ·   LPS (mm)" Style="{StaticResource Caption}"/><TextBox x:Name="Seed"/>
-      <TextBlock Text="输入 x,y,z 进行六邻域生长。留空时保留阈值区间内的全部体素。" Style="{StaticResource Note}" Margin="1,6,0,0"/>
+      <TextBlock Text="输入 x,y,z 或在结果切片上 Shift + 单击选种子，再按 F5 生长。留空保留阈值内的全部体素。" Style="{StaticResource Note}" Margin="1,6,0,0"/>
+      <TextBlock Text="血管重建   ·   mm" Style="{StaticResource HeadingStyle}" Margin="0,15,0,6"/>
+      <UniformGrid Columns="3">
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="截面间隔" Style="{StaticResource Caption}"/><TextBox x:Name="Interval" Text="3"/></StackPanel>
+       <StackPanel Margin="2,0,2,0"><TextBlock Text="短支阈值" Style="{StaticResource Caption}"/><TextBox x:Name="Spur" Text="2"/></StackPanel>
+       <StackPanel Margin="4,0,0,0"><TextBlock Text="闭运算" Style="{StaticResource Caption}"/><TextBox x:Name="ClosingRadius" Text="0"/></StackPanel>
+      </UniformGrid>
+      <Button Content="提取中心线与编辑截面" x:Name="Vascular" Style="{StaticResource Primary}" Margin="0,10,0,4" IsEnabled="False" Click="ReviewVessels"/>
+      <TextBlock Text="先按 F5 分割。重建使用最大六连通域，分支和入口需核对。可生成 1D 血管树和 3D 网格。" Style="{StaticResource Note}"/>
      </StackPanel>
      <StackPanel x:Name="Config">
       <DockPanel Margin="0,17,0,8">

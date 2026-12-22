@@ -1,0 +1,98 @@
+<Window x:Class="EONStudio.CtaWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="EONMedImage  ·  血管重建" Width="1220" Height="795" MinWidth="1010" MinHeight="670"
+ WindowStartupLocation="CenterOwner" Background="#F4F7FB" Foreground="#192B49"
+ UseLayoutRounding="True" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13">
+ <Window.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NativeTheme.xaml"/></ResourceDictionary.MergedDictionaries>
+   <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="Foreground" Value="#506689"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FontSize" Value="12"/></Style>
+   <Style x:Key="Panel" TargetType="Border"><Setter Property="Padding" Value="16"/><Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#DCE6F4"/><Setter Property="BorderThickness" Value="1"/></Style>
+  </ResourceDictionary>
+ </Window.Resources>
+ <DockPanel Background="#F4F7FB">
+  <Border DockPanel.Dock="Top" Background="White" Padding="19,14" BorderBrush="#D7E1EF" BorderThickness="0,0,0,1">
+   <DockPanel>
+    <Button x:Name="Cancel" Content="取消" DockPanel.Dock="Right" Click="Stop" Visibility="Collapsed"/>
+    <Button x:Name="Build" Content="生成模型" Style="{StaticResource Primary}" Click="Generate" DockPanel.Dock="Right" Padding="20,7"/>
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" x:Name="Outputs" IsEnabled="False">
+     <Button Content="结果目录" Click="Folder" Margin="0,0,6,0"/>
+     <Button Content="打开 1D 血管树" Style="{StaticResource Outline}" Click="Cardio" Margin="0,0,6,0"/>
+     <Button x:Name="Mesh" Content="3D → EONMesh" Style="{StaticResource Outline}" Click="Meshing" Margin="0,0,14,0"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal">
+     <TextBlock Text="EONMedImage" VerticalAlignment="Center" Foreground="#047F78" FontSize="19" FontWeight="Bold"/>
+     <TextBlock Text="血管重建" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Margin="17,0"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Bottom" Background="White" Padding="17,10" BorderBrush="#D7E1EF" BorderThickness="0,1,0,0">
+   <TextBlock x:Name="Status" TextWrapping="Wrap" MaxHeight="58" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+  </Border>
+  <Grid Margin="13" x:Name="Body">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="1.19*"/></Grid.ColumnDefinitions>
+   <Border Style="{StaticResource Panel}">
+    <DockPanel>
+     <StackPanel DockPanel.Dock="Top">
+      <TextBlock Text="分支与端口" Style="{StaticResource HeadingStyle}"/>
+      <TextBlock x:Name="Overview" Margin="0,6,0,11" Style="{StaticResource Hint}"/>
+     </StackPanel>
+     <StackPanel DockPanel.Dock="Bottom">
+      <TextBlock Text="选择入口  ·  LPS 毫米" Margin="0,13,0,6" FontWeight="SemiBold"/>
+      <ComboBox x:Name="Inlet" SelectionChanged="Changed" ToolTip="从端点中选择真实入口。剩余末端将作为出口"/>
+      <TextBlock Text="根据影像核对入口。灰色节点为其他末端，橙色为分叉。" Margin="0,7,0,12" Style="{StaticResource Hint}"/>
+      <CheckBox x:Name="Volume" IsChecked="True" Content="同时生成 3D 管腔与四面体" Click="Changed"/>
+      <TextBlock Text="网格间距  ·  mm，0 为自动" Margin="0,10,0,4" Style="{StaticResource Hint}"/>
+      <TextBox x:Name="Step" Text="0" TextChanged="Changed" IsEnabled="{Binding IsChecked,ElementName=Volume}"/>
+      <TextBlock Margin="0,12,0,0" Style="{StaticResource Hint}" Text="1D 的弹性、壁厚、试算压力与 3D 端面标签均需复核。仅供研究。"/>
+     </StackPanel>
+     <ListBox x:Name="Branches" BorderThickness="0" SelectionChanged="Choose" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="7,9"/><Setter Property="Margin" Value="0,2"/></Style></ListBox.ItemContainerStyle>
+     </ListBox>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="2" Style="{StaticResource Panel}">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top">
+      <ComboBox x:Name="Plane" DockPanel.Dock="Right" SelectedIndex="0" Width="106" SelectionChanged="ProjectionChanged">
+       <ComboBoxItem Content="L–S 正视"/><ComboBoxItem Content="P–S 侧视"/><ComboBoxItem Content="L–P 俯视"/>
+      </ComboBox>
+      <TextBlock Text="中心线" VerticalAlignment="Center" Style="{StaticResource HeadingStyle}"/>
+     </DockPanel>
+     <StackPanel DockPanel.Dock="Bottom">
+      <TextBlock x:Name="Position" Margin="0,0,0,5" FontWeight="SemiBold"/>
+      <TextBlock Text="点击分支切换截面。青色短线标记当前截面，蓝点为已选入口。" Style="{StaticResource Hint}"/>
+     </StackPanel>
+     <Canvas x:Name="Tree" ClipToBounds="True" Background="#F6F9FE" Margin="0,12,0,10" SizeChanged="ProjectionChanged" MouseLeftButtonDown="PickBranch"/>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="4" Style="{StaticResource Panel}">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <Button DockPanel.Dock="Right" Content="恢复原轮廓" Click="Reset"/>
+      <Button DockPanel.Dock="Right" Content="撤销" Click="Undo"/>
+      <TextBlock x:Name="Label" VerticalAlignment="Center" Style="{StaticResource HeadingStyle}"/>
+     </DockPanel>
+     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+      <Slider x:Name="Station" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="StationChanged"/>
+      <TextBlock x:Name="Measurements" Margin="0,7" FontWeight="SemiBold"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="应用" Click="ScaleSection" Style="{StaticResource Outline}"/>
+       <TextBox DockPanel.Dock="Right" x:Name="Diameter" Width="85" Margin="5,0"/>
+       <TextBlock Text="等效直径  ·  mm" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock x:Name="Notice" Style="{StaticResource Hint}" Margin="0,9,0,0" MinHeight="37"/>
+     </StackPanel>
+     <Viewbox Stretch="Uniform">
+      <Grid Width="388" Height="388" ClipToBounds="True" Background="#0D1829">
+       <Image x:Name="SliceImage" Stretch="Fill"/>
+       <Canvas x:Name="Outline" Background="Transparent" MouseLeftButtonDown="StartDrag" MouseMove="Drag" MouseLeftButtonUp="EndDrag" MouseWheel="Browse"/>
+      </Grid>
+     </Viewbox>
+    </DockPanel>
+   </Border>
+  </Grid>
+ </DockPanel>
+</Window>

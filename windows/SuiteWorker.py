@@ -21,7 +21,11 @@ def image_job(req):
     from eonmedimage import ImageVolume, Spatial
     from eonmedimage.io.volume import read_volume, write_volume
     from eonmedimage.backend import native
-    if req["source"] and Path(req["source"]).is_dir():
+    if req.get("bifurcation") and not req["source"]:
+        from eonmedimage.vascular.cta import phantom
+        vol=phantom()
+        write_volume(vol,"phantom.npz")
+    elif req["source"] and Path(req["source"]).is_dir():
         from eonmedimage.io.dicom import list_series, read_series
         series=list_series(req["source"])
         if len(series)!=1:
@@ -75,7 +79,7 @@ def image_job(req):
                header="z_mm,area_mm2,equivalent_radius_mm",comments="")
     # This is an explicit straight, equal-area surrogate, never a reconstructed surface.
     active=np.flatnonzero(area>0)
-    handoff=len(active)>1 and np.all(np.diff(active)==1)
+    handoff=not req.get("bifurcation") and len(active)>1 and np.all(np.diff(active)==1)
     if handoff:
         pick=active[np.unique(np.linspace(0,len(active)-1,min(32,len(active)),dtype=int))]
         stations=[dict(x=round(float(position[i]-position[pick[0]]),8),radius=float(radii[i])) for i in pick]
@@ -106,7 +110,7 @@ def shell(cells,kind):
     return np.concatenate(result)
 
 
-def field_job(path,mesh_only=False):
+def field_job(path,mesh_only=False,cta=False):
     import meshio
     model=meshio.read(path)
     xyz=np.ascontiguousarray(model.points,dtype="<f8")
@@ -156,6 +160,13 @@ def field_job(path,mesh_only=False):
     if cut:
         np.concatenate(cut).astype("<i4").tofile("cut.bin")
     fields={}
+    if cta:
+        triangles=model.get_cells_type("triangle")
+        tags=model.get_cell_data("gmsh:physical","triangle")
+        partition=np.ones(len(xyz))
+        partition[triangles[tags==1]]=0
+        partition[triangles[(tags==2)|(tags>=100)]]=2
+        fields["端口示意 · 0 入 / 1 壁 / 2 出"]=partition
     metrics=[["节点",f"{len(xyz):,}"],["单元",f"{total:,}"]]
     if volume>0:
         fields["节点平均质量"]=sums/np.maximum(weights,1)
@@ -183,12 +194,43 @@ def field_job(path,mesh_only=False):
     return dict(count=len(xyz),fields=list(fields),metrics=metrics,cut=bool(cut))
 
 
+def vascular_job(req):
+    from eonmedimage.io.volume import read_volume
+    from eonmedimage.vascular import cta
+    folder=Path(req["source"])
+    if req["module"]=="sections":
+        mask=read_volume(folder/"mask.npz","mask")
+        if mask.data.size>128000000 or (folder/"gray.bin").stat().st_size!=mask.data.size:
+            raise ValueError("需要同一份影像的 mask.npz 与 gray.bin")
+        gray=np.memmap(folder/"gray.bin",dtype="u1",mode="r",shape=mask.shape[::-1]).T
+        cta.analyze(mask,gray,Path.cwd(),interval=req["interval"],spur=req["spur"],closing=req["closing"])
+    else:
+        cta.export(folder,Path.cwd(),inlet=req["inlet"],edits=req["edits"],
+                   step=req["step"],require_mesh=req["mesh"])
+
+
 def mesh_job(req):
     if req["source"].lower().endswith(".msh"):
         return field_job(req["source"],True)
     from eonmesh.bundle import build
     recipe=json.loads(req["text"])
     geom=recipe["geometry"]
+    if geom["type"]=="tet_mesh":
+        if geom!={"type":"tet_mesh","path":"lumen.npz"} or recipe.get("units")!="mm" or (
+                set(recipe)-{"geometry","version","units","quality"}):
+            raise ValueError("此处只接受 EONMedImage 的毫米制 lumen.npz 配方")
+        import zipfile
+        path=Path(req["source"]).parent/"lumen.npz"
+        with zipfile.ZipFile(path) as z:
+            if len(z.infolist())!=6 or sum(p.file_size for p in z.infolist())>192*1024**2:
+                raise ValueError("血管网格数据超过限制")
+        shutil.copyfile(path,"lumen.npz")
+        save("recipe.json",recipe)
+        report=build("recipe.json","mesh")
+        save("quality.json",report)
+        result=field_job("mesh/fluid.msh",True,cta=True)
+        result.update(output="CTA · fluid.msh",handoff=False)
+        return result
     if geom["type"]!="tube" or "algorithm" in geom:
         raise ValueError("当前随包生成器支持 tube 配方，其他几何请导入已生成的 MSH")
     stations=geom["stations"]
@@ -262,6 +304,9 @@ def sim_job(req):
 def run():
     req=json.loads(Path("request.json").read_text(encoding="utf-8-sig"))
     mode=req["module"]
+    if mode in ("sections","reconstruct"):
+        vascular_job(req)
+        return
     view={"image":image_job,"mesh":mesh_job,"sim":sim_job}[mode](req)
     view.update(version=1,module=mode)
     save("result.eonview",view)
