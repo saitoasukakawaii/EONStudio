@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import urllib.request
 import zipfile
-from stage_editors import BROWSER_FIGURE_FILES, stage
+from stage_editors import stage
 
 YAML_URL = "https://files.pythonhosted.org/packages/97/c9/39d5b874e8b28845e4ec2202b5da735d0199dbe5b8fb85f91398814a9a46/pyyaml-6.0.3-cp313-cp313-win_amd64.whl"
 YAML_SHA256 = "79005a0d97d5ddabfeeea4cf676af11e647e41d81c9a7722a193022accdb6b7c"
@@ -46,14 +46,16 @@ def build(app, native, archive, cache):
         raise ValueError("PyYAML wheel mismatch")
     with zipfile.ZipFile(wheel) as yaml:
         yaml.extractall(engine / "python")
-    stage(Path("upstream-cardio0d"), engine, desktop=True)
+    # Node and the parity tests need the full reference editor. archive_native
+    # excludes all of its browser assets from both the ZIP and the runtime index.
+    stage(Path("upstream-cardio0d"), engine)
     from mixed_boundaries import compiler
     compiler(engine/"native/multiscale_graph.py")
     import subprocess
     subprocess.run(["node",str(Path(__file__).with_name("native_trees.mjs")),str(engine)],check=True)
     subprocess.run([engine/"python/python.exe","-I","-B","-X","utf8",Path(__file__).with_name("native_models.py"),engine],check=True)
     shutil.copyfile(engine/"gui/static/multiscale-catalog.json",app/"catalog.json")
-    obsolete = {"eon-plot.exe", "Matplot++.txt", "plot_bridge.py", *BROWSER_FIGURE_FILES}
+    obsolete = {"eon-plot.exe", "Matplot++.txt", "plot_bridge.py"}
     for file in app.rglob("*"):
         if file.name in obsolete or file.name.lower().startswith(("libgfortran", "libquadmath", "libfftw")):
             raise ValueError("Unexpected legacy runtime asset: " + str(file))
@@ -110,7 +112,7 @@ def archive_native(app, archive):
                 raise ValueError(f"Unexpected browser dependency {path}")
             if path==index:
                 package.writestr("engine/files.json",json.dumps(hashes,indent=2))
-            elif not path.is_relative_to(engine) or desktop_file(path.relative_to(engine).as_posix()):
+            elif desktop_file(path.relative_to(engine).as_posix() if path.is_relative_to(engine) else path.name):
                 package.write(path,path.relative_to(app).as_posix())
     print(f"Packaged {len(hashes)} engine files, ZIP SHA256 {sha(archive)}")
 

@@ -42,9 +42,6 @@ def velocity_hooks(server, lab):
     replace(lab,'pressure?" Pa":" m³/s"', 'pressure?" Pa":p.prescribed==="velocity"?" m/s":" m³/s"')
 
 
-BROWSER_FIGURE_FILES = ('figure_editor.js','figure_formats.js','plot_scene.js','plot_window.js')
-
-
 def remove_plot_service(server):
     replace(server, '''_plot_spec = importlib.util.spec_from_file_location("eon_plot_bridge", Path(__file__).with_name("plot_bridge.py"))
 plot_bridge = importlib.util.module_from_spec(_plot_spec)
@@ -58,12 +55,11 @@ _plot_spec.loader.exec_module(plot_bridge)
 ''', '')
 
 
-def plot_hooks(static, desktop):
+def plot_hooks(static):
     plot = static/'research_plot.js'
     source = plot.read_text(encoding='utf-8')
-    if not desktop:
-        # Standalone browser tests run without a desktop process.
-        replace(plot, source[source.index('async function project('):source.index('const bindings=')], '''import {popout} from "./popout.js";
+    # The CI reference editor and preset generator use the same complete module graph.
+    replace(plot, source[source.index('async function project('):source.index('const bindings=')], '''import {popout} from "./popout.js";
 export {range,ticks,colors};
 export async function project(series,[a,b,c,d]){
     return {engine:"浏览器本地绘图",paths:series.map(s=>s.p.map(([x,y])=>[800*(x-a)/(b-a),400*(d-y)/(d-c)]))};
@@ -92,8 +88,6 @@ export function openFigure(spec){
     replace(static/'multiscale.js','ylabel:y==="p"&&x==="v"?"压力 (mmHg)":y,',
             '''ylabel:target==="wave-pressure-plot"?"压力扰动 (mmHg)":target==="wave-intensity-plot"?
             title.split(" · ").at(-1):y==="p"&&x==="v"?"压力 (mmHg)":y,''')
-    if desktop:
-        return
     editor = static/'figure_editor.js'
     replace(editor,'if(!s.discrete)control(row,prefix+', '''control(row,prefix+" 显示",s,"visible","checkbox");
         control(row,prefix+" 数据点",s,"discrete","checkbox");
@@ -401,7 +395,7 @@ def junction_compiler(native):
                 hashlib.sha256(compiler.read_bytes()).hexdigest()+'  '+compiler.name)
 
 
-def stage(source, engine, one=None, compiler=None, *, desktop=False):
+def stage(source, engine, one=None, compiler=None):
     from parameter_hooks import bind
     source=Path(source).resolve()
     engine=Path(engine).resolve()
@@ -416,7 +410,7 @@ def stage(source, engine, one=None, compiler=None, *, desktop=False):
     junction_compiler(engine/'native')
     gui = engine/'gui'
     static = gui/'static'
-    shutil.copytree(source/'gui/static', static, ignore=shutil.ignore_patterns(*BROWSER_FIGURE_FILES) if desktop else None)
+    shutil.copytree(source/'gui/static', static)
     for mod in 'server transient_bridge native_process multiscale_bridge parameter_study suite_inverse suite_medical'.split():
         shutil.copyfile(source/'gui'/(mod+'.py'), gui/(mod+'.py'))
     examples = engine/'examples'
@@ -433,19 +427,12 @@ def stage(source, engine, one=None, compiler=None, *, desktop=False):
     remove_plot_service(gui/'server.py')
     research_hooks(engine, static)
     study_hooks(engine, static)
-    plot_hooks(static, desktop)
+    plot_hooks(static)
     # Keep the original document router, tutorials and auxiliary tools accessible.
     for file in (BASE/'workbench').glob('*.*'):
-        if desktop and file.name in BROWSER_FIGURE_FILES:
-            continue
         if (static/file.name).exists():
             raise ValueError("Conflicting editor asset "+file.name)
         shutil.copyfile(file, static/file.name)
-    if desktop:
-        replace(static/'studio_window.js', '''    if(kind==="figure"){
-        const {editFigure}=await import("./plot_window.js");
-        await editFigure(payload);
-    }else if(kind==="tree-waves"){''', '    if(kind==="tree-waves"){')
     for name in ('index','multiscale','transient'):
         file = static/(name+'.html')
         replace(file,'href="/home.html" target="_blank"','href="/studio.html" target="_blank"')
