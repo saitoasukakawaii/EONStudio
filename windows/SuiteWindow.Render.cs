@@ -29,7 +29,7 @@ internal partial class SuiteWindow
         if(Adapter.SelectedItem==null||closed)return;
         var adapter=SelectedAdapter;
         Adapter.ToolTip=adapter.Id<0?fallback??"CPU 软件光栅化":
-            $"Direct3D 11 · {adapter.Name} · {adapter.Memory:N0} MiB 专用显存";
+            $"{adapter.Backend} · {adapter.Name} · {adapter.Memory:N0} MiB 专用显存";
         if(result!=null)PrepareScene();
     }
 
@@ -48,11 +48,14 @@ internal partial class SuiteWindow
         Picture.Source=null;
     }
 
-    void UseSoftware(Exception ex)
+    void FallBack(Exception ex)
     {
-        fallback=$"GPU 初始化或绘制失败，已切换至 CPU。{ex.Message}";
+        var adapter=SelectedAdapter;
+        var next=adapter.Vulkan?GpuView.Adapters.FirstOrDefault(x=>x.Id==adapter.Id&&!x.Vulkan):null;
+        next??=ViewAdapter.Cpu;
+        fallback=$"{adapter.Backend} 初始化或绘制失败，已切换至 {next.Backend}。{ex.Message}";
         Status.Text=fallback;
-        Adapter.SelectedItem=ViewAdapter.Cpu;
+        Adapter.SelectedItem=next;
     }
 
     async void PrepareScene()
@@ -68,7 +71,7 @@ internal partial class SuiteWindow
             gpu=ready;
             surface=new D3DImage();
         }catch(OperationCanceledException){}
-        catch(Exception e){if(!cts.IsCancellationRequested)UseSoftware(e);}
+        catch(Exception e){if(!cts.IsCancellationRequested)FallBack(e);}
         finally{
             if(rendering==cts){rendering=null;Draw();}
         }
@@ -104,7 +107,7 @@ internal partial class SuiteWindow
                 if(rendering==cts){rendering=null;if(dirty)Draw();}
             }
         }catch(OperationCanceledException){}
-        catch(Exception e){if(gpu!=null)UseSoftware(e);else Failure(e);}
+        catch(Exception e){if(gpu!=null)FallBack(e);else Failure(e);}
     }
 
     SceneFrame Frame(SuiteResult data)

@@ -9,9 +9,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace EONStudio;
 
-internal sealed record ViewAdapter(int Id,string Name,uint Memory)
+internal sealed record ViewAdapter(int Id,string Name,uint Memory,bool Vulkan=false)
 {
-    public override string ToString()=>Id<0?"CPU · 兼容模式":"GPU · "+Name
+    internal string Backend=>Id<0?"CPU":Vulkan?"Vulkan":"D3D11";
+    public override string ToString()=>Id<0?"CPU · 兼容模式":Backend+" · "+Name
         .Replace("NVIDIA GeForce ","").Replace("Intel(R) ","").Replace(" Graphics "," ");
     public static readonly ViewAdapter Cpu=new(-1,"CPU",0);
 }
@@ -39,6 +40,8 @@ internal sealed class GpuView:SafeHandleZeroOrMinusOneIsInvalid
     [DllImport(Dll,CharSet=CharSet.Unicode,ExactSpelling=true)]
     static extern int view_adapter(int index,StringBuilder name,out uint memory);
     [DllImport(Dll)] static extern int view_create(out IntPtr handle,int adapter);
+    [DllImport(Dll)] static extern int view_vulkan(int adapter);
+    [DllImport(Dll)] static extern int view_create_vulkan(out IntPtr handle,int adapter);
     [DllImport(Dll)] static extern void view_destroy(IntPtr handle);
     [DllImport(Dll)] static extern int view_mesh(GpuView view,int count,double[] xyz,double[] center,
         double size,int outer,int[] triangles,int section,int[] cut);
@@ -57,7 +60,11 @@ internal sealed class GpuView:SafeHandleZeroOrMinusOneIsInvalid
             for(int i=0;i<16;i++){
                 int hr=view_adapter(i,name,out var memory);
                 if(hr==unchecked((int)0x887A0002))break;
-                if(hr>=0)devices.Add(new(i,name.ToString(),memory));
+                if(hr<0)continue;
+                devices.Add(new(i,name.ToString(),memory));
+                try{
+                    if(view_vulkan(i)==0)devices.Add(new(i,name.ToString(),memory,true));
+                }catch(EntryPointNotFoundException){} // Previous D3D11-only release.
             }
         }catch(Exception e) when(e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException){}
         return devices.OrderByDescending(x=>x.Memory).Append(ViewAdapter.Cpu).ToArray();
@@ -72,7 +79,8 @@ internal sealed class GpuView:SafeHandleZeroOrMinusOneIsInvalid
     {
         var gpu=new GpuView();
         try{
-            Check(view_create(out var ptr,adapter.Id));
+            IntPtr ptr;
+            Check(adapter.Vulkan?view_create_vulkan(out ptr,adapter.Id):view_create(out ptr,adapter.Id));
             gpu.SetHandle(ptr);
             if(data.Module=="image")
                 Check(view_volume(gpu,data.Gray.Length,data.Gray,data.Mask));

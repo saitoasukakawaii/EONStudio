@@ -20,7 +20,9 @@
 
 ## GPU 显示
 
-影像、网格和三维节点场的结果区右上角可以选择显卡，悬停查看完整名称和专用显存。默认按专用显存从大到小排列可共享 WPF 画面的设备。选择只作用于当前窗口。切换时保留当前相机、剖切状态和已加载的结果。显卡不可用、驱动重置、显存分配失败或缺少 eon_view.dll 时可使用 CPU 兼容模式。远程桌面或多显卡跨屏显示时，可试用显示器所在显卡。
+影像、网格和三维节点场的结果区右上角可以选择渲染方式和显卡，悬停查看完整名称和专用显存。默认以 D3D11 使用专用显存较大的兼容显卡。在带 Vulkan 的完整包中，展开列表选择「Vulkan · RTX 4060 Ti」等项目即可切换。选择只作用于当前窗口，保留当前相机、剖切状态和已加载的结果。远程桌面或多显卡跨屏显示时，可试用显示器所在显卡。
+
+Vulkan 路径要求显卡驱动提供 Vulkan 1.3、动态渲染、几何着色器、Win32 外部显存与键控互斥量，并能与同一设备的 Direct3D 共享 BGRA 纹理。运行时从系统加载 vulkan-1.dll。无需单独安装 SDK 或着色器编译器。条件不满足时隐藏对应 Vulkan 选项。Vulkan 绘制失败会尝试同一显卡的 D3D11，再回到 CPU。最终显示仍使用 WPF 的 D3DImage。
 
 GPU 负责影像切片和掩膜、网格、线框与三维场显示。原始节点数据、数值求解、分割算法、曲线统计和 CSV 保持原有精度与计算路径。极密的网格线会随屏幕上的间距缩小而淡出，放大后可查看。边缘抗锯齿可能使 GPU 与 CPU 导出的 PNG 在轮廓附近有细微差别。
 
@@ -33,6 +35,8 @@ GPU 负责影像切片和掩膜、网格、线框与三维场显示。原始节�
 ## 构建与回归
 
 - Windows 的 MSVC 构建使用 Windows SDK 编译 eon_view 目标，链接系统 D3D11、DXGI、D3D9 与 D3DCompiler。将生成的 eon_view.dll 置于 NativeDir 再发布。支持 Direct3D 11.0 及以上硬件，无需安装 CUDA。检查完整包时设置 EON_TEST_REQUIRE_GPU=1，防止 GPU 出错转为软件模式后误报通过。
+- 默认 CMake 构建只启用 D3D11 和 CPU。启用 Vulkan 时另加 `-DEON_VULKAN=ON -DEON_VK_INCLUDE=<Vulkan-Headers/include> -DEON_DXC=<dxc.exe>`。本地验证采用 [Vulkan-Headers 1.3.290](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.3.290) 与 [支持 SPIR-V 的 DXC 1.8.2407](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.8.2407)。常规 Windows SDK 的 dxc.exe 可能缺少 SPIR-V 生成器。编译时将六个着色器嵌入动态库，发布时保留 ThirdParty/Vulkan-Headers/LICENSE.txt。
+- 设置环境变量 `EON_TEST_REQUIRE_VULKAN=1` 后运行下列两个测试。窗口测试选用首个兼容的 Vulkan 设备并验证来回切换和交互，离屏测试分别列出每块显卡通过检测的后端。两者都应在 Vulkan 不可用时失败。
 - 在有 GPU 的 Windows 主机上运行 `python tests/check_rendering.py <程序目录> <新的验证目录> [更多 result.eonview 文件]`。测试使用 1,048,576 个三角形、1024 × 1024 × 48 合成体数据，并报告每个设备预热后 21 次绘制的中位耗时。每帧等待 GPU 完成，显示器刷新、桌面合成、初始上传与 PNG 回读不在该时间内。
 
 - 在带有原生求解器和嵌入式 Python 3.13 x64 的心血管便携目录上构建。用当前 windows/EONStudio.csproj 执行 Release 自包含发布，保留原有 catalog.json 和 engine 文件。单独的 dotnet publish 不会下载三个仓库或 PETSc。

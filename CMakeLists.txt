@@ -21,6 +21,38 @@ install(TARGETS eon_studio RUNTIME DESTINATION . LIBRARY DESTINATION lib)
 if(WIN32 AND MSVC)
   add_library(eon_view SHARED native/view.cpp)
   target_compile_features(eon_view PRIVATE cxx_std_17)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS native/view.hlsl)
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/native/view.hlsl" view_hlsl)
+  file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/view_shader.h"
+       CONTENT "constexpr char shaders[] = R\"hlsl(\n${view_hlsl})hlsl\";\n")
+  target_include_directories(eon_view PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+  option(EON_VULKAN "Build the optional Vulkan 1.3 renderer" OFF)
+  if(EON_VULKAN)
+    find_path(EON_VK_INCLUDE vulkan/vulkan_raii.hpp HINTS "$ENV{VULKAN_SDK}/Include" REQUIRED)
+    find_program(EON_DXC dxc HINTS "$ENV{VULKAN_SDK}/Bin" REQUIRED)
+    target_compile_definitions(eon_view PRIVATE EON_VULKAN)
+    add_custom_command(TARGET eon_view POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/native/Vulkan-Headers.LICENSE.txt"
+      "$<TARGET_FILE_DIR:eon_view>/Vulkan-Headers.LICENSE.txt" VERBATIM)
+    install(FILES native/Vulkan-Headers.LICENSE.txt DESTINATION ThirdParty/Vulkan-Headers)
+    target_sources(eon_view PRIVATE native/view_vk.cpp)
+    target_include_directories(eon_view SYSTEM PRIVATE "${EON_VK_INCLUDE}")
+    function(eon_shader entry profile)
+      set(dst "${CMAKE_CURRENT_BINARY_DIR}/spv_${entry}.h")
+      add_custom_command(OUTPUT "${dst}"
+        COMMAND "${EON_DXC}" -spirv -fspv-target-env=vulkan1.3 -D EON_SPIRV
+                -T "${profile}_6_0" -E "${entry}" -Vn "spv_${entry}" -Fh "${dst}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/native/view.hlsl"
+        DEPENDS native/view.hlsl VERBATIM)
+      target_sources(eon_view PRIVATE "${dst}")
+    endfunction()
+    eon_shader(project vs)
+    eon_shader(plane vs)
+    eon_shader(lines gs)
+    eon_shader(field ps)
+    eon_shader(wire ps)
+    eon_shader(pixel ps)
+  endif()
   set_property(TARGET eon_view PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(eon_view PRIVATE d3d11 d3d9 dxgi d3dcompiler)
   install(TARGETS eon_view RUNTIME DESTINATION .)

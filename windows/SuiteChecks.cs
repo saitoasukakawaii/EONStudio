@@ -41,6 +41,13 @@ internal partial class SuiteWindow
             Check(Picture.Source!=null&&rendering==null&&!scheduled&&Fields.SelectedIndex==result!.Selected,"missing or stale image");
         }
         await WaitForFrame();
+        if(Environment.GetEnvironmentVariable("EON_TEST_REQUIRE_VULKAN")=="1"){
+            var renderer=GpuView.Adapters.FirstOrDefault(x=>x.Vulkan)
+                ??throw new InvalidDataException("Vulkan adapter unavailable");
+            Adapter.SelectedItem=renderer;
+            await WaitForFrame();
+            Check(gpu!=null&&Picture.Source==surface&&SelectedAdapter==renderer,fallback??"Vulkan fallback");
+        }
         var adapter=SelectedAdapter;
         if(Environment.GetEnvironmentVariable("EON_TEST_REQUIRE_GPU")=="1")
             Check(gpu!=null&&Picture.Source==surface,fallback??"expected a hardware renderer");
@@ -65,7 +72,7 @@ internal partial class SuiteWindow
             Check(gpu==null&&Picture.Source is System.Windows.Media.Imaging.BitmapSource,"CPU switch");
             Adapter.SelectedItem=adapter;
             await WaitForFrame();
-            Check(gpu!=null&&Picture.Source==surface,"GPU switch");
+            Check(gpu!=null&&Picture.Source==surface&&SelectedAdapter==adapter,"GPU switch");
             if(!IsVolume){
                 var sw=System.Diagnostics.Stopwatch.StartNew();
                 const int frames=45;
@@ -79,14 +86,14 @@ internal partial class SuiteWindow
                     }
                     System.Windows.Media.CompositionTarget.Rendering+=Presented;
                     await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                    Check(!scheduled&&gpu!=null,"dropped update");
+                    Check(!scheduled&&gpu!=null&&SelectedAdapter==adapter,"dropped update or unexpected fallback");
                 }
                 gpu!.Finish();
                 File.WriteAllText(Path.Combine(folder,"interaction.txt"),
-                    $"{adapter.Name} · {frames} WPF ticks · {sw.Elapsed.TotalMilliseconds/frames:F2} ms/tick");
+                    $"{adapter.Backend} · {adapter.Name} · {frames} WPF ticks · {sw.Elapsed.TotalMilliseconds/frames:F2} ms/tick");
             }
         }
-        File.WriteAllText(Path.Combine(folder,"adapter.txt"),adapter.Name);
+        File.WriteAllText(Path.Combine(folder,"adapter.txt"),adapter.Backend+" · "+adapter.Name);
         File.WriteAllText(Path.Combine(folder,"passed.txt"),Module.Name+" · "+report.Count+" samples · "+report.Fields.Length+" fields\n"+lastFolder);
     }
 }

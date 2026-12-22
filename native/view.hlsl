@@ -1,15 +1,18 @@
-// Embedded for an offline Windows build. No user-provided shader source.
-constexpr char shaders[] = R"hlsl(
-cbuffer Camera : register(b0) {
+struct CameraData {
     float4 rowX, rowY, rowZ;
     uint4 slice;  // starting voxel, column stride, row stride, mask enabled
 };
+#ifdef EON_SPIRV
+[[vk::push_constant]] CameraData camera;
+#else
+cbuffer Camera : register(b0) { CameraData camera; };
+#endif
 struct Vertex { float4 pos : SV_POSITION; float value : TEXCOORD0; };
 struct Edge { float4 pos : SV_POSITION; float value : TEXCOORD0; float3 bary : TEXCOORD1; };
 
 Vertex project(float3 p : POSITION, float value : TEXCOORD0) {
     Vertex o;
-    o.pos = float4(dot(rowX.xyz,p), dot(rowY.xyz,p), .5 + dot(rowZ.xyz,p), 1);
+    o.pos = float4(dot(camera.rowX.xyz,p), dot(camera.rowY.xyz,p), .5 + dot(camera.rowZ.xyz,p), 1);
     o.value = value;
     return o;
 }
@@ -48,9 +51,9 @@ float4 plane(uint id : SV_VertexID) : SV_POSITION {
     return float4(id==1?3:-1, id==2?-3:1, 0, 1);
 }
 float4 pixel(float4 p : SV_POSITION) : SV_Target {
+    uint4 slice = camera.slice;
     uint ix = slice.x + (uint)p.x*slice.y + (uint)p.y*slice.z;
     uint v = gray[ix];
     if (slice.w && mask[ix]) return float4(v/3u,110u+v/2u,100u+v/2u,255)/255;
     return float4(v,v,v,255)/255;
 }
-)hlsl";

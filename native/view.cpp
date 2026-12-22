@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <vector>
 #include "view_shader.h"
+#include "view_vk.h"
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -35,7 +36,6 @@ struct Programs {
         gs=compile("lines","gs_5_0"), wire=compile("wire","ps_5_0"),
         plane=compile("plane","vs_5_0"), pixel=compile("pixel","ps_5_0");
 };
-struct Camera { float rows[12]; UINT slice[4]; };
 struct Surface {
     ComPtr<IDirect3DTexture9> shared;
     ComPtr<IDirect3DSurface9> back;
@@ -76,8 +76,11 @@ struct Renderer {
     Surface view;
     UINT elements[2]{}, points=0, samples=1;
     bool volume=false;
+#ifdef EON_VULKAN
+    std::unique_ptr<VulkanView> vk;
+#endif
 
-    void init(UINT id) {
+    void init(UINT id,bool vulkan) {
         check(Direct3DCreate9Ex(D3D_SDK_VERSION,&bridge));
         DXGI_ADAPTER_DESC1 desc{};
         auto adapter=adapterFor(bridge.Get(),id,desc);
@@ -91,6 +94,16 @@ struct Renderer {
         D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
         check(D3D11CreateDevice(adapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
               &level,1,D3D11_SDK_VERSION,&device,nullptr,&ctx));
+        D3D11_QUERY_DESC q{D3D11_QUERY_EVENT,0};
+        check(device->CreateQuery(&q,&fence));
+#ifdef EON_VULKAN
+        if(vulkan) {
+            vk=VulkanView::create(desc.AdapterLuid,device.Get());
+            return;
+        }
+#else
+        if(vulkan)throw E_NOTIMPL;
+#endif
         static const Programs p;
         check(device->CreateVertexShader(p.vs->GetBufferPointer(),p.vs->GetBufferSize(),nullptr,&project));
         check(device->CreateVertexShader(p.plane->GetBufferPointer(),p.plane->GetBufferSize(),nullptr,&plane));
@@ -112,8 +125,6 @@ struct Renderer {
         D3D11_BUFFER_DESC cb{};
         cb.ByteWidth=sizeof(Camera); cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         check(device->CreateBuffer(&cb,nullptr,&camera));
-        D3D11_QUERY_DESC q{D3D11_QUERY_EVENT,0};
-        check(device->CreateQuery(&q,&fence));
     }
 
     ComPtr<ID3D11Buffer> buffer(UINT bytes,UINT bind,const void* data) {
@@ -136,6 +147,10 @@ struct Renderer {
                                         D3DPOOL_DEFAULT,&s.shared,&shared));
         check(s.shared->GetSurfaceLevel(0,&s.back));
         check(device->OpenSharedResource(shared,IID_PPV_ARGS(&s.color)));
+        s.width=w; s.height=h;
+#ifdef EON_VULKAN
+        if(vk){view=std::move(s);return;}
+#endif
         D3D11_TEXTURE2D_DESC tex{};
         tex.Width=w; tex.Height=h; tex.MipLevels=tex.ArraySize=1; tex.SampleDesc.Count=samples;
         if (!volume) {
@@ -148,10 +163,18 @@ struct Renderer {
             }
         }
         check(device->CreateRenderTargetView(s.multisample?s.multisample.Get():s.color.Get(),nullptr,&s.target));
-        s.width=w; s.height=h; view=std::move(s);
+        view=std::move(s);
     }
     void draw(const Camera& p,bool cut,bool edges) {
         const auto& s=view;
+#ifdef EON_VULKAN
+        if(vk){
+            vk->present(ctx.Get(),s.color.Get(),s.width,s.height,p,cut,edges);
+            ctx->Flush();
+            check(device->GetDeviceRemovedReason());
+            return;
+        }
+#endif
         D3D11_VIEWPORT vp{0,0,float(s.width),float(s.height),0,1};
         ctx->RSSetViewports(1,&vp);
         ctx->RSSetState(raster.Get());
@@ -201,13 +224,28 @@ VIEW HRESULT view_adapter(UINT id,wchar_t* name,UINT* memory) {
         *memory=UINT(desc.DedicatedVideoMemory>>20);
     });
 }
-VIEW HRESULT view_create(Renderer** output,UINT id) {
+VIEW HRESULT view_vulkan(UINT id) {
+#ifdef EON_VULKAN
+    return protect([&]{
+        ComPtr<IDirect3D9Ex> api;
+        check(Direct3DCreate9Ex(D3D_SDK_VERSION,&api));
+        LUID luid{};
+        check(api->GetAdapterLUID(id,&luid));
+        if(!VulkanView::available(luid))throw E_NOTIMPL;
+    });
+#else
+    return E_NOTIMPL;
+#endif
+}
+static HRESULT create_renderer(Renderer** output,UINT id,bool vulkan) {
     return protect([&]{
         auto renderer=std::make_unique<Renderer>();
-        renderer->init(id);
+        renderer->init(id,vulkan);
         *output=renderer.release();
     });
 }
+VIEW HRESULT view_create(Renderer** output,UINT id){return create_renderer(output,id,false);}
+VIEW HRESULT view_create_vulkan(Renderer** output,UINT id){return create_renderer(output,id,true);}
 VIEW void view_destroy(Renderer* r) { delete r; }
 
 VIEW HRESULT view_mesh(Renderer* r,UINT count,const double* xyz,const double* origin,double size,
@@ -218,6 +256,9 @@ VIEW HRESULT view_mesh(Renderer* r,UINT count,const double* xyz,const double* or
         r->points=count;
         std::vector<float> pts(count*3);
         for (UINT i=0;i<count*3;i++) pts[i]=float((xyz[i]-origin[i%3])/size);
+#ifdef EON_VULKAN
+        if(r->vk){r->vk->mesh(count,pts.data(),outer,a,section,b);return;}
+#endif
         r->positions=r->buffer(count*12,D3D11_BIND_VERTEX_BUFFER,pts.data());
         r->elements[0]=outer; r->elements[1]=section;
         r->indices[0]=r->buffer(outer*4,D3D11_BIND_INDEX_BUFFER,a);
@@ -229,6 +270,9 @@ VIEW HRESULT view_field(Renderer* r,UINT count,const double* values,double low,d
         if (!count || count!=r->points || !(span>0)) throw E_INVALIDARG;
         std::vector<float> scalar(count);
         for (UINT i=0;i<count;i++) scalar[i]=float((values[i]-low)/span);
+#ifdef EON_VULKAN
+        if(r->vk){r->vk->field(count,scalar.data());return;}
+#endif
         r->values=r->buffer(count*4,D3D11_BIND_VERTEX_BUFFER,scalar.data());
     });
 }
@@ -236,6 +280,9 @@ VIEW HRESULT view_volume(Renderer* r,UINT count,const BYTE* gray,const BYTE* mas
     return protect([&]{
         if (!count || count>128000000) throw E_INVALIDARG;
         r->volume=true;
+#ifdef EON_VULKAN
+        if(r->vk){r->vk->volume(count,gray,mask);return;}
+#endif
         D3D11_SHADER_RESOURCE_VIEW_DESC format{};
         format.ViewDimension=D3D11_SRV_DIMENSION_BUFFER;
         format.Format=DXGI_FORMAT_R8_UINT; format.Buffer.NumElements=count;

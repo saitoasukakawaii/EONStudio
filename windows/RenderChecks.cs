@@ -53,6 +53,8 @@ internal static class RenderChecks
         }
         double cpu=Milliseconds(i=>Frame(i).Software(data,default));
         var devices=new List<object>();
+        if(Environment.GetEnvironmentVariable("EON_TEST_REQUIRE_VULKAN")=="1"&&!GpuView.Adapters.Any(x=>x.Vulkan))
+            throw new InvalidOperationException("Vulkan adapter unavailable");
         foreach(var adapter in GpuView.Adapters.Where(x=>x.Id>=0)){
             using var gpu=GpuView.Upload(adapter,data);
             double worst=0;
@@ -77,7 +79,7 @@ internal static class RenderChecks
             double Time(bool wire)=>Milliseconds(i=>{gpu.Render(data,Frame(i,wire));gpu.Finish();});
             double elapsed=Time(false);
             double? edges=image?null:Time(true);
-            devices.Add(new{adapter.Name,medianMs=elapsed,wireMedianMs=edges,maxMismatch=worst});
+            devices.Add(new{adapter.Name,adapter.Backend,medianMs=elapsed,wireMedianMs=edges,maxMismatch=worst});
         }
         if(devices.Count==0)throw new InvalidOperationException("No hardware adapter detected");
         var frame=Frame(0);
