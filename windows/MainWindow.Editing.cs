@@ -17,7 +17,7 @@ public partial class MainWindow
     void InitializeEditing()
     {
         draftTimer.Tick+=(_,_)=>PersistDraft();
-        Editor.ItemsMoved+=(_,_)=>{graph.Orient();RecordEdit();};
+        Editor.ItemsMoved+=(_,_)=>{graph.Orient();RecordEdit(layout:!invalidSnapshot&&!invalidField);};
         PreviewKeyDown+=(_,e)=>
         {
             if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase)return;
@@ -38,12 +38,12 @@ public partial class MainWindow
 
     void RecordConnections(){graph.Orient();RecordEdit();Inspect(Tree.SelectedItem as Block);}
 
-    void RecordEdit(string? field=null)
+    void RecordEdit(string? field=null,bool layout=false)
     {
         bool changed;
         try
         {
-            changed=history.Record(graph.Export(),field);
+            changed=history.Record(layout?graph.LayoutSnapshot(history.Current):graph.Export(),field,layout);
             invalidSnapshot=false;
         }
         catch (Exception ex)
@@ -57,13 +57,14 @@ public partial class MainWindow
         }
         RefreshEditing();
         if (!changed) return;
-        if (Channels.ItemsSource!=null) ClearChart();
+        if (!layout && Channels.ItemsSource!=null) ClearChart();
         ScheduleDraft();
     }
 
     void NavigateHistory(bool redo)
     {
         if (active!=null || Editor.IsDragging) return;
+        bool keepPreview=!invalidSnapshot&&!invalidField&&history.LayoutStep(redo);
         if (invalidSnapshot || invalidField)
         {
             if (redo) return;
@@ -71,7 +72,7 @@ public partial class MainWindow
         }
         else if (!history.Move(redo)) return;
         var selected=(Tree.SelectedItem as Block)?.Id;
-        BindGraph(Graph.Restore(history.Current),selected);
+        BindGraph(Graph.Restore(history.Current),selected,keepPreview);
         RefreshEditing();
         ScheduleDraft();
         Message(redo ? "已重做" : "已撤销");
@@ -154,6 +155,7 @@ public partial class MainWindow
     async Task SmokeEditing(string dir)
     {
         draftFolder=Path.Combine(dir,"recovery");
+        recentPath=Path.Combine(dir,"recent-projects.json");
         var original=graph.Export(true);
         var path=Path.Combine(dir,"original.eon");
         Project.Save(path,original);

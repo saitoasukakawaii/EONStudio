@@ -76,6 +76,7 @@ public sealed class Block:INotifyPropertyChanged
     public IEnumerable<Port> West=>Terminals.Where(x=>x.Side==HorizontalAlignment.Left);
     public IEnumerable<Port> East=>Terminals.Where(x=>x.Side==HorizontalAlignment.Right);
     public string TreeTitle=>IsTree?TreeModel.Vessels(Parameters).Count+" 段血管  ·  "+Terminals.Count+" 个端口":"";
+    public bool NoHydraulicPorts=>ZeroModels.Special(Kind);
     public double Width=>IsTree?280:172;
     public double Height=>IsTree?76+24*Math.Max(West.Count(),East.Count()):80;
     public Port? Reference { get; }
@@ -107,6 +108,7 @@ public sealed class Block:INotifyPropertyChanged
         Output.Side=HorizontalAlignment.Right;
         if(Right==null){Left.Opposite=Output;Output.Opposite=Left;Output.Mirror=true;}
         Parameters = entry["defaults"]!.DeepClone().AsObject();
+        if(values!=null&&ZeroModels.Extended(kind))Parameters=new();
         if(values==null&&BoundarySignal.IsSource(kind))Parameters=BoundarySignal.Default(kind).Encode();
         if (values != null)
             foreach (var (k,v) in values) Parameters[k] = v?.DeepClone();
@@ -131,6 +133,12 @@ public sealed class Graph
     public ObservableCollection<Block> Nodes { get; } = [];
     public ObservableCollection<Link> Edges { get; } = [];
     public JsonObject Settings { get; set; } = new();
+    public string Solver {get;set;}="auto";
+    internal string Route=>TreeRun.Standalone(this)?"tree":ZeroSolver.Applies(this)?"zero":"mixed";
+    internal void ValidateRoute(){
+        if(Solver!="auto"&&Solver!=Route)
+            throw new InvalidDataException("手动指定的求解器与拓扑不符。请在求解菜单切换到自动选择或修改连接。");
+    }
     public ZeroOptions Zero { get; set; }=new();
     public ICommand Connect { get; }
     public ICommand Disconnect { get; }
@@ -160,10 +168,20 @@ public sealed class Graph
     }
     internal static Graph Restore(byte[] bytes)
     {
-        var (raw,options)=ZeroOptions.Unpack(bytes);
+        var (raw,doc,options,solver)=ZeroOptions.ReadDocument(bytes);
         Project.CheckEditor(raw,false);
-        var result=FromDocument(JsonNode.Parse(raw)!.AsObject());
+        var result=FromDocument(doc);
         result.Zero=options;
+        result.Solver=solver;
+        return result;
+    }
+
+    internal Graph WithDocument(JsonObject doc)
+    {
+        Project.CheckEditor(JsonSerializer.SerializeToUtf8Bytes(doc),false);
+        var result=FromDocument(doc);
+        result.Zero=Zero;
+        result.Solver=Solver;
         return result;
     }
 
@@ -226,19 +244,42 @@ public sealed class Graph
         Nodes.Remove(node);
     }
 
-    public byte[] Export(bool strict = false)
-    {
-        JsonObject doc = new()
+    internal JsonObject EditorDocument() => new()
         {
             ["version"] = 2, ["settings"] = Settings.DeepClone(),
             ["nodes"] = new JsonArray(Nodes.Select(n => (JsonNode)n.Export()).ToArray()),
             ["edges"] = new JsonArray(Edges.Select(l => (JsonNode)new JsonObject
                 { ["a"] = l.A.Endpoint(), ["b"] = l.B.Endpoint() }).ToArray())
         };
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, new JsonSerializerOptions { WriteIndented = true });
+
+    static readonly JsonSerializerOptions Indented=new(){WriteIndented=true};
+
+    // ItemsMoved changes positions only. Preserve the previously validated parameters,
+    // topology, solver and trials. Save, restore and solve still validate the full graph.
+    internal byte[] LayoutSnapshot(byte[] previous)
+    {
+        var root=JsonNode.Parse(previous)!.AsObject();
+        var canvas=root["canvas"]??root;
+        var nodes=(canvas["workspace"]??canvas)["nodes"]!.AsArray();
+        if(nodes.Count!=Nodes.Count)return Export();
+        for(int i=0;i<nodes.Count;i++){
+            var b=Nodes[i];var p=b.Location;
+            if(nodes[i]!["id"]!.ToString()!=b.Id||!(Math.Abs(p.X)<=1e7&&Math.Abs(p.Y)<=1e7))return Export();
+            nodes[i]!["x"]=p.X;nodes[i]!["y"]=p.Y;
+        }
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(root,root.ContainsKey("format")?null:Indented);
+        // A packed canvas can be smaller than the 1 MiB editor limit.
+        if(bytes.Length>1048576||previous.Length<bytes.Length&&root.ContainsKey("format"))return Export();
+        return bytes;
+    }
+
+    public byte[] Export(bool strict = false)
+    {
+        var doc=EditorDocument();
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc,Indented);
         Project.CheckEditor(bytes,strict,validateSamples:false);
         if(strict)return bytes;
-        if(Zero!=new ZeroOptions())return Zero.Pack(doc);
+        if(Zero!=new ZeroOptions()||Solver!="auto")return Zero.Pack(doc,Solver);
         return Nodes.Any(n=>n.IsTree)?JsonSerializer.SerializeToUtf8Bytes(TreeModel.Wrap(doc)):bytes;
     }
 }

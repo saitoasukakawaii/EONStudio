@@ -26,7 +26,8 @@ internal sealed partial class NativeFigure:Window
 
     internal static void Open(Window owner,WpfPlot chart)
     {
-        if(FigureData.Snapshot(chart.Plot) is {} data)Open(owner,data);
+        if(FigureData.Snapshot(chart.Plot) is {} data)
+            Open(owner,owner is MainWindow main?main.FullResolution(chart,data):data);
     }
     internal static void Open(Window owner,FigureData data)=>new NativeFigure(owner,data).Show();
 

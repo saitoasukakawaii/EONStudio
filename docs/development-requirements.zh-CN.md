@@ -71,7 +71,7 @@
 
 - **AI-01** 右键模块、连线、端口、参数、图形或选中文本可询问 AI。显示所选对象、当前参数和单位，限制上下文范围，排除密码与密钥。删除和 AI 操作分开。提供服务商、模型、推理级别及计划、执行两种模式。计划模式不写工程。执行模式校验对象与参数，支持撤销。
 - **AI-02** 支持 Gemini 和 DeepSeek 的 API Key。Google CLI 指 [google-gemini/gemini-api-cli](https://github.com/google-gemini/gemini-api-cli)。CLI、直接 API 与 Codex 路径分别说明，离线检查与真实联网鉴权分别验收。密钥不能进入仓库、结果归档、日志或便携包。
-- **WIN-01** Windows x64 便携包在本机组装、校验后提供可直接下载的压缩包和校验值。说明原生 WPF、WebView2、回环服务各自承担哪些功能。离线建模和求解不依赖外网。桌面原生化是持续目标，功能迁移时核对旧工程兼容性。
+- **WIN-01** Windows x64 使用原生 WPF，便携包在本机组装并提供校验值。禁止重新引入 WebView2、网页前端或回环服务依赖。测试用参考界面留在开发环境。
 - **WIN-01a** [原生 WPF 工作台](native-wpf.zh-CN.md)沿用 0D 工作台视觉。原生程序可独立启动、建模、求解、预览和打开独立图窗。以闭环检查回流线、端口身份与箭头方向，使用保存重开和同一份数值结果验证界面迁移。完整工作台入口保留至对应功能通过验收。
 - **WIN-01b** 原生 0D 必须区分血流端 p 和参考端 ref。C.ref 可空、接地或接一个压力源。外部压力与 Pext 相加，不计入注入量。直接注入 C.p 时不得隐式添加支路。禁止流量源重复注入，速度边界仅供 1D。
 - **WIN-01c** 计算快照与编辑工程分离。对同一输入核验原始采样、单位、方向、周期、拟合方法、求解驱动和收敛标志。波形编辑一次应用对应一次撤销。心率改变不得静默重排时间或改变原始数据。
@@ -117,9 +117,9 @@
 | 主画布和子树 | [工作台组装](../packaging/stage_editors.py)、[模型入口](../workbench/study.js)、[树编辑器](../workbench/tree_editor.js)、[工程保存](../workbench/tree_project.js) |
 | 波形与末端 | [波形插值](../workbench/boundary.js)、[负载参数](../workbench/outlets.js)、[原生驱动](../native/outlet_wave.cpp) |
 | 波分析 | [端口分析](../workbench/tree_waves.js)、[研究服务](../packaging/research.py)、[耦合探针](../workbench/lesion_probes.js) |
-| 桌面和预览 | [WPF 工作台](../windows/WorkbenchWindow.cs)、[预览启动器](../packaging/preview/start.py)、[现有测试](../tests) |
+| 桌面和预览 | [WPF 工作台](../windows/MainWindow.xaml)、[预览启动器](../packaging/preview/start.py)、[原生验收](native-integration.zh-CN.md) |
 
-当前架构采用 C++20 编译期描述和构建期提取，1D 部分仍依赖可识别的标量读取方式。完整工作台由 WPF 承载 WebView2。原生画布是另一个入口。修改来源文件并重新组装，不能只修改 `build` 中的副本。
+当前架构采用 C++20 编译期描述和构建期提取，1D 部分仍依赖可识别的标量读取方式。新增参数必须联测画布、AI 上下文和参数研究。修改来源文件并重新组装，不能只修改 build 中的副本。
 
 每次交付请在变更说明中记录对应条款、验证过的算例、原生输入与输出、测试命令、未覆盖项以及实际交付位置。示例默认值、测试耗时和特定构建的预算均不等于通用物理规则。
 
@@ -130,7 +130,7 @@
 | 场景 | 验证方法与结果 | 适用范围 |
 | --- | --- | --- |
 | 框选和批量编辑 | [鼠标及快捷键回归](../tests/check_canvas_selection.py)覆盖缩放、平移、分组、内部连线、撤销、55 段树负载、浏览器菜单和桌面菜单脚本。 | 适用于统一工作台的模块层。独立血管树内部的血管编辑沿用其自身工具。 |
-| 统一建模工作台 | [端到端回归](../tests/check_unified.py)在同一页面运行 0D 定值和波形、55 段树、原生耦合、等效末端 RCR，检查手动模式、撤销、保存重开和 14 模块旧算例。 | 统一工作台位于完整桌面程序的 WebView2 中。旧版反馈控制器工程仍使用兼容编辑器。独立求解器支持的模型未必能直接编译到完整耦合域。 |
+| 统一建模工作台 | [WPF 验收](../windows/UnifiedChecks.cs)覆盖工程、算例转换、袖带、研究和几何。[参考回归](../tests/check_unified.py)对照旧工程语义。 | 扩展 0D 元件与耦合域的支持范围分别验证。 |
 | 预置动脉树 | [九树回归](../tests/check_tree_defaults.py)核对拖入、入口波形、每个负载、保存重开和原生输出。 | [导入脚本](../packaging/import_trees.py)和 [预设构造](../workbench/tree_project.js)保留原始来源与单位。运行一个周期不能证明周期收敛。 |
 | 0D 端口与缩放 | [鼠标及原生回归](../tests/check_zero_ports.py)检查鼠标位置、接地、压力驱动、流量注入、两种积分器及容积漂移。 | [端口转换](../workbench/zero_ports.js)保留原画布，参考端不能接第二条血流支路。 |
 | ADAN77 的 n38 | [画布回归](../tests/check_boundary_canvas.py)将 n38 接到 RCR.in，双击树后核对出口和 Rp。修改 Rp、保存重开、接参考压力、断开连线，分别检查显示与可编辑性。 | 连线覆盖子树的独立输入。双端 RCR 悬空会提示补接。带动态下游的回路交给耦合求解器。 |

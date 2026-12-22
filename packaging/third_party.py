@@ -38,9 +38,6 @@ def collect(app, one, cache=None, gcc=None):
         name = name.removeprefix("runtimepack.")
         if not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]*", s) for s in (name,version)):
             raise ValueError(f"Invalid dependency name {key}")
-        # WebView2 exposes three additional runtime references in deps.json.
-        if name.startswith("Microsoft.Web.WebView2."):
-            name = "Microsoft.Web.WebView2"
         folder = cache / name.lower() / version
         dest = out / name / version
         spec = folder / (name.lower()+".nuspec")

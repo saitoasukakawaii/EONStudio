@@ -24,7 +24,13 @@ public partial class MainWindow
                 ? !result.Status.Contains("未收敛") || result.Traces.Any(t=>t.X.Length!=16 || t.X[^1]!=.8)
                 : result.Traces.Count!=4 || result.Traces.Any(t=>t.X.Length<20 || t.X[^1]!=.008)))
                 throw new InvalidDataException("Incomplete bundled result");
-            var replay=RunArchive.Open(folder,default);
+            var archive=folder+".zip";
+            var replay=await Task.Run(()=>{
+                ResultPackage.Write(folder,archive,default);
+                return ResultPackage.Read(archive,folder+"-reopened",default).Output;
+            });
+            if(replay.Traces.Count!=result.Traces.Count||!replay.Traces.Zip(result.Traces).All(p=>p.First.Y.SequenceEqual(p.Second.Y)))
+                throw new InvalidDataException("ZIP replay mismatch");
             DisplayResult(replay,folder,true);
             var profiles=RunArchive.LoadProfiles(folder,default);
             var dialog=new ProfileDialog(profiles,replay.Status,true) { Owner=this };

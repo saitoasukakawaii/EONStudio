@@ -9,7 +9,7 @@ public partial class App : Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
-        // Keep the optional API key out of WebView2, the editor service and solver children.
+        // Keep the optional API key out of all child processes.
         foreach(var provider in new[]{Provider.OpenAI,Provider.Gemini,Provider.DeepSeek})
         {
             var name=Providers.KeyName(provider);
@@ -44,27 +44,13 @@ public partial class App : Application
                 }
                 return;
             }
-            if(e.Args is ["--smoke-editors"])
-            {
-                try
-                {
-                    Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
-                }
-                catch(Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
-                {
-                    Shutdown(77);
-                    return;
-                }
-                await new WorkbenchWindow().SmokeEditors();
+            var window = new MainWindow();
+            if(e.Args is ["--workflow-check",var workflow]){
+                window.Show();
+                await window.CheckWorkflow(Path.GetFullPath(workflow));
                 Shutdown(0);
                 return;
             }
-            if (e.Args is ["--legacy"])
-            {
-                new WorkbenchWindow().Show();
-                return;
-            }
-            var window = new MainWindow();
             if(e.Args is ["--native-check" or "--figure-check",var snapshots]){
                 window.Show();
                 await window.CheckNative(Path.GetFullPath(snapshots),e.Args[0]=="--figure-check");
@@ -93,7 +79,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-editors" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

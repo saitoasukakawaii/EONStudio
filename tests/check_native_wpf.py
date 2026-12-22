@@ -15,13 +15,20 @@ from workbench_session import workbench
 app=Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix="eon-wpf-") as scratch:
     base=Path(scratch)
+    workflow=base/"workflow"
+    run=subprocess.run([str(app/"EONStudio.Native.exe"),"--workflow-check",str(workflow)],
+                       cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=180)
+    if run.returncode or not (workflow/"passed.txt").exists():
+        error=base/"smoke-error.txt"
+        raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else f"Workflow exited {run.returncode}")
+    print((workflow/"workflow.txt").read_text(encoding="utf-8-sig"))
     folder=base/"check"
     run=subprocess.run([str(app/"EONStudio.Native.exe"),"--native-check",str(folder)],
-                       cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=480)
+                       cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=900)
     if run.returncode:
         error=base/"smoke-error.txt"
         raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else f"WPF exited {run.returncode}")
-    for name in ("canvas","result","figure","coupled","boundary","signal","adan77","tree-editor","adaptive-result","adaptive-settings","refinement"):
+    for name in ("study","analysis-wave-beat","data-table","lumen","cuff-canvas","canvas","result","figure","coupled","boundary","signal","adan77","tree-editor","adaptive-result","adaptive-settings","refinement"):
         assert (folder/(name+".png")).stat().st_size>5000,name
     signatures = {"png":b"\x89PNG\r\n\x1a\n","pdf":b"%PDF-","jpg":b"\xff\xd8",
                   "bmp":b"BM","webp":b"RIFF","gif":b"GIF8","tif":b"II*\x00"}

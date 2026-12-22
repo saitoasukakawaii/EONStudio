@@ -15,6 +15,7 @@ internal static class Analysis
             "m³/s" => ("mL/s",1e6),
             "m³" => ("mL",1e6),
             "m²" => ("mm²",1e6),
+            "m/s" => ("cm/s",100d),
             _ => throw new InvalidDataException("无法转换未知单位 "+trace.Unit)
         };
         var values=trace.Y.Select(y=>y*factor).ToArray();

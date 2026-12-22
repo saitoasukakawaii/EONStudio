@@ -96,12 +96,18 @@ internal static class TreeModel
             }
         }
         Fields(values,meta["fields"]!.AsObject(),true);
-        if(kind=="pairedTree"){
+        if(kind is "pairedTree" or "singleTree"){
             if(values.ContainsKey("sections")||Value(values["root"])<Value(values["cutoff"]))
                 throw new InvalidDataException("请检查结构树根半径与截止半径");
+            if(Value(values["asym"])>1)throw new InvalidDataException("分支面积比应大于 0 且不超过 1");
         }else{
             if(values["sections"] is not JsonArray {Count:>0 and <=64} sections)throw new InvalidDataException("多支路 WK 需 1–64 条支路");
-            foreach(var s in sections)Fields(s!.AsObject(),meta["section"]!.AsObject(),false);
+            for(int i=0;i<sections.Count;i++){
+                var s=sections[i]!.AsObject();
+                Fields(s,meta["section"]!.AsObject(),false);
+                if(s["parallel"]?.GetValue<bool>()==true&&Value(s["I"])<=0)
+                    throw new InvalidDataException($"并联支路 {i+1} 的惯性 I 必须大于 0");
+            }
         }
     }
     public static void Validate(JsonObject p,bool solver)
@@ -133,12 +139,12 @@ internal static class TreeModel
         if(graph["format"]?.ToString()=="eon-multiscale-workspace"){
             var layout=graph["layout"]!.AsObject();
             if(graph.Count!=4||graph["schema_version"]?.GetValue<int>()!=1||layout.Any(k=>k.Key=="routing"?k.Value?.ToString()!="orthogonal":k.Key!="groups"||k.Value is not JsonArray {Count:0}))
-                throw new InvalidDataException("此工程包含其他分组或布局，请在完整工作台打开");
+                throw new InvalidDataException("此工程包含其他分组或布局，未修改当前画布");
             graph=graph["graph"]!.AsObject();
         }
         foreach(var t in envelope["trials"]!.AsArray()){
             var node=graph["nodes"]!.AsArray().SingleOrDefault(n=>n!["id"]!.ToString()==t!["id"]?.ToString()&&n["type"]!.ToString()==Kind)
-                ??throw new InvalidDataException("试算记录不属于单棵血管树，请在完整工作台打开");
+                ??throw new InvalidDataException("试算记录不属于单棵血管树，未修改当前画布");
             if(node["params"]!.AsObject().ContainsKey("trial"))throw new InvalidDataException("同一血管树存在重复的工况记录");
             node["params"]!.AsObject().Add("trial",t!.DeepClone());
         }

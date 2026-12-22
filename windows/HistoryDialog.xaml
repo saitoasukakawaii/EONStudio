@@ -1,27 +1,53 @@
 <Window x:Class="EONStudio.HistoryDialog"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="运行历史" Width="820" Height="480" MinWidth="590" MinHeight="330"
+ Title="运行历史" Width="960" Height="530" MinWidth="690" MinHeight="330"
  WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F4F7FB"
  FontFamily="Segoe UI, Microsoft YaHei UI">
- <DockPanel Margin="18">
+ <Window.Resources><ResourceDictionary Source="NativeTheme.xaml"/></Window.Resources>
+ <Border Padding="20" Background="White"><DockPanel>
   <TextBlock DockPanel.Dock="Top" x:Name="Heading" Text="已完成的计算" FontSize="18" FontWeight="SemiBold" Foreground="#122C47"/>
-  <TextBlock DockPanel.Dock="Top" Text="打开前会校验结果文件，当前工程和未保存的编辑将保留。"
+  <TextBlock DockPanel.Dock="Top" Name="Hint" Text="双击只打开曲线。选择「恢复工程副本」可同时载入当时的画布，另存为新工程。"
    Margin="0,6,0,14" Foreground="#455F7A"/>
+  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+   <TextBlock Text="筛选记录" VerticalAlignment="Center" Margin="0,0,12,0"/>
+   <TextBox Name="Filter" ToolTip="模型、工程名、日期、状态或任务编号" Padding="8,6"/>
+  </DockPanel>
   <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button Content="取消" IsCancel="True"/>
-    <Button x:Name="ActionButton" Content="打开曲线" Click="OpenSelected" IsDefault="True" Background="#00796F" Foreground="White"/>
+    <Button Name="RestoreButton" Content="恢复工程副本" Click="RestoreProject"/>
+    <Button x:Name="ActionButton" Content="打开曲线" Click="OpenSelected" IsDefault="True" Style="{StaticResource Primary}"/>
    </StackPanel>
    <TextBlock x:Name="CountLabel" VerticalAlignment="Center" Foreground="#455F7A"/>
   </DockPanel>
-  <DataGrid x:Name="Entries" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
-    SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column" RowHeight="34" GridLinesVisibility="Horizontal">
+  <DataGrid x:Name="Entries" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" MouseDoubleClick="DoubleClick" EnableRowVirtualization="True"
+    SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column" RowHeight="38" GridLinesVisibility="Horizontal"
+    HorizontalGridLinesBrush="{StaticResource Line}" BorderBrush="{StaticResource Line}" FontSize="13"
+    ColumnHeaderHeight="36" CanUserResizeRows="False" AlternatingRowBackground="#F8FAFE">
+   <DataGrid.Resources>
+    <Style TargetType="DataGridColumnHeader">
+     <Setter Property="Padding" Value="8,0"/><Setter Property="Background" Value="#EEF4FB"/>
+     <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/>
+     <Setter Property="Padding" Value="7,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+     <Setter Property="ToolTip" Value="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+    </Style>
+    <Style TargetType="DataGridCell">
+     <Setter Property="BorderThickness" Value="0"/>
+     <Style.Triggers><Trigger Property="IsSelected" Value="True">
+      <Setter Property="Foreground" Value="#144CB4"/><Setter Property="Background" Value="#E1EEFF"/>
+     </Trigger></Style.Triggers>
+    </Style>
+   </DataGrid.Resources>
    <DataGrid.Columns>
     <DataGridTextColumn Header="完成时间" Binding="{Binding Completed,StringFormat=yyyy-MM-dd HH:mm:ss}" Width="158"/>
+    <DataGridTextColumn Header="模型" Binding="{Binding Route}" Width="80"/>
+    <DataGridTextColumn Header="工程 / 树" Binding="{Binding Model}" Width="*"/>
     <DataGridTextColumn Header="计算状态" Binding="{Binding Status}" Width="2*"/>
     <DataGridTextColumn Header="任务目录" Binding="{Binding Id}" Width="*"/>
    </DataGrid.Columns>
   </DataGrid>
- </DockPanel>
+ </DockPanel></Border>
 </Window>

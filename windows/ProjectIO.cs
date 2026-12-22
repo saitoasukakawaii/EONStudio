@@ -22,6 +22,8 @@ internal static class Project
         if(bytes.AsSpan().IndexOf("adaptive"u8)>=0||bytes.AsSpan().IndexOf("study_substeps"u8)>=0){
             var doc=JsonNode.Parse(bytes)!.AsObject();
             VariableStep.ValidateAndDetach(doc);
+        if(doc["settings"] is JsonObject opts)
+            foreach(var name in new[]{"cycle_norm","stable_cycles","leaflet_contact"})opts.Remove(name);
             bytes=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(doc);
         }
         var error = eon_validate_v2(bytes, (nuint)bytes.Length, CatalogText, strict ? 1 : 0);
@@ -34,6 +36,7 @@ internal static class Project
     static JsonObject CreateEditorCatalog()
     {
         var cat=Catalog.DeepClone().AsObject();
+        ZeroModels.Register(cat);
         foreach(var key in new[]{"BC_flow","BC_pressure","BC_velocity","Ground"})
             cat[key]=new JsonObject{["ports"]=new JsonArray("p"),["defaults"]=new JsonObject()};
         foreach(var name in new[]{"pairedMultiWK","pairedTree"})
@@ -53,6 +56,8 @@ internal static class Project
         if(bytes.Length>1048576)throw new InvalidDataException("工程超过 1 MiB");
         var doc=JsonNode.Parse(bytes)!.AsObject();
         VariableStep.ValidateAndDetach(doc);
+        if(doc["settings"] is JsonObject opts)
+            foreach(var name in new[]{"cycle_norm","stable_cycles","leaflet_contact"})opts.Remove(name);
         JsonObject? active=null;
         var refs=new HashSet<string>();
         foreach(var e in doc["edges"]!.AsArray())
@@ -62,6 +67,13 @@ internal static class Project
             var n=item!.AsObject();
             string kind=n["type"]!.GetValue<string>();
             if(kind==Referenced||kind.StartsWith("__tree_",StringComparison.Ordinal))throw new InvalidDataException("非法模块类型");
+            if(ZeroModels.Extended(kind)){
+                ZeroModels.Check(kind,n["params"]!.AsObject(),strict);
+                active??=Editor.DeepClone().AsObject();
+                active[kind]=new JsonObject{["ports"]=Editor[kind]!["ports"]!.DeepClone(),["defaults"]=new JsonObject()};
+                if(ZeroModels.Special(kind))active[kind]!["ports"]=new JsonArray();
+                n["params"]=new JsonObject();continue;
+            }
             if(kind==TreeModel.Kind){
                 var p=n["params"]!.AsObject();
                 if(validateSamples)TreeModel.Validate(p,solver);
@@ -129,32 +141,41 @@ public sealed record ZeroOptions(int Steps=800,int Minimum=2,int Maximum=80,doub
         ["max_cycles"]=Maximum,["tol"]=Tolerance};
     internal static (byte[] graph,ZeroOptions options) Unpack(byte[] input)
     {
+        var (raw,_,options,_)=ReadDocument(input);
+        return (raw,options);
+    }
+
+    internal static (byte[] raw,JsonObject document,ZeroOptions options,string solver) ReadDocument(byte[] input)
+    {
         if(input.Length>1048576)throw new InvalidDataException("工程超过 1 MiB");
         JsonObject obj;
         try{obj=JsonNode.Parse(input) as JsonObject??throw new InvalidDataException("需要 EON 工程");}
         catch(System.Text.Json.JsonException ex){throw new InvalidDataException("工程 JSON 损坏，无法读取。",ex);}
-        if(!obj.ContainsKey("format"))return (input,new());
+        if(!obj.ContainsKey("format"))return (input,obj,new(),"auto");
         if(obj["format"]?.ToString()=="eon-1d-workspace")
-            return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(TreeModel.Unwrap(obj)),new());
+        {
+            var tree=TreeModel.Unwrap(obj);
+            return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(tree),tree,new(),"auto");
+        }
         if(obj["canvas"]?["format"]?.ToString()=="eon-1d-workspace"){
             obj["canvas"]=TreeModel.Unwrap(obj["canvas"]!.AsObject()).DeepClone();
             if(obj["zero"] is JsonObject {Count:0})obj["zero"]=new ZeroOptions().Values();
         }
         if(obj.Count!=5||obj["format"]?.ToString()!="eon-studio-workspace"||obj["version"]?.GetValue<int>()!=1||
-           obj["solver"]?.ToString()!="auto"||obj["canvas"] is not JsonObject canvas||canvas["version"]?.GetValue<int>()!=2||
+           obj["solver"]?.ToString() is not ("auto" or "zero" or "mixed" or "tree")||obj["canvas"] is not JsonObject canvas||canvas["version"]?.GetValue<int>()!=2||
            obj["zero"] is not JsonObject zero||zero.Count!=4||
            !new[]{"steps_per_cycle","min_cycles","max_cycles","tol"}.All(k=>zero[k] is JsonValue))
-            throw new InvalidDataException("此工程含原生窗口尚未支持的设置、布局或试算数据，请在完整工作台打开。");
+            throw new InvalidDataException("工程设置、布局或试算数据版本不兼容，未修改当前画布。");
         var options=new ZeroOptions(zero["steps_per_cycle"]!.GetValue<int>(),zero["min_cycles"]!.GetValue<int>(),
             zero["max_cycles"]!.GetValue<int>(),zero["tol"]!.GetValue<double>());
         options.Validate();
-        return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(canvas),options);
+        return (System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(canvas),canvas,options,obj["solver"]!.ToString());
     }
-    internal byte[] Pack(JsonObject graph)
+    internal byte[] Pack(JsonObject graph,string solver="auto")
     {
         Validate();
         var bytes=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new JsonObject{
-            ["format"]="eon-studio-workspace",["version"]=1,["solver"]="auto",
+            ["format"]="eon-studio-workspace",["version"]=1,["solver"]=solver,
             ["zero"]=Values(),["canvas"]=TreeModel.Wrap(graph)});
         if(bytes.Length>1048576)throw new InvalidDataException("工程超过 1 MiB");
         return bytes;

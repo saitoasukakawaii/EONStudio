@@ -11,7 +11,6 @@ import zipfile
 
 from stage_windows import sha
 from audit_modules import audit
-from check_editors import check_editors
 
 
 def test(archive, evidence):
@@ -25,17 +24,20 @@ def test(archive, evidence):
                if not key.upper().startswith(("PYTHON", "DOTNET", "MSYSTEM", "CONDA", "VIRTUAL_ENV"))}
         system = Path(os.environ["SystemRoot"])
         env["PATH"] = os.pathsep.join([str(system / "System32"), str(system)])
-        check_editors(root,env)
-        host = subprocess.run([str(root / "EONStudio.exe"), "--smoke-editors"], cwd=tmp, env=env, timeout=125)
-        if host.returncode == 77:
-            print("WebView2 runtime unavailable on test host, embedded window check skipped")
-        elif host.returncode:
-            error = Path(tmp) / "smoke-error.txt"
+        forbidden=[p for p in root.rglob("*") if "webview2" in p.name.lower()
+                   or p.suffix.lower() in (".html", ".js", ".css") or p.name=="serve.py"]
+        if forbidden or "webview2" in (root/"EONStudio.deps.json").read_text(encoding="utf-8-sig").lower():
+            raise ValueError(f"Unexpected browser assets in Windows package: {forbidden}")
+        env["LOCALAPPDATA"]=tmp
+        host = subprocess.run([str(root / "EONStudio.exe"), "--native-check", str(Path(tmp)/"native-check")],
+                              env={**env,"EON_UNIFIED_ONLY":"1"}, cwd=tmp,timeout=360)
+        if host.returncode:
+            error=Path(tmp)/"smoke-error.txt"
             if error.exists():
-                print(error.read_text(encoding="utf-8"), file=sys.stderr)
+                print(error.read_text(encoding="utf-8"),file=sys.stderr)
             host.check_returncode()
         proc = subprocess.run([str(root / "EONStudio.exe"), "--smoke-bundle", str(evidence)],
-                              cwd=tmp, env=env, timeout=480)
+                              cwd=tmp, env=env, timeout=1100)
         error = Path(tmp) / "smoke-error.txt"
         if error.exists():
             print(error.read_text(encoding="utf-8"), file=sys.stderr)
@@ -72,7 +74,7 @@ def test(archive, evidence):
             raise ValueError("Portable package changed while testing")
         receipt = {"zip_sha256": original, "zip_bytes": archive.stat().st_size,
                    "app_sha256": sha(root / "EONStudio.exe"), "engine_index_sha256": sha(index),
-                   "studio": os.getenv("STUDIO_HEAD"), "embedded_editor": host.returncode == 0, "relocated": True, "system_path_only": True}
+                   "studio": os.getenv("STUDIO_HEAD"), "native_editor": host.returncode == 0, "relocated": True, "system_path_only": True}
         (evidence / "package.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
         print(json.dumps(receipt))
 

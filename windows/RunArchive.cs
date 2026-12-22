@@ -5,14 +5,14 @@ using System.Text.Json.Nodes;
 
 namespace EONStudio;
 
-internal sealed record ArchivedRun(string Folder,DateTime Completed,string Status)
+internal sealed record ArchivedRun(string Folder,DateTime Completed,string Status,string Route="0D–1D",string Model="")
 {
     public string Id => Path.GetFileName(Folder);
 }
 
-internal static class RunArchive
+internal static partial class RunArchive
 {
-    const string Index="studio-result.json";
+    internal const string Index="studio-result.json";
     sealed record Receipt(int Version,string Status,bool Periodic,Dictionary<string,string> Files);
 
     public static void Begin(string dir)
@@ -133,6 +133,11 @@ internal static class RunArchive
         }
         else if(File.Exists(Path.Combine(dir,"drives.json")))files=[..files,"drives.json",periodic?"output/periodic_history.csv":"output/ledger.csv"];
         if(File.Exists(Path.Combine(dir,"editor.eon")))files=[..files,"editor.eon"];
+        return HashFiles(dir,files,token);
+    }
+
+    static Dictionary<string,string> HashFiles(string dir,IEnumerable<string> files,CancellationToken token)
+    {
         Dictionary<string,string> digests=[];
         byte[] buffer=new byte[65536];
         foreach (var file in files)
@@ -153,7 +158,11 @@ internal static class RunArchive
     public static void Complete(string dir,Result result,CancellationToken token)
     {
         var record=new Receipt(3,result.Status,result.Periodic,Fingerprint(dir,result.Periodic,3,token));
-        var index=Path.Combine(dir,Index);
+        WriteIndex(Path.Combine(dir,Index),record,token);
+    }
+
+    static void WriteIndex<T>(string index,T record,CancellationToken token)
+    {
         string temp=index+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
         {
@@ -174,6 +183,15 @@ internal static class RunArchive
         return receipt;
     }
 
+    internal static ArchivedRun Describe(string dir)
+    {
+        var file=Path.Combine(dir,Index);
+        bool coupled=File.Exists(file);
+        if(coupled==File.Exists(Path.Combine(dir,LocalIndex)))
+            throw new InvalidDataException("任务必须有且只有一份结果索引");
+        return coupled?new(dir,File.GetLastWriteTime(file),ReadReceipt(dir).Status):DescribeLocal(dir);
+    }
+
     public static List<ArchivedRun> List(string root,CancellationToken token)
     {
         List<ArchivedRun> runs=[];
@@ -181,9 +199,8 @@ internal static class RunArchive
         foreach (string dir in Directory.EnumerateDirectories(root))
         {
             token.ThrowIfCancellationRequested();
-            var file=Path.Combine(dir,Index);
-            if (!File.Exists(file)) continue;
-            try { runs.Add(new(dir,File.GetLastWriteTime(file),ReadReceipt(dir).Status)); }
+            if(!File.Exists(Path.Combine(dir,Index))&&!File.Exists(Path.Combine(dir,LocalIndex)))continue;
+            try { runs.Add(Describe(dir)); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
             {
                 runs.Add(new(dir,DateTime.MinValue,"索引不可读"));

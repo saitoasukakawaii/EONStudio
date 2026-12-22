@@ -32,10 +32,10 @@
 
 ## 已收集的声明与剩余核验
 
-[声明收集脚本](../packaging/third_party.py)以实际发布的 `EONStudio.deps.json` 为准，读取匹配版本的 NuGet 缓存。新包 `ThirdParty/managed.json` 的 30 条托管及运行时记录有 29 条提供了声明文件路径，含 WebView2 的共享引用。这个比例只反映声明文件的收集情况。没有计入所有静态库、数据、脚本和原生 DLL。
+[声明收集脚本](../packaging/third_party.py)检查实际发布的 EONStudio.deps.json 和 NuGet 缓存。移除 WebView2 后本地自包含发布有 26 条托管及运行时条目，其中 25 条提供声明文件路径，Microsoft.Windows.SDK.NET.Ref 需要继续核对。声明覆盖率不等于授权结论。
 
 - Dirkster.AvalonDock 4.74.1 使用 [Ms-PL](https://opensource.org/license/ms-pl)。保留原声明并核对目标代码的许可兼容性，若交付其源码，需按 Ms-PL 处理。
-- [Nodify](https://github.com/miroiu/nodify/blob/v7.3.0/LICENSE)、[OpenTK](https://github.com/opentk/opentk/blob/4.9.4/LICENSE.md)、[GLWpfControl](https://github.com/opentk/GLWpfControl/blob/4.3.3/LICENSE.md) 按固定版本补入 MIT 署名及许可文字。ScottPlot、GLFW、WebView2 SDK、.NET 运行时保留包内可用的许可、版权及第三方声明。WebView2 Runtime 若改为随包交付需另审。
+- Nodify、OpenTK 和 GLWpfControl 按固定版本补入 MIT 署名及许可文字。ScottPlot、GLFW 和 .NET 运行时保留包内可用的许可、版权及第三方声明。
 - SkiaSharp 3.119.0、HarfBuzzSharp 8.3.1.1 已附组件声明。原生包的汇总声明里可见 GIF 代码的多重许可。需要根据具体版本和启用的编解码器确认适用范围。不能把汇总声明里出现的每个许可证都推定为当前程序的许可证，亦不能只看 NuGet 顶层 MIT。
 - `engine/python/LICENSE.txt`、PyYAML 的 `dist-info/licenses`、Drawflow 的 vendor 目录、JsonCpp 和 yaml-cpp 的 cases 目录已有许可资料。继续核实 CPython 嵌入包中的 OpenSSL、SQLite、libffi、压缩与 XML 组件及相应版本。特别检查有没有缺失 NOTICE。
 - EONOpt 的 NLopt、OpenTURNS、Ceres、Ipopt 等适配器在[固定版本配置](https://github.com/saitoasukakawaii/EONOpt/blob/3a4465f2e3e387c30bfe9f6a7fcab8af248d9958/CMakeLists.txt)中默认关闭。以后启用时须重新审查。

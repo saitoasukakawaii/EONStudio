@@ -137,8 +137,7 @@ $("model-tools").onclick=()=>{
     menu.showModal();
 };
 
-// WebView2 supplies its own native menu. In a standalone local browser the
-// same target-bound action must run before Drawflow handles the event.
+// Handle the selected module before Drawflow consumes the event.
 if(!window.studioSelected){
     const popup=document.createElement("div");
     popup.id="module-menu";popup.popover="auto";popup.setAttribute("role","menu");

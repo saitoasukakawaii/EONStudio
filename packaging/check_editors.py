@@ -1,4 +1,4 @@
-"""Check a relocated portable runtime with no development tools in PATH."""
+"""Exercise the complete CI reference editor before it is excluded from the desktop ZIP."""
 import json
 import math
 import subprocess
@@ -64,10 +64,12 @@ def check_editors(root, env):
             assert all(p['max_abs_imposed_mean_error_si']<1e-8 for p in ports if p['prescribed']=='velocity')
             assert ports[0]['mean_axial_flow_m3_s']>0 and ports[1]['mean_axial_flow_m3_s']<0
             print('Verified 55 arteries and moving-face velocity at inlet and outlet')
-            assert "webview.postMessage" in (static/"research_plot.js").read_text(encoding="utf-8")
+            assert (static/"research_plot.js").is_file()
             assert "/api/plot" not in (engine/"gui/server.py").read_text(encoding="utf-8")
-            for name in ("eon-plot.exe","plot_bridge.py","Matplot++.txt","plot_window.js","figure_formats.js","figure_editor.js","plot_scene.js"):
+            for name in ("eon-plot.exe","plot_bridge.py","Matplot++.txt"):
                 assert not any(engine.rglob(name)), name
+            for name in ("plot_window.js","figure_formats.js","figure_editor.js","plot_scene.js"):
+                assert (static/name).is_file(), name
             api='/api/studio/research'
             fit=request(api,dict(kind='fit',sigma=2,span=5,cutoff=5.99))['Region']
             assert abs(fit['fit']['R']-1.2)<1e-5 and abs(fit['fit']['C']-1.8)<1e-5
@@ -106,7 +108,7 @@ def check_editors(root, env):
             assert len(heart['Plots'][0]['X'])==8570 and min(heart['Plots'][2]['Y'])>=0
             print('Verified branch response, stenosis replay and coupled 55-artery circulation')
             print('Verified EONOpt joint refinement, three-site wave analysis and both cuff models')
-            print('Verified portable editor gateway, case loader, native compiler and WPF plotting bridge')
+            print('Verified reference editor gateway, case loader and native compiler')
         finally:
             server.stdin.close()
             server.wait(timeout=10)

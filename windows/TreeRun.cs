@@ -121,7 +121,7 @@ internal static class TreeRun
     }
     internal static JsonObject Body(Graph g,JsonObject trial,JsonArray vessels,JsonArray waves,double duration,int steps){
         var blood=new JsonObject{["sigma"]=.5};
-        foreach(var pair in Project.Catalog["Network1D"]!["globalFields"]!.AsObject())
+        foreach(var pair in Project.Catalog["Network1D"]?["globalFields"]?.AsObject()??throw new InvalidDataException("缺少求解器生成的全局参数目录，请使用完整的 WPF 便携包"))
             if(pair.Key!="hr")blood[pair.Key]=g.Settings[pair.Key]?.DeepClone()??pair.Value!["default"]!.DeepClone();
         JsonObject solver=new(){["Period"]=BoundaryPorts.Period(g),["Ccfl"]=g.Settings["cfl"]?.DeepClone()??.5,["couplingConservativeJunctions"]=true};
         // Never silently replace imported network-specific material or solver values.
@@ -148,9 +148,9 @@ from pathlib import Path
 from types import SimpleNamespace
 root=Path.cwd()
 dest=Path(sys.argv[1])
-server=runpy.run_path(str(root/'serve.py'))['server']
+tree_wave=runpy.run_path(str(root/'gui'/'server.py'))['tree_wave']
 job=SimpleNamespace(available=True,slot=threading.Lock(),runner=root/'native/eon-multiscale.exe')
-result=server.tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),cancelled=lambda:False)
+result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),cancelled=lambda:False)
 (dest/'ports.csv').write_text(result['csv'],encoding='ascii')
 (dest/'summary.json').write_text(json.dumps(result['summary'],allow_nan=False),encoding='utf8')
 """;
@@ -176,9 +176,18 @@ result=server.tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='u
         await child.WaitForExitAsync();string log=await errors;token.ThrowIfCancellationRequested();
         await File.WriteAllTextAsync(Path.Combine(dir,"run.log"),log,token);
         if(child.ExitCode!=0)throw new InvalidDataException("1D 求解失败  "+log.Trim().Split('\n').Last());
-        using var csv=File.OpenText(Path.Combine(dir,"ports.csv"));
-        var columns=csv.ReadLine()!.Split(',');
+        return Read(dir,body,names,token);
+    }
+
+    internal static Result Read(string dir,JsonObject body,JsonObject? names,CancellationToken token)
+    {
+        var path=Path.Combine(dir,"ports.csv");
+        if(new FileInfo(path).Length>64*1024*1024)throw new InvalidDataException("端口数据超过 64 MiB");
+        using var csv=File.OpenText(path);
+        var columns=(csv.ReadLine()??"").Split(',');
         int steps=body["steps"]!.GetValue<int>();
+        if(steps is <1 or >10000||columns.Length<4||(long)steps*columns.Length>64000000||
+            columns.Distinct().Count()!=columns.Length)throw new InvalidDataException("1D 端口列或采样数不正确");
         var time=new double[steps];
         string Channel(string key){
             int split=key.IndexOf('_');
@@ -188,10 +197,13 @@ result=server.tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='u
             key.EndsWith("_Pa")?"Pa":key.EndsWith("_m3_s")?"m³/s":"m/s")).ToList();
         for(int i=0;i<steps;i++){
             token.ThrowIfCancellationRequested();
-            var row=csv.ReadLine()!.Split(',');
+            var row=(csv.ReadLine()??"").Split(',');
+            if(row.Length!=columns.Length)throw new InvalidDataException("1D 端口记录不完整");
             time[i]=(Result.Number(row[0])+Result.Number(row[1]))/2;
+            if(!double.IsFinite(time[i])||i>0&&time[i]<=time[i-1])throw new InvalidDataException("1D 采样时间必须递增");
             for(int j=0;j<traces.Count;j++)traces[j].Y[i]=Result.Number(row[j+3]);
         }
+        if(csv.ReadLine()!=null)throw new InvalidDataException("1D 采样数与工况不符");
         var route=names==null?"1D 血管树":"1D 联合网络";
         return new($"{route}   ·   {body["duration"]} s   ·   {steps} 区间   ·   {body["waves"]!.AsArray().Count} 个端口",traces,false);
     }

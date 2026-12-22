@@ -1,4 +1,4 @@
-"""Start a single loopback-only editor server, owned by the Studio process."""
+"""Start the reference editor on loopback for cross-editor checks."""
 import importlib.util
 import os
 from pathlib import Path
@@ -28,6 +28,9 @@ for file in sorted((root/'examples/verified/vascular').glob('*.yaml')):
 
 
 def serve():
+    # Fresh Chromium sessions load many ES modules over separate HTTP/1.0
+    # connections. Set the listen backlog before bind_server activates the socket.
+    server.ModelServer.request_queue_size = 64
     with server.bind_server(0, native/'eon-cardio0d.exe', native/'eon-transient.exe') as app:
         def watch():
             sys.stdin.buffer.read(1)  # EOF also stops a server orphaned by a desktop crash.
