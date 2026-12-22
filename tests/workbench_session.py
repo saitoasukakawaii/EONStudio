@@ -5,7 +5,7 @@ import os
 import subprocess
 import tempfile
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 
 
 @contextmanager
@@ -17,6 +17,7 @@ def workbench(engine):
     ) as proc:
         page = browser = None
         errors = []
+        failed = False
         try:
             port = proc.stdout.readline().strip()
             if not port.isdigit():
@@ -36,14 +37,39 @@ def workbench(engine):
 
             listen(page)
             page.context.on("page", listen)
-            page.on("response", lambda r: print("HTTP", r.status, r.url, flush=True) if r.status >= 400 else None)
+            transport_errors = []
+            http_errors = []
+
+            def response(r):
+                if r.status >= 400:
+                    http_errors.append((r.status, r.url))
+                    print("HTTP", r.status, r.url, flush=True)
+
+            def dropped(request):
+                transport_errors.append((request.failure, request.url))
+                print("Request failed", request.failure, request.url, flush=True)
+
+            page.on("response", response)
+            page.on("requestfailed", dropped)
+            page.on("console", lambda m: print("Browser:", m.text[:400], flush=True) if m.type == "error" else None)
 
             def enter(name):
-                page.goto(base+name, wait_until="networkidle", timeout=30000)
-                if name.split("?", 1)[0] == "/multiscale.html":
-                    # The asynchronous capability probe can start after an idle
-                    # gap. Wait for mountWorkbench before dismissing the guide.
-                    page.locator("#module-search").wait_for(state="attached", timeout=30000)
+                unified = name == "/multiscale.html?study=unified"
+                # Only repeat navigation before any user action, and only after a
+                # transport failure. Never retry a script error or failed assertion.
+                for attempt in range(2):
+                    transport_errors.clear()
+                    http_errors.clear()
+                    try:
+                        page.goto(base+name, wait_until="domcontentloaded" if unified else "networkidle", timeout=30000)
+                        if name.split("?", 1)[0] == "/multiscale.html":
+                            page.locator("#module-search").wait_for(
+                                state="visible" if unified else "attached", timeout=30000)
+                        break
+                    except PlaywrightTimeout:
+                        if attempt or errors or http_errors or not transport_errors:
+                            raise
+                        print("Retrying initial navigation after an interrupted request", flush=True)
                 page.keyboard.press("Escape")
 
             yield page, enter, errors
@@ -55,9 +81,7 @@ def workbench(engine):
                     print(page.locator("#status,#solver-route,#canvas-selection").all_text_contents())
                     if os.environ.get("WAVE_CAPTURES"):
                         page.screenshot(path=str(Path(os.environ["WAVE_CAPTURES"])/"failed.png"), timeout=3000)
-            if proc.poll() is not None:
-                logs.seek(max(0, logs.seek(0, os.SEEK_END)-3000))
-                print(logs.read().decode("utf8", errors="replace"))
+            failed = True
             raise
         finally:
             if browser is not None:
@@ -70,3 +94,6 @@ def workbench(engine):
             except subprocess.TimeoutExpired:
                 proc.terminate()
                 proc.wait(timeout=6)
+            if failed:
+                logs.seek(max(0, logs.seek(0, os.SEEK_END)-6000))
+                print(logs.read().decode("utf8", errors="replace"))
