@@ -61,6 +61,8 @@ internal partial class AortaWindow:Window
         foreach(var box in new[]{Up,Down,Targets,Step,Low,ChildrenBox,Organs})box.TextChanged+=(_,_)=>ClearTrace();
         Depth.SelectionChanged+=(_,_)=>ClearTrace();
         AutoOrgans.Click+=(_,_)=>ClearTrace();
+        IncludeSuspect.Click+=(_,_)=>ClearTrace();
+        ContactLevel.SelectionChanged+=(_,_)=>Changed();
         UseBridges.Click+=(_,_)=>{
             Changed();Status.Text=SelectedOpenings.Length>0?
                 "本次将采用主干开口 "+string.Join("、",SelectedOpenings)+"。请逐处复核原层。":"未选择主干开口。";
@@ -131,10 +133,17 @@ internal partial class AortaWindow:Window
         .Select(p=>p.Length==4?new object[]{p[0],p[1..]}:throw new InvalidDataException("定位需要编号及三个坐标")).ToArray();
     static string EndLabel(JsonElement e)=>e.GetProperty("candidate").GetString() switch {
         "possible_blind_end"=>"疑似盲端","continues_to_cut"=>"延续至切面",
-        _=>e.GetProperty("evidence").GetString()=="bilateral_signal"?"两侧仍增强，待核":"证据不足"};
+        _=>e.GetProperty("evidence").GetString() switch{
+            "bilateral_signal"=>"两侧仍增强，待核","recovery"=>"减弱后恢复，不能判闭合",_=>"证据不足"}};
     static string Junction(JsonElement b)
     {
         var info=b.GetProperty("junction_evidence");
+        if(info.TryGetProperty("paired_access",out _))return "两通道均通向父支增强区，父腔待核";
+        if(info.TryGetProperty("basis",out var basis)){
+            if(basis.GetString()=="discordant")return "开口与路径判断冲突，腔别待核";
+            var side=info.GetProperty("attachment").GetProperty("side").GetString()=="FL"?"假":"真";
+            return $"开口贴近暂定{side}腔（9 组一致），净供流待核";
+        }
         if(info.GetProperty("ostium") is {ValueKind:JsonValueKind.Object} gate&&gate.GetProperty("both_reachable").GetBoolean())
             return "开口两侧均有增强路径，不能区分供流";
         var origin=info.GetProperty("upstream").GetString();
@@ -187,6 +196,15 @@ internal partial class AortaWindow:Window
                 if(section.TryGetProperty("tl_voxel",out var tl))evidencePoints.Add((tl.Deserialize<double[]>()!,0x00ED90));
                 if(section.TryGetProperty("fl_voxel",out var fl))evidencePoints.Add((fl.Deserialize<double[]>()!,0xFF933E));
             }
+            if(item.TryGetProperty("boundaries",out var limits))
+            foreach(var limit in limits.EnumerateArray()){
+                var point=limit.GetProperty("voxel").Deserialize<double[]>()!;
+                string side=limit.GetProperty("side").GetString()=="proximal"?"近":"远";
+                string state=limit.GetProperty("state").GetString() switch{
+                    "possible_blind_end"=>"盲闭候选","bilateral_signal"=>"双侧仍增强","crossing"=>"跨腔通道候选",
+                    "cut"=>"追踪截断","at_parent"=>"接近父支","signal_gap"=>"中断后再现","recovery" or "partial_recovery"=>"增强恢复",_=>"待核"};
+                items.Add(new($"{title} · 双腔{side}端 · {state} · 层 {Math.Round(point[2])}",point));
+            }
             foreach(var signal in item.GetProperty("events").EnumerateArray()){
                 var point=signal.GetProperty("voxel").Deserialize<double[]>()!;
                 string kind=signal.GetProperty("kind").GetString() switch{
@@ -219,6 +237,20 @@ internal partial class AortaWindow:Window
             if(candidate.TryGetProperty("extension_voxels",out var path))
                 foreach(var p in path.Deserialize<double[][]>()!)evidencePoints.Add((p,0xC6A5FF));
         }
+        foreach(var b in record.GetProperty("excluded_branches").EnumerateArray()){
+            var check=b.GetProperty("corridor");
+            string reason=check.GetProperty("reason").GetString() switch{
+                "dense_core"=>"穿入高密度区","sustained_contact"=>"持续贴近高密度区",
+                "unsupported_small_branch"=>"小支增强通路不连续",_=>"父支已隔离"};
+            if(check.TryGetProperty("shared_parent",out var stem))
+                reason+=$"，与 B{stem} 共段 {check.GetProperty("overlap_mm").GetDouble():F1} mm";
+            var path=b.GetProperty("voxels").Deserialize<double[][]>()!;
+            var point=path[path.Length/2];
+            if(b.TryGetProperty("bone",out var risk)&&risk.GetProperty("voxels").GetArrayLength()>0)
+                point=risk.GetProperty("voxels")[0].Deserialize<double[]>()!;
+            items.Add(new($"B{b.GetProperty("id")} · 已隔离 · {reason}",point));
+            evidencePoints.Add((point,0xFF36C9));
+        }
         foreach(var b in record.GetProperty("branches").EnumerateArray()){
             if(b.TryGetProperty("bone",out var bone)){
                 var risk=bone.GetProperty("voxels").Deserialize<double[][]>()!;
@@ -227,6 +259,8 @@ internal partial class AortaWindow:Window
             }
             Add("B"+b.GetProperty("id").GetInt32(),b.GetProperty("lumen"));
             var point=b.GetProperty("junction_evidence").GetProperty("voxel").Deserialize<double[]>()!;
+            if(b.GetProperty("junction_evidence").TryGetProperty("attachment",out var opening))
+                point=opening.GetProperty("voxel").Deserialize<double[]>()!;
             items.Add(new($"B{b.GetProperty("id")} 分叉 · {Junction(b)} · 层 {Math.Round(point[2])}",point));
         }
         Events.ItemsSource=items;Events.IsEnabled=items.Count>0;
@@ -271,7 +305,8 @@ internal partial class AortaWindow:Window
                 await SuiteRunner.Execute(dir,new{module="aorta",study,digest,source=volume,proximal=Guides(Up.Text),
                     distal=Guides(Down.Text),targets=Guides(Targets.Text),step=BoundarySignal.Number(Step.Text),low=BoundarySignal.Number(Low.Text),
                     depth=Depth.SelectedIndex+1,children=ChildGuides(ChildrenBox.Text),organs=ChildGuides(Organs.Text),
-                    autoOrgans=AutoOrgans.IsChecked==true,history=KeepIds.IsChecked==true?history:null},cts.Token);
+                    autoOrgans=AutoOrgans.IsChecked==true,includeSuspect=IncludeSuspect.IsChecked==true,
+                    history=KeepIds.IsChecked==true?history:null},cts.Token);
                 var raw=File.ReadAllBytes(Path.Combine(dir,"routes.json"));
                 routeDigest=Hash(raw);
                 var f=JsonSerializer.Deserialize<JsonElement>(raw);
@@ -303,7 +338,7 @@ internal partial class AortaWindow:Window
                 Branches.ItemsSource=rows;trace=dir;Build.IsEnabled=true;Projection.IsChecked=true;Draw();
                 UseEvidence.IsEnabled=endSuggestions.Any(i=>i!=0)||rows.Any(r=>r.Suggestion!=null);
                 if(!UseEvidence.IsEnabled)Evidence.Text+=" 缺少完整证据，未预填。";
-                Status.Text=$"{rows.Length} 条支路，沿用 {association.GetProperty("matched")} 个支号，恢复 {association.GetProperty("rerooted").GetArrayLength()} 处分叉。父支变化 {rows.Count(r=>r.Conflict)} 处，骨性干扰 {rows.Count(r=>r.Bone)} 条，请复核。";
+                Status.Text=$"{rows.Length} 条可选，隔离 {f.GetProperty("excluded_branches").GetArrayLength()} 条。沿用 {association.GetProperty("matched")} 个支号，恢复 {association.GetProperty("rerooted").GetArrayLength()} 处分叉。可选支路中父支变化 {rows.Count(r=>r.Conflict)} 处，骨性干扰 {rows.Count(r=>r.Bone)} 条。";
             }else{
                 Branches.CommitEdit();Branches.CommitEdit(DataGridEditingUnit.Row,true);
                 Changed();Status.Text="正在拼合侧支开口、检查表面碰撞并生成联合模型…";
@@ -314,7 +349,7 @@ internal partial class AortaWindow:Window
                 await SuiteRunner.Execute(dir,new{module="aorta_fsi",study,digest,source=trace,volume,routeDigest,selected,
                     approved=SelectedOpenings,radii,ends=new[]{End(StartEnd.SelectedIndex),End(StopEnd.SelectedIndex)},
                     pockets=Entries(Pockets.Text),clotDensity=BoundarySignal.Number(ClotDensity.Text),
-                    clotPoisson=BoundarySignal.Number(ClotPoisson.Text),attach=BoundarySignal.Number(Attach.Text),
+                    clotPoisson=BoundarySignal.Number(ClotPoisson.Text),attach=BoundarySignal.Number(Attach.Text),contactLevel=ContactLevel.SelectedIndex,
                     clotLaw=new[]{"linear","neo_hookean","stvk"}[ClotLaw.SelectedIndex],
                     names=rows.Select(r=>r.Label).ToArray(),clots=Numbers(ClotIds.Text),modulus=BoundarySignal.Number(Modulus.Text)},cts.Token);
                 string whole=Path.Combine(dir,"whole");
@@ -346,7 +381,7 @@ internal partial class AortaWindow:Window
                     if(!row.SharedSignal)continue;
                     var chosen=b.GetProperty("feed").GetString() switch{
                         "TL"=>"暂定真腔","FL"=>"暂定假腔","both"=>"双通道",_=>"单通道"};
-                    Detail.Text+=$" B{row.Id} 开口两侧均有增强，网格采用{chosen}，需复核。";
+                    Detail.Text+=$" B{row.Id} 两侧路径均可达，网格采用{chosen}，净供流待核。";
                 }
                 if(alerts.Any())Detail.Text+=" 需复核骨性干扰或父支变化 "+string.Join("、",alerts);
                 Status.Text=$"已生成 {f.GetProperty("segments")} 段 1D 血管、{f.GetProperty("outlets")} 个出口和 {f.GetProperty("cells")} 个四面体。边界条件和材料为试算假设。";
@@ -354,6 +389,11 @@ internal partial class AortaWindow:Window
                     var report=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(dir,"thrombus-material.json")));
                     var hit=report.GetProperty("voxel_check");
                     var surface=report.GetProperty("surface_check");
+                    var audit=Path.Combine(dir,"contact-check.json");
+                    if(File.Exists(audit)){
+                        var check=JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(audit));
+                        Detail.Text+=$" 补接模型共享面复算，壁 {check.GetProperty("wall_mm2").GetDouble():F5} mm²，瓣 {check.GetProperty("flap_mm2").GetDouble():F5} mm²。";
+                    }
                     if(surface.GetProperty("status").GetString()=="sampled"){
                         double p95=surface.GetProperty("reference_to_fsi").GetProperty("p95_mm").GetDouble();
                         double back=surface.GetProperty("fsi_to_reference").GetProperty("p95_mm").GetDouble();
@@ -457,6 +497,7 @@ internal partial class AortaWindow:Window
         await view.Job(0);
         view.Up.Text=Field("proximal");view.Down.Text=Field("distal");view.Targets.Text=Field("targets");
         if(spec.TryGetProperty("organs",out var organs))view.Organs.Text=organs.GetString();
+        view.IncludeSuspect.IsChecked=spec.TryGetProperty("includeSuspect",out var keep)&&keep.GetBoolean();
         await view.Job(1);
         if(spec.TryGetProperty("retrace",out var retrace)&&retrace.GetBoolean()){
             view.Targets.Text=spec.TryGetProperty("retraceTargets",out var next)?next.GetString():"";
@@ -478,6 +519,7 @@ internal partial class AortaWindow:Window
         view.ClotIds.Text=Field("material");
         if(spec.TryGetProperty("pockets",out var pockets))view.Pockets.Text=pockets.GetString();
         if(spec.TryGetProperty("attach",out var attach))view.Attach.Text=attach.ToString();
+        if(spec.TryGetProperty("contactLevel",out var level))view.ContactLevel.SelectedIndex=level.GetInt32();
         if(spec.TryGetProperty("clotDensity",out var density))view.ClotDensity.Text=density.ToString();
         if(spec.TryGetProperty("clotPoisson",out var nu))view.ClotPoisson.Text=nu.ToString();
         if(spec.TryGetProperty("clotLaw",out var law))view.ClotLaw.SelectedIndex=law.GetInt32();

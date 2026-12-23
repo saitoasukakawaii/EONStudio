@@ -38,6 +38,7 @@
     <TextBlock Text="留空按所选层级搜索。填写后只追踪指定子支，父支须先于子支。" Style="{StaticResource Hint}"/>
     <CheckBox x:Name="AutoOrgans" IsChecked="True" Content="自动识别器官终点候选" Margin="0,6,0,4"/>
     <CheckBox x:Name="KeepIds" IsChecked="True" Content="沿用同一影像的支号与分叉关系" Margin="0,3,0,4" ToolTip="保留同一影像的追踪历史。取消后，下次追踪将重新编号。保存定位同时保存历史。"/>
+    <CheckBox x:Name="IncludeSuspect" Content="复核后保留疑似骨性路径及其子支" Margin="0,0,0,4" ToolTip="默认隔离避开高密度结构后三档均不通的风险路径。切换后须重新追踪，仅建议用于对照。"/>
     <TextBlock Text="器官终点校正 · 编号,X,Y,Z" Style="{StaticResource Caption}"/>
     <TextBox x:Name="Organs" Height="48" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
     <TextBlock Text="1 左肾门，2 右肾门，3 肝门，4 脾门，5 肠系膜。蓝点为自动候选，淡紫线为远端增强路径，仅供复核。上方选择器官再点图，白框点优先。" Style="{StaticResource Hint}"/>
@@ -98,6 +99,11 @@
      <StackPanel Margin="0,4,4,0"><TextBlock Text="血栓本构" Style="{StaticResource Caption}"/><ComboBox x:Name="ClotLaw" SelectedIndex="0"><ComboBoxItem>线弹性</ComboBoxItem><ComboBoxItem>Neo-Hookean</ComboBoxItem><ComboBoxItem>StVK</ComboBoxItem></ComboBox></StackPanel>
      <StackPanel Margin="0,4,0,0"><TextBlock Text="附壁补接上限 mm" Style="{StaticResource Caption}"/><TextBox x:Name="Attach" Text="0"/></StackPanel>
     </UniformGrid>
+    <TextBlock Text="小血栓附壁区局部网格目标边长" Style="{StaticResource Caption}"/>
+    <ComboBox x:Name="ContactLevel" SelectedIndex="1" Margin="0,2,0,6" ToolTip="仅在不超过 500 体素且存在补接时加密接触区。保持同一锚点和补接半径，供面积收敛性对照。">
+     <ComboBoxItem>0 · 0.100 mm</ComboBoxItem><ComboBoxItem>1 · 0.080 mm</ComboBoxItem>
+     <ComboBoxItem>2 · 0.065 mm</ComboBoxItem><ComboBoxItem>3 · 0.055 mm</ComboBoxItem>
+    </ComboBox>
     <TextBlock Text="只填已复核候选号，留空跳过。材料值为示例。补接 0 关闭，最大 2 mm，仅在确认附壁后启用。保留原体素实体与耦合近似两份几何。" Style="{StaticResource Hint}"/>
     <Button x:Name="Build" Click="Generate" Content="生成 1D 与流固网格" Style="{StaticResource Primary}" IsEnabled="False"/>
     <StackPanel x:Name="Buttons" IsEnabled="False" Margin="0,8">

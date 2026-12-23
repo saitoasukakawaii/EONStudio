@@ -302,7 +302,8 @@ def aorta_job(req):
     elif stage=="aorta":
         aorta.track_cached(req["source"],study,Path.cwd(),req["proximal"],req["distal"],
                            req["targets"],req["step"],req["low"],req["depth"],req.get("children",[]),
-                           req.get("organs",[]),auto_organs=req.get("autoOrgans",True),history=req.get("history"))
+                           req.get("organs",[]),auto_organs=req.get("autoOrgans",True),history=req.get("history"),
+                           include_suspect=req.get("includeSuspect") is True)
     else:
         src=Path(req["source"])/"routes.json"
         if src.stat().st_size>8000000:
@@ -328,21 +329,30 @@ def aorta_job(req):
         from eonmedimage.vascular.mural import load_selection
         clot=load_selection(req["study"],study,req["clots"],req["modulus"],
             req.get("clotDensity",1060.),req.get("clotPoisson",.43),req.get("clotLaw","linear"),req.get("attach",0.))
+        if clot is not None:
+            clot['contact_level']=req.get("contactLevel",1)
         report=aorta_mesh.generate(study,routes,Path.cwd(),selected=req["selected"],approved=req["approved"],
                             ends=req["ends"],clot=clot)
         aorta_mesh.voxelize(Path.cwd(),req["volume"],routes["low"])
         aorta_mesh.low_signal(Path.cwd(),req["volume"],req["study"],study)
         axial_fsi.build_bundle(Path.cwd())
+        if clot is not None and json.loads(Path("thrombus-material.json").read_bytes()).get("contact_step_mm"):
+            from eonmedimage.vascular.contact_audit import read_grid
+            _,independent=read_grid(Path.cwd())
+            save("contact-check.json",independent)
         topo=json.loads(Path("topology.json").read_bytes())["domains"]["fluid"]["patches"]
         if topo["1"]["components"]!=report["inlets"] or topo["2"]["components"]!=report["outlets"]:
             raise ValueError("重读网格后的出入口数目与 1D 工程不一致")
         save("paths.json",routes)
         feeds={b['id']:b['feed'] for b in report['branches']}
         save("lumen-tracks.json",dict(main=routes['lumen'],association=routes.get("association"),
+            include_suspect=routes.get('include_suspect',False),suspect_ids=routes.get('suspect_ids',[]),
+            excluded=[dict(id=b['id'],parent=b['parent'],previous_parent=b.get('previous_parent'),
+                           corridor=b['corridor']) for b in routes.get('excluded_branches',[])],
             automatic_organs=routes['automatic_organs'],branches=[
             dict(id=b["id"],parent=b.get("parent",0),name=b["name"],status=b["name_status"],
                  junction_evidence=b["junction_evidence"],modeled_feed=feeds[b["id"]],
-                 bone=b.get("bone"),lineage=b.get("lineage"),previous_parent=b.get("previous_parent"),
+                 bone=b.get("bone"),corridor=b.get("corridor"),lineage=b.get("lineage"),previous_parent=b.get("previous_parent"),
                  suggested_pocket=b["suggested_pocket"],modeled_pocket=b.get("pocket"),
                  endpoint=b.get("endpoint"),source_hint=b["source_hint"],lumen=b["lumen"])
                  for b in routes["branches"] if b["id"] in req["selected"]]))

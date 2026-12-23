@@ -47,7 +47,8 @@ def stage(app, med, mesh, sim, packages, solver):
                  "vascular/axial.py","vascular/axial_fsi.py","vascular/aorta.py","vascular/aorta_mesh.py",
                  "vascular/continuity.py","vascular/mural.py","vascular/branch_fsi.py","vascular/clot_mesh.py",
                  "vascular/organ_targets.py","vascular/visceral.py","vascular/junctions.py",
-                 "vascular/territory.py","vascular/lineage.py","vascular/crossings.py"):
+                 "vascular/territory.py","vascular/lineage.py","vascular/crossings.py","vascular/aperture.py",
+                 "vascular/contact_audit.py"):
         target=lib/"eonmedimage"/part
         target.parent.mkdir(exist_ok=True,parents=True)
         shutil.copyfile(med/"eonmedimage"/part,target)
