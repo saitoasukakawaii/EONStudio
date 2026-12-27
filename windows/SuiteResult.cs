@@ -23,6 +23,15 @@ internal sealed class SuiteResult
     public double[] Spacing{get;set;}=[];
     public ImageSpatial? Spatial{get;set;}
     public string? Output{get;set;}
+    public double[] Times{get;set;}=[];
+    internal SuiteResult Frame(int i,bool solid)
+    {
+        Check(Module=="sim"&&i>=0&&i<Times.Length);
+        var domain=solid?"solid":"fluid";
+        var frame=Read(Path.Combine(Folder,"frames",$"{i}-{domain}","result.eonview"));
+        Check(frame.Module=="sim"&&frame.Times.Length==0);
+        return frame;
+    }
     internal string Folder{get;private set;}="";
     internal double[] Points{get;private set;}=[];
     internal int[] Faces{get;private set;}=[];
@@ -70,6 +79,9 @@ internal sealed class SuiteResult
         Check(result.Version==1&&result.Module is "image" or "mesh" or "sim"&&result.Count is >0 and <=2000000&&
             result.Fields is {Length:>0 and <=256}&&result.Fields.All(x=>!string.IsNullOrWhiteSpace(x)&&x.Length<=256)&&
             result.Metrics is {Length:<=16}&&result.Metrics.All(m=>m is {Length:2}));
+        Check(result.Times is {Length:<=10000}&&result.Times.All(t=>double.IsFinite(t)&&t>=0)
+              &&result.Times.Zip(result.Times.Skip(1)).All(pair=>pair.First<pair.Second)
+              &&(result.Times.Length==0||result.Module=="sim"));
         result.Folder=Path.GetDirectoryName(Path.GetFullPath(file))!;
         if(result.Module=="image"){
             Check(result.Fields.Length==2&&result.Shape is {Length:3}&&result.Shape[2]==result.Count&&

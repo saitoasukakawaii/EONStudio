@@ -1,6 +1,8 @@
 using System.IO;
 using System.IO.Compression;
+#if !STUDIO_PORTABLE
 using System.Windows;
+#endif
 
 namespace EONStudio;
 
@@ -110,6 +112,7 @@ internal static class ResultPackage
     }
 }
 
+#if !STUDIO_PORTABLE
 public partial class MainWindow
 {
     void BrowseRun(object sender,RoutedEventArgs e){
@@ -147,3 +150,4 @@ public partial class MainWindow
         finally{SetBusy(null);}
     }
 }
+#endif

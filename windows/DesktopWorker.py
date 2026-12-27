@@ -1,8 +1,9 @@
-"""Private stdio protocol for the WPF host. Only packaged programs may be selected."""
+"""Private stdio protocol for Studio's native hosts. Only packaged programs may be selected."""
 import csv
 import io
 import json
 import math
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -36,12 +37,12 @@ def study(problem):
 
     def design(mode, space, args, values=None):
         Path("space.txt").write_text(space, encoding="ascii")
-        cmd = [native/"eonopt_cli.exe", mode, "space.txt", *args]
+        cmd = [native/("eonopt_cli.exe" if sys.platform=="win32" else "eonopt_cli"), mode, "space.txt", *args]
         if values is not None:
             Path("values.txt").write_text("".join(f"{v!r}\n" for v in values), encoding="ascii")
             cmd.append("values.txt")
         return json.loads(subprocess.check_output(cmd, stdin=subprocess.DEVNULL, timeout=30,
-                                                 creationflags=subprocess.CREATE_NO_WINDOW))
+                                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)))
 
     api.changed_graph = candidate
     if problem["mode"] in ("morris","sobol"):
@@ -114,7 +115,37 @@ def research(body):
     return result
 
 
-if sys.argv[2] == "study":
+def laboratory(body):
+    kind = body['kind']
+    if kind not in ('heart','periodic','paths','micro','liang-reflection','liang-arm','liang-lumped',
+                    'liang-segmented','liang-contact','liang-loop','liang-zero-loop','liang-tree'):
+        raise ValueError("未知的计算模块")
+    factor = float(body.get("factor",1))
+    if not math.isfinite(factor) or (kind in ('heart','periodic') and not 1 <= factor <= 1.5):
+        raise ValueError("末端阻力倍率须在 1–1.5 范围内")
+    if kind.startswith("liang-") and kind!="liang-reflection" and not 50 <= factor <= 180:
+        raise ValueError("指令峰值须在 50–180 mmHg 范围内")
+    env = os.environ.copy()
+    for key, name in [("calibration","EON_LIANG_CALIBRATED"),("level","EON_LIANG_LEVEL")]:
+        if body.get(key,0) not in range(6):
+            raise ValueError("标定等级须为 0–5")
+        env[name] = str(int(body.get(key,0)))
+    with open("run.log","wb") as log,open("module.log","wb") as errors:
+        result = subprocess.run([sys.executable,"-I","-B","-X","utf8",native/"lab.py",kind,str(factor)],
+                                stdin=subprocess.DEVNULL,stdout=log,stderr=errors,env=env,
+                                creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    if result.returncode:
+        raise ValueError(Path("module.log").read_text(encoding="utf-8",errors="replace")[-1500:].strip())
+    report = json.loads(Path("charts.json").read_bytes())
+    for plot in report["Plots"]:
+        if len(plot["X"])<2 or len(plot["X"])!=len(plot["Y"]) or (plot.get("Z") and len(plot["Z"])!=len(plot["X"])):
+            raise ValueError("结果曲线采样数不一致")
+    return report
+
+
+if sys.argv[2] == "lab":
+    emit(result=laboratory(request))
+elif sys.argv[2] == "study":
     emit(result=study(request))
 elif sys.argv[2] == "model":
     emit(result=runpy.run_path(str(root/"gui/server.py"))["parse_model"](request["source"]))

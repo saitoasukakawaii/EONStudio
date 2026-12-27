@@ -39,7 +39,7 @@ internal static class Codex
     public static async Task<string> Run(string executable,string home,Func<CodexRpc,Task<string>> action,CancellationToken token)
     {
         if(!Path.IsPathFullyQualified(executable) || !File.Exists(executable))
-            throw new AssistantError("请安装官方 Codex CLI，并选择受信任的 codex.exe。");
+            throw new AssistantError("请安装官方 Codex CLI，并选择受信任的官方程序。");
         var start=StartInfo(executable,home);
         Directory.CreateDirectory(start.WorkingDirectory);
         token.ThrowIfCancellationRequested();
@@ -78,7 +78,7 @@ internal sealed class CodexRpc(TextReader reader,TextWriter writer,CancellationT
     {
         token.ThrowIfCancellationRequested();
         var raw=await reader.ReadLineAsync(token);
-        if(raw==null) throw new AssistantError("Codex 已断开。请检查 CLI 版本和 Windows 凭据管理器。");
+        if(raw==null) throw new AssistantError("Codex 已断开。请检查 CLI 版本和系统凭据存储。");
         var message=JsonNode.Parse(raw) ?? throw new InvalidDataException();
         if(message["method"]!=null && message["id"]!=null)
             throw new AssistantError("已停止需要额外权限或工具的请求。");
@@ -142,7 +142,7 @@ internal sealed class CodexRpc(TextReader reader,TextWriter writer,CancellationT
             var msg=await Event();
             if(msg["method"]?.ToString()!="account/login/completed" || msg["params"]?["loginId"]?.ToString()!=id) continue;
             if(msg["params"]?["success"]?.GetValue<bool>()!=true)
-                throw new AssistantError("授权未完成。请重试并检查账号权限和 Windows 凭据管理器。");
+                throw new AssistantError("授权未完成。请重试并检查账号权限和系统凭据存储。");
             return await Account() ?? throw new AssistantError("未确认 ChatGPT 登录状态。");
         }
     }

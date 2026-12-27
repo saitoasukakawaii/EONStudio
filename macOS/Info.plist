@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+ <key>CFBundleIdentifier</key><string>org.eonstudio.mac</string>
+ <key>CFBundleName</key><string>EON Studio</string>
+ <key>CFBundleDisplayName</key><string>EON Studio</string>
+ <key>CFBundleExecutable</key><string>EONStudio</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>CFBundleShortVersionString</key><string>0.10.0</string>
+ <key>CFBundleVersion</key><string>4</string>
+ <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+ <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>en</string></array>
+ <key>CFBundleIconFile</key><string>AppIcon</string>
+ <key>LSMinimumSystemVersion</key><string>26.0</string>
+ <key>NSHighResolutionCapable</key><true/>
+ <key>NSPrincipalClass</key><string>NSApplication</string>
+ <key>CFBundleDocumentTypes</key>
+ <array>
+  <dict>
+   <key>CFBundleTypeName</key><string>EON 心血管工程</string>
+   <key>CFBundleTypeRole</key><string>Editor</string>
+   <key>LSHandlerRank</key><string>Owner</string>
+   <key>LSItemContentTypes</key><array><string>org.eonstudio.project</string></array>
+  </dict>
+  <dict>
+   <key>CFBundleTypeRole</key><string>Viewer</string>
+   <key>LSHandlerRank</key><string>Alternate</string>
+   <key>CFBundleTypeExtensions</key><array>
+    <string>msh</string><string>pvtu</string><string>vtu</string><string>pvd</string>
+    <string>nii</string><string>mha</string><string>nrrd</string><string>npz</string>
+   </array>
+  </dict>
+  <dict>
+   <key>CFBundleTypeRole</key><string>Viewer</string>
+   <key>LSHandlerRank</key><string>Alternate</string>
+   <key>LSItemContentTypes</key><array><string>org.eonstudio.anatomical-case</string><string>org.eonstudio.view</string></array>
+  </dict>
+ </array>
+ <key>UTExportedTypeDeclarations</key><array>
+  <dict>
+   <key>UTTypeIdentifier</key><string>org.eonstudio.project</string>
+   <key>UTTypeDescription</key><string>EON 心血管工程</string>
+   <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+   <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>eon</string></array></dict>
+  </dict>
+  <dict>
+   <key>UTTypeIdentifier</key><string>org.eonstudio.anatomical-case</string>
+   <key>UTTypeDescription</key><string>EON 解剖病例</string>
+   <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+   <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>eoncase</string></array></dict>
+  </dict>
+  <dict>
+   <key>UTTypeIdentifier</key><string>org.eonstudio.view</string>
+   <key>UTTypeDescription</key><string>EON Studio 结果</string>
+   <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+   <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>eonview</string></array></dict>
+  </dict>
+ </array>
+</dict>
+</plist>

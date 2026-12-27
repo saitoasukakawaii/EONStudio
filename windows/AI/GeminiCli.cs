@@ -9,21 +9,26 @@ namespace EONStudio;
 // Fixed subcommands only. Never use a shell or put API keys or prompts in argv.
 internal static class GeminiCli
 {
+    #if STUDIO_PORTABLE
+    const string Binary="gemini-api";
+    #else
+    const string Binary="gemini-api.exe";
+    #endif
     const string Server="https://generativelanguage.googleapis.com";
     public static string? Find()
     {
         var local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return (Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
             .Select(d=>d.Trim().Trim('"')).Prepend(Path.Combine(local,"Programs","gemini-api"))
-            .Where(Path.IsPathFullyQualified).Select(d=>Path.Combine(d,"gemini-api.exe")).FirstOrDefault(File.Exists);
+            .Where(Path.IsPathFullyQualified).Select(d=>Path.Combine(d,Binary)).FirstOrDefault(File.Exists);
     }
 
     internal static ProcessStartInfo StartInfo(string executable,string key,bool list)
     {
         key=key.Trim();
         if(key.Length==0||key.Any(c=>c is < '!' or > '~'))throw new AssistantError("请填写 Gemini API Key。");
-        if(!Path.IsPathFullyQualified(executable)||!Path.GetFileName(executable).Equals("gemini-api.exe",StringComparison.OrdinalIgnoreCase))
-            throw new AssistantError("请选择 Google 官方 gemini-api.exe。");
+        if(!Path.IsPathFullyQualified(executable)||!Path.GetFileName(executable).Equals(Binary,StringComparison.OrdinalIgnoreCase))
+            throw new AssistantError($"请选择 Google 官方 {Binary}。");
         var utf8=new UTF8Encoding(false);
         var info=new ProcessStartInfo(executable) {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
@@ -34,6 +39,10 @@ internal static class GeminiCli
         foreach(var name in new[]{"SystemRoot","TEMP","TMP","LOCALAPPDATA","APPDATA","USERPROFILE",
             "HTTPS_PROXY","HTTP_PROXY","NO_PROXY"})
             if(Environment.GetEnvironmentVariable(name) is string value)info.Environment[name]=value;
+        #if STUDIO_PORTABLE
+        foreach(var name in new[]{"PATH","TMPDIR","HOME","LANG"})
+            if(Environment.GetEnvironmentVariable(name) is string item)info.Environment[name]=item;
+        #endif
         info.Environment["GEMINI_API_KEY"]=key;
         string[] cmd=list?["models","list","--page-size","1000"]:["generate","--body","@-","--stream=false"];
         foreach(var arg in cmd.Concat(new[]{"--no-interactive","--no-keyring","--server-url",Server,
@@ -61,7 +70,7 @@ internal static class GeminiCli
     internal static async Task<JsonNode> Invoke(ProcessStartInfo info,JsonObject? input,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if(!File.Exists(info.FileName))throw new AssistantError("未找到 gemini-api.exe，请安装或选择官方程序。");
+        if(!File.Exists(info.FileName))throw new AssistantError($"未找到 {Binary}，请安装或选择官方程序。");
         using var process=Process.Start(info)??throw new AssistantError("无法启动 Gemini API CLI。");
         try
         {

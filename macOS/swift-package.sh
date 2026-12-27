@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# SwiftPM development entry. Leave the selected Apple toolchain unchanged.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+action=${1:-test}
+case "$action" in
+    build|test|run) ;;
+    *) echo "Usage: bash macOS/swift-package.sh [build|test|run] [SwiftPM flags...]" >&2; exit 2 ;;
+esac
+if (( $# )); then shift; fi
+work=${EON_SWIFT_BUILD:-"$PWD/.build"}
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+export CLANG_MODULE_CACHE_PATH=${CLANG_MODULE_CACHE_PATH:-"$work/clang-cache"}
+
+# A Command Line Tools update can leave a 5.x private interface alongside
+# the Swift 6.x manifest library. Import just the current public declaration.
+swiftc=$(xcrun --find swiftc)
+pm=$(cd "$(dirname "$swiftc")/../lib/swift/pm" && pwd)
+arch=$(uname -m)
+api=ManifestAPI/PackageDescription.swiftmodule
+stem="$api/$arch-apple-macos"
+public="$pm/$stem.swiftinterface"
+private="$pm/$stem.private.swiftinterface"
+if [[ -z ${SWIFTPM_CUSTOM_LIBS_DIR:-} && -f "$public" && -f "$private" ]] &&
+   grep -q '^// swift-compiler-version: .*Swift version 6\.' "$public" &&
+   grep -q '^// swift-compiler-version: .*Swift version 5\.' "$private"; then
+    overlay="$work/manifest-$arch-$(cksum <"$public" | awk '{print $1}')"
+    mkdir -p "$overlay/$api"
+    for item in ManifestAPI/libPackageDescription.dylib ManifestAPI/CompilerPluginSupport.swiftmodule \
+        PluginAPI "$stem.swiftinterface"; do
+        if [[ ! -e "$overlay/$item" ]]; then ln -s "$pm/$item" "$overlay/$item"; fi
+    done
+    export SWIFTPM_CUSTOM_LIBS_DIR="$overlay"
+    echo "Using the selected Swift 6 public PackageDescription interface in $work"
+fi
+# With Command Line Tools alone SwiftPM can miss the Testing framework
+# search path. Xcode manages its own SDK and does not need these flags.
+clt=$(cd "$(dirname "$swiftc")/../.." && pwd)
+frameworks="$clt/Library/Developer/Frameworks"
+if [[ "$action" == test && "$clt" == */CommandLineTools && -d "$frameworks/Testing.framework" ]]; then
+    set -- --disable-xctest -Xswiftc "-F$frameworks" \
+        -Xlinker -rpath -Xlinker "$frameworks" \
+        -Xlinker -rpath -Xlinker "$clt/Library/Developer/usr/lib" "$@"
+fi
+exec swift "$action" --package-path "$PWD" --scratch-path "$work/swift-package" \
+    --cache-path "$work/swift-cache" "$@"

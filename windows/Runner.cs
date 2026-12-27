@@ -120,10 +120,10 @@ internal static class Runner
             bool variable=requested?["adaptive"]!=null||requested?["study_substeps"]!=null;
             if(variable||beds.Count!=0||drivers is {Count:>0}||needsFeedback){
                 if(tools.Solver==bundled.Solver){
-                    var dedicated=Path.Combine(RuntimeFiles.Root,"native","eon-driven.exe");
+                    var dedicated=Path.Combine(RuntimeFiles.Root,"native",RuntimeFiles.NativeName("eon-driven"));
                     if(File.Exists(dedicated)){
                         var index=JsonNode.Parse(File.ReadAllBytes(Path.Combine(RuntimeFiles.Root,"files.json")))!;
-                        if(index["native/eon-driven.exe"]==null)throw new InvalidDataException("时变求解器未列入校验清单");
+                        if(index["native/"+RuntimeFiles.NativeName("eon-driven")]==null)throw new InvalidDataException("时变求解器未列入校验清单");
                         solver=dedicated;
                     }
                 }
@@ -138,8 +138,8 @@ internal static class Runner
                 if(await Execute(solver,"--studio-drive-version")!="STUDIO_DRIVES_1")
                     throw new InvalidDataException("耦合内核不支持时变驱动，请切换到匹配的随包工具");
                 await File.WriteAllTextAsync(Path.Combine(dir,"drives.json"),drivers.ToJsonString(),token);
-                await Execute(tools.Python,"-I",tools.Compiler,"input.eon","--out","manifest.json","--studio-drives","drives.json");
-            }else await Execute(tools.Python,"-I",tools.Compiler,"input.eon","--out","manifest.json");
+                await Execute(tools.Python,"-I","-B",tools.Compiler,"input.eon","--out","manifest.json","--studio-drives","drives.json");
+            }else await Execute(tools.Python,"-I","-B",tools.Compiler,"input.eon","--out","manifest.json");
             var manifest = RunArchive.Manifest(dir,requested);
             if(drivers is {Count:>0}&&manifest["domains"]!.AsArray().Sum(d=>d!["drives"]?.AsArray().Count??0)!=drivers.Count)
                 throw new InvalidDataException("编译后的边界数量不匹配");
@@ -165,7 +165,7 @@ internal static class Runner
                 if(settings["periodic"]!=null)await Announce("慢调节已开启，按最大拍数计算。周期误差仅反映相邻拍的波形差异。");
             }
             if (compileOnly) return null;
-            if (!File.Exists(tools.Solver)) throw new FileNotFoundException("请在工具设置中指定 eon-multiscale.exe");
+            if (!File.Exists(tools.Solver)) throw new FileNotFoundException("请在工具设置中指定 "+RuntimeFiles.NativeName("eon-multiscale"));
             if (settings["coupling"] is JsonObject { Count: > 0 } &&
                 await Execute(solver,"--coupling-options-version")!="EON_MULTISCALE_CONTROLS_1")
                 throw new InvalidDataException("求解器不支持当前耦合参数，请更新 eon-multiscale");

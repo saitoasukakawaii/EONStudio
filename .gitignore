@@ -8,3 +8,7 @@ out/
 .DS_Store
 
 mesh-source/
+
+__pycache__/
+*.pyc
+.build/

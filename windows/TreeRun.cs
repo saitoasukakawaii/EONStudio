@@ -170,7 +170,7 @@ from types import SimpleNamespace
 root=Path.cwd()
 dest=Path(sys.argv[1])
 tree_wave=runpy.run_path(str(root/'gui'/'server.py'))['tree_wave']
-job=SimpleNamespace(available=True,slot=threading.Lock(),runner=root/'native/eon-multiscale.exe')
+job=SimpleNamespace(available=True,slot=threading.Lock(),runner=root/'native'/('eon-multiscale.exe' if sys.platform=='win32' else 'eon-multiscale'))
 result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),cancelled=lambda:False)
 (dest/'ports.csv').write_text(result['csv'],encoding='ascii')
 if 'tree_history' in result:

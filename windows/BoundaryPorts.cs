@@ -1,7 +1,9 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+#if !STUDIO_PORTABLE
 using System.Windows;
+#endif
 
 namespace EONStudio;
 
@@ -156,5 +158,13 @@ internal static class BoundaryPorts
         g.Edges.Add(new(flow.Output,c.Left));g.Edges.Add(new(c.Output,r.Left));
         g.Edges.Add(new(r.Right!,ground.Left));g.Edges.Add(new(pressure.Output,c.Reference!));
         return g;
+    }
+}
+
+internal sealed partial class TerminalBoundary
+{
+    internal static void CheckPort(Block vessel,Port end){
+        if(!JointNetwork.Vessel(vessel)||(vessel.IsTree?end.Inlet:end.Name!="out"))
+            throw new InvalidDataException("1D 出口负载只能连接一个血管出口");
     }
 }

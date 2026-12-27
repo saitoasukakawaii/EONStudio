@@ -3,7 +3,9 @@ using System.ComponentModel;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+#if !STUDIO_PORTABLE
 using System.Windows;
+#endif
 using System.Windows.Input;
 
 namespace EONStudio;
@@ -236,6 +238,31 @@ public sealed class Graph
             n.Left.Side=reverse?HorizontalAlignment.Right:HorizontalAlignment.Left;
             n.Output.Side=reverse?HorizontalAlignment.Left:HorizontalAlignment.Right;
         }
+    }
+
+    // A terminal belongs to the named vessel end, even if a topology edit renumbers all nodes.
+    internal Graph ReplaceTree(Block tree,JsonObject values,double? heartRate=null)
+    {
+        var old=TreeModel.Ports(TreeModel.Vessels(tree.Parameters)).ToDictionary(p=>p.Name);
+        var next=TreeModel.Ports(TreeModel.Vessels(values)).ToDictionary(p=>p.Key);
+        var doc=EditorDocument();
+        foreach(var e in doc["edges"]!.AsArray())foreach(var end in new[]{e!["a"],e["b"]}){
+            if(end!["node"]!.ToString()!=tree.Id)continue;
+            var key=old[end["port"]!.ToString()].Key;
+            if(!next.TryGetValue(key,out var match))throw new InvalidDataException(key+" 仍连接外部模块");
+            end["port"]=match.Name;
+        }
+        doc["nodes"]!.AsArray().Single(n=>n!["id"]!.ToString()==tree.Id)!["params"]=values.DeepClone();
+        if(TreeRun.Standalone(this))foreach(var other in doc["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString()==TreeModel.Kind))
+            JointNetwork.ShareTime(TreeModel.Trial(values),other!["params"]!["trial"]!.AsObject());
+        if(heartRate is double rate){
+            doc["settings"]!["hr"]=rate;
+            foreach(var other in doc["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString()==TreeModel.Kind)){
+                var config=other!["params"]!["config"]!;
+                if(config["solver"]?["Period"]!=null)config["solver"]!["Period"]=60/rate;
+            }
+        }
+        return WithDocument(doc);
     }
 
     public void Delete(Block node)

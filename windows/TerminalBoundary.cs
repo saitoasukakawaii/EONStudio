@@ -11,10 +11,6 @@ namespace EONStudio;
 // an internal tree outlet. It owns no time grid and has no downstream 0D port.
 internal sealed partial class TerminalBoundary:Window
 {
-    internal static void CheckPort(Block vessel,Port end){
-        if(!JointNetwork.Vessel(vessel)||(vessel.IsTree?end.Inlet:end.Name!="out"))
-            throw new InvalidDataException("1D 出口负载只能连接一个血管出口");
-    }
     internal static double DurationOf(Graph graph){
         if(!TreeRun.Standalone(graph))return MixedRegulation.Duration(graph.Settings,BoundaryPorts.Period(graph));
         var first=graph.Nodes.FirstOrDefault(b=>b.IsTree);

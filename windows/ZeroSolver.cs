@@ -1,3 +1,6 @@
+#if !STUDIO_PORTABLE
+using System.Windows;
+#endif
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Nodes;
@@ -65,7 +68,7 @@ internal static class ZeroSolver
     internal static async Task<Result> Run(JsonObject config,byte[] graph,string dir,CancellationToken token)
     {
         RuntimeFiles.Verify(RuntimeFiles.Root,token);
-        var exe=Path.Combine(RuntimeFiles.Root,"native","eon-cardio0d.exe");
+        var exe=Path.Combine(RuntimeFiles.Root,"native",RuntimeFiles.NativeName("eon-cardio0d"));
         if(!File.Exists(exe))throw new FileNotFoundException("缺少随包 0D 求解器，请检查 engine/native");
         Directory.CreateDirectory(dir);
         await File.WriteAllBytesAsync(Path.Combine(dir,"input.eon"),graph,token);
@@ -148,7 +151,13 @@ internal static class ZeroSolver
         if(csv.ReadLine()!=null)throw new InvalidDataException("0D 采样数与工况不符");
         if(transient)return new Result($"0D 袖带瞬态   ·   {summary["duration_s"]} s",values.Select(v=>v.trace).ToList(),false);
         var status=$"0D 集总模型   ·   {summary["cycles"]} 拍   ·   "+(converged?"已收敛":"未收敛，仅供诊断");
-        return new Result(status,values.Select(v=>v.trace).ToList(),true);
+        var cycle=new JsonObject();
+        foreach(string key in new[]{"converged","cycles","beat_error","beat_error_channel","cycle_norm",
+                                    "stable_cycles","required_stable_cycles","volume_max_drift_ml","dt_s","integrator"})
+            if(summary[key] is JsonValue value)cycle[key]=value.DeepClone();
+        foreach(string key in new[]{"tol","min_cycles","max_cycles","steps_per_cycle"})
+            if(config[key] is JsonValue value)cycle[key]=value.DeepClone();
+        return new Result(status,values.Select(v=>v.trace).ToList(),true){ZeroCycle=cycle};
     }
 
     internal static Graph Example()
@@ -156,7 +165,7 @@ internal static class ZeroSolver
         var g=new Graph{Settings=new JsonObject{["hr"]=75,["integrator"]="backward_euler"}};
         Block Add(string type,string id,int x,int y,params (string key,double value)[] fields)
         {
-            var n=new Block(id,type,new System.Windows.Point(x,y));
+            var n=new Block(id,type,new Point(x,y));
             foreach(var (key,value) in fields)n.Parameters[key]=value;
             g.Nodes.Add(n);
             return n;

@@ -41,7 +41,7 @@ internal static class CanvasStudy
                 if(specs!=null&&spec?["study"]?.GetValue<bool>()!=true)continue;
                 if(specs==null&&key!="constant")continue;
                 if(spec?["type"]?.ToString()=="integer")continue;
-                result.Add(new(name,key,number,spec?["unit"]?.ToString()??(unit!=""?unit:MainWindow.Unit(key,data.ContainsKey("L")&&(data.ContainsKey("R0")||data.ContainsKey("Rp")||data.ContainsKey("M")))),spec?["domain"]?.ToString()??"signed",(model,x)=>{
+                result.Add(new(name,key,number,spec?["unit"]?.ToString()??(unit!=""?unit:ParameterUnits.Unit(key,data.ContainsKey("L")&&(data.ContainsKey("R0")||data.ContainsKey("Rp")||data.ContainsKey("M")))),spec?["domain"]?.ToString()??"signed",(model,x)=>{
                     find(model)[key]=x;
                     if(name!="@global")return;
                     foreach(var tree in model.Nodes.Where(t=>t.IsTree)){
@@ -108,7 +108,7 @@ internal static class CanvasStudy
         return result;
     }
 
-    internal static async Task<Result> Solve(Graph model,string dir,CancellationToken token)
+    internal static async Task<Result> Solve(Graph model,string dir,CancellationToken token,Tools? tools=null)
     {
         model.ValidateRoute();
         var snapshot=model.Export();
@@ -121,7 +121,7 @@ internal static class CanvasStudy
             return await ZeroSolver.Run(ZeroSolver.Compile(model),snapshot,dir,token);
         }
         var plan=MixedDrivers.Compile(model);
-        return await Runner.Run(Tools.Load(),plan,dir,false,(_,_)=>{},token)
+        return await Runner.Run(tools??Tools.Load(),plan,dir,false,(_,_)=>{},token)
             ??throw new InvalidDataException("联合求解没有返回结果");
     }
 
@@ -181,7 +181,7 @@ internal static class CanvasStudy
     }
     internal static async Task<JsonObject> Compute(byte[] source,Result baseline,Field[] fields,Target[] targets,
         string mode,string algorithm,int budget,int samples,int seed,int levels,double step,string dir,
-        Action<int> progress,CancellationToken token)
+        Action<int> progress,CancellationToken token,Tools? tools=null)
     {
         if(fields.Length is <1 or >8||targets.Length is <1 or >8||targets.Sum(s=>s.Times.Length)>512)
             throw new InvalidDataException("请选择 1–8 个参数和 1–8 个响应，合计最多 512 个采样点");
@@ -195,7 +195,7 @@ internal static class CanvasStudy
             token.ThrowIfCancellationRequested();
             progress(++n);
             string folder=Path.Combine(dir,"candidate-"+n);
-            var result=await Solve(With(source,fields,x),folder,token);
+            var result=await Solve(With(source,fields,x),folder,token,tools);
             var y=Response(result);
             // Only remove transient candidate outputs inside this newly allocated study.
             Directory.Delete(folder,true);

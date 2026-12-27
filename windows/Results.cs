@@ -18,6 +18,8 @@ internal sealed record Result(string Status, List<Trace> Traces, bool Periodic)
 {
     public VariableStep? Steps {get;init;}
     public PeriodicAudit? Audit {get;init;}
+    // Selected fields from the 0D solver's receipt. A transient run has no cycle test.
+    internal JsonObject? ZeroCycle {get;init;}
     internal static double Number(string raw)
     {
         if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture,out var value)) throw new InvalidDataException("结果数值格式错误");
