@@ -20,6 +20,21 @@ internal sealed partial class TreeWindow
     Window Popup(string title,StackPanel body)=>new(){Owner=this,Title=title,Content=body,
         WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=445,SizeToContent=SizeToContent.Height,
         FontFamily=FontFamily,Background=Brushes.White,Resources=new ResourceDictionary{Source=new Uri("NativeTheme.xaml",UriKind.Relative)}};
+    internal static JsonObject CopyBoundary(JsonObject source,JsonObject? target,bool copyRegulation){
+        var result=source.DeepClone().AsObject();
+        result.Remove("linkedRcr");
+        if(target?["linkedRcr"] is JsonObject linked)result["linkedRcr"]=linked.DeepClone();
+        if(copyRegulation)return result;
+        var previous=target?["load"]?["params"];
+        if(OutletRegulation.Supports(result["load"]?["kind"]?.ToString())){
+            var values=result["load"]!["params"]!.AsObject();
+            values.Remove("regulation");
+            if(previous?["regulation"]!=null)values["regulation"]=previous["regulation"]!.DeepClone();
+        }else if(OutletRegulation.Active(previous)){
+            throw new InvalidDataException("所选出口中含有已启用调节的负载。请取消勾选这些出口或先关闭调节。");
+        }
+        return result;
+    }
     void Batch(Terminal source){
         Flush();
         var host=new StackPanel{Margin=new Thickness(18)};
@@ -32,11 +47,16 @@ internal sealed partial class TreeWindow
         foreach(var item in options.Values)list.Children.Add(item);
         all.Click+=(_,_)=>{foreach(var item in options.Values)item.IsChecked=all.IsChecked;};
         host.Children.Add(all);host.Children.Add(new ScrollViewer{MaxHeight=360,Content=list});
+        var include=new CheckBox{Content="同时覆盖调节开关和参数",Margin=new Thickness(5,9,0,9),
+            ToolTip="默认保留目标出口各自的调节设置。勾选后用本出口的调节设置覆盖所选出口。"};
+        if(OutletRegulation.Supports(states[source.Key]["load"]?["kind"]?.ToString()))host.Children.Add(include);
         host.Children.Add(Button("覆盖勾选的边界",()=>dialog.DialogResult=true,"Primary"));
         if(dialog.ShowDialog()!=true)return;
-        int n=0;
-        foreach(var (key,item) in options)if(item.IsChecked==true){states[key]=states[source.Key].DeepClone().AsObject();n++;}
-        Tip($"已更新 {n} 个端口。应用到工作台后可撤销。");
+        var copies=options.Where(o=>o.Value.IsChecked==true).ToDictionary(o=>o.Key,
+            o=>CopyBoundary(states[source.Key],states.GetValueOrDefault(o.Key),include.IsChecked==true));
+        foreach(var (key,copy) in copies)states[key]=copy;
+        RefreshList();
+        Tip($"已更新 {copies.Count} 个端口。应用到工作台后可撤销。");
     }
     void Junction(Terminal end){
         Flush();

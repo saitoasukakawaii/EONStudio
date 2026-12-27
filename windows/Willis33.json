@@ -1,0 +1,13 @@
+[
+  {"Id": "complete", "Title": "完整动脉环", "Remove": [], "Reverse": [], "MeanMlS": [1.16, 1.16, 1.73, 1.72, 0.9, 0.89]},
+  {"Id": "noACoA", "Title": "前交通动脉缺失", "Remove": [31], "Reverse": [], "MeanMlS": [1.16, 1.16, 1.73, 1.72, 0.9, 0.89]},
+  {"Id": "noRPCoA", "Title": "右后交通动脉缺失", "Remove": [20], "Reverse": [], "MeanMlS": [1.16, 1.16, 1.73, 1.72, 0.89, 0.89]},
+  {"Id": "noLPCoA", "Title": "左后交通动脉缺失", "Remove": [19], "Reverse": [], "MeanMlS": [1.16, 1.16, 1.73, 1.72, 0.9, 0.9]},
+  {"Id": "noPCoA", "Title": "双侧后交通动脉缺失", "Remove": [19, 20], "Reverse": [], "MeanMlS": [1.16, 1.16, 1.73, 1.72, 0.9, 0.9]},
+  {"Id": "noRA1", "Title": "右侧 A1 段缺失", "Remove": [26], "Reverse": [], "MeanMlS": [1.07, 1.11, 1.78, 1.68, 0.9, 0.9]},
+  {"Id": "noLA1", "Title": "左侧 A1 段缺失", "Remove": [25], "Reverse": [31], "MeanMlS": [1.12, 1.08, 1.69, 1.78, 0.9, 0.9]},
+  {"Id": "noRP1", "Title": "右侧 P1 段缺失", "Remove": [28], "Reverse": [20], "MeanMlS": [1.15, 1.16, 1.7, 1.72, 0.79, 0.93]},
+  {"Id": "noLP1", "Title": "左侧 P1 段缺失", "Remove": [27], "Reverse": [19], "MeanMlS": [1.16, 1.15, 1.73, 1.7, 0.93, 0.79]},
+  {"Id": "noRP1_LPCoA", "Title": "右 P1 与左后交通动脉缺失", "Remove": [28, 19], "Reverse": [20], "MeanMlS": [1.15, 1.15, 1.7, 1.71, 0.79, 0.94]},
+  {"Id": "noLP1_RPCoA", "Title": "左 P1 与右后交通动脉缺失", "Remove": [27, 20], "Reverse": [19], "MeanMlS": [1.15, 1.14, 1.72, 1.69, 0.94, 0.79]}
+]

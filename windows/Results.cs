@@ -8,6 +8,9 @@ namespace EONStudio;
 internal sealed record Trace(string Name, double[] X, double[] Y, string Unit)
 {
     internal string? BedLabel {get;init;}
+    internal bool Hold {get;init;}
+    internal bool Elapsed {get;init;}
+    internal string? CardiacMean {get;init;}
     public string Caption=>BedLabel??Name;
     public string Label => $"{Name} [{Unit}]";
 }
@@ -49,7 +52,7 @@ internal sealed record Result(string Status, List<Trace> Traces, bool Periodic)
         return units;
     }
 
-    public static Result Read(string folder, JsonNode settings, CancellationToken token)
+    public static Result Read(string folder, JsonNode settings, CancellationToken token,bool feedback=false)
     {
         bool periodic = settings["periodic"] != null;
         var receipt = JsonNode.Parse(File.ReadAllText(Path.Combine(folder,"complete.json")))!;
@@ -119,14 +122,16 @@ internal sealed record Result(string Status, List<Trace> Traces, bool Periodic)
                 meta["phases"]!.GetValue<int>()!=phases || meta["max_cycles"]!.GetValue<int>()!=limit ||
                 meta["required_stable_cycles"]!.GetValue<int>()!=required ||
                 meta["converged"]!.GetValue<bool>()!=converged || cycles<1 || cycles>limit ||
-                stable<0 || stable>=cycles || stable>required || converged!=(stable==required) ||
-                (!converged && cycles!=limit) || meta["accepted_steps"]!.GetValue<long>()<cycles*phases)
+                stable<0 || stable>=cycles || (!feedback&&stable>required) || converged!=(stable>=required) ||
+                ((feedback||!converged) && cycles!=limit) || meta["accepted_steps"]!.GetValue<long>()<cycles*phases)
                 throw new InvalidDataException("周期回执与计算参数或完成状态不一致");
             // All columns share the same phase grid, written with 17 significant digits.
             var grid=series.First().Value.X;
             if (grid.Count!=phases || grid.Where((t,i)=>t!=period*((i+1.0)/phases)).Any())
                 throw new InvalidDataException("周期相位网格与计算参数不一致");
-            status+=$" · 共 {cycles} 拍 · 连续稳定 {stable}/{required} 拍";
+            if(feedback)status=converged?"调节计算完成，末拍波形稳定":"调节计算完成，末拍波形尚未稳定";
+            status+=feedback?$" · 共 {cycles} 拍 · 连续稳定 {stable} 拍（要求 {required} 拍）":
+                $" · 共 {cycles} 拍 · 连续稳定 {stable}/{required} 拍";
         }
         // Preserve one immutable time axis for channels on the same grid.
         var shared=series.First().Value.X.ToArray();
@@ -144,10 +149,11 @@ internal static class Waveforms
     public const int Limit=4;
 
     public static bool Compatible(Trace first,Trace next) =>
-        first.Unit==next.Unit && (ReferenceEquals(first.X,next.X)||first.X.AsSpan().SequenceEqual(next.X));
+        first.Unit==next.Unit && first.Elapsed==next.Elapsed &&
+        (ReferenceEquals(first.X,next.X)||first.X.AsSpan().SequenceEqual(next.X));
 
     public static void Export(string path,bool periodic,IReadOnlyList<Trace> selected,CancellationToken token) =>
-        ExportTable(path,periodic ? "phase_s" : "time_s",selected,token);
+        ExportTable(path,periodic&&selected.FirstOrDefault()?.Elapsed!=true ? "phase_s" : "time_s",selected,token);
 
     public static void ExportTable(string path,string axis,IReadOnlyList<Trace> selected,CancellationToken token)
     {

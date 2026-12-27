@@ -11,7 +11,7 @@ public partial class MainWindow
         async Task<Result> Solve(Graph g,string sample) {
             var plan=MixedDrivers.Compile(g);
             var dir=Path.Combine(folder,sample);
-            var result=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan.Model,dir,false,(_,_)=>{},default,plan.Drivers,plan.Editor));
+            var result=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan,dir,false,(_,_)=>{},default));
             var manifest=JsonNode.Parse(File.ReadAllText(Path.Combine(dir,"manifest.json")))!;
             var domains=manifest["domains"]!.AsArray();
             var beds=domains.Where(d=>d!["dimension"]!.ToString()=="bed").ToArray();

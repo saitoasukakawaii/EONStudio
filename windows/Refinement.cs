@@ -104,7 +104,7 @@ internal sealed record Refinement(List<StudyLevel> Levels,List<StudySeries> Chan
             var dir=Path.Combine(folder,id);
             graph.Settings["study_substeps"]=substeps;
             var plan=MixedDrivers.Compile(graph);
-            var result=await Runner.Run(tools,plan.Model,dir,false,(_,_)=>{},token,plan.Drivers,plan.Editor)
+            var result=await Runner.Run(tools,plan,dir,false,(_,_)=>{},token)
                 ??throw new InvalidDataException("未返回收敛验证结果");
             int accepted=result.Audit==null?result.Traces[0].X.Length:(int)result.Audit.Rows[^1].Accepted;
             int cycles=result.Audit?.Rows.Count??0;

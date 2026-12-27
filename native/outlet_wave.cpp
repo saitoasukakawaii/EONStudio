@@ -1,6 +1,6 @@
 // Standalone fixed-step 1D driver. State, convolution and the two-ended
 // Newton solve belong to EONCardio1D. A velocity iteration never commits a trial.
-#include <eoncardio1d/Microcirculation.hpp>
+#include "outlet_regulation.hpp"
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -17,10 +17,32 @@ struct Drive {
     PortCommand command;
     bool velocity=false;
     double target=0.;
-    std::vector<double> times,values;
+    std::vector<double> times,values,integral;
     size_t right=1;
+    // Keep one period for long runs. Integrate all complete periods plus
+    // the two fractional ends, without allocating a knot for each heartbeat.
+    void repeat(){
+        double scale=1e-12;
+        for(double v:values)scale=std::max(scale,std::abs(v));
+        check(std::abs(values.front()-values.back())<=1e-10*scale,"Periodic wave endpoints differ");
+        integral.push_back(0.);
+        for(size_t i=1;i<times.size();++i)
+            integral.push_back(integral.back()+.5*(values[i]+values[i-1])*(times[i]-times[i-1]));
+    }
+    double prefix(double t) const {
+        if(t<=0.)return 0.;
+        if(t>=times.back())return integral.back();
+        const auto j=std::upper_bound(times.begin(),times.end(),t)-times.begin();
+        const double width=t-times[j-1];
+        const double v=std::lerp(values[j-1],values[j],width/(times[j]-times[j-1]));
+        return integral[j-1]+.5*width*(values[j-1]+v);
+    }
     // Integrate every linear piece, even when a knot falls inside a CFL step.
     double mean(double a,double b) {
+        if(!integral.empty()){
+            const double period=times.back(),i=std::floor(a/period),j=std::floor(b/period);
+            return ((j-i)*integral.back()+prefix(b-j*period)-prefix(a-i*period))/(b-a);
+        }
         double total=0.,x=a;
         while(x<b) {
             while(right<times.size() && times[right]<=x) ++right;
@@ -39,7 +61,7 @@ void solve(const YAML::Node& doc) {
     YAML::Node cfg=YAML::Clone(doc["config"]);
     const double duration=doc["duration"].as<double>();
     const int count=doc["steps"].as<int>();
-    check(duration>0&&duration<=60&&count>=1&&count<=10000,"Invalid grid");
+    check(duration>0&&duration<=1800&&count>=1&&count<=10000,"Invalid grid");
     check(cfg["solver"]["couplingConservativeJunctions"].as<bool>(),"Require conservative junctions");
     auto plain=std::make_unique<CoupledNetwork>(cfg);
     const auto ports=plain->ports();
@@ -47,13 +69,30 @@ void solve(const YAML::Node& doc) {
     std::map<size_t,Drive> drivers;
     std::set<size_t> used,returns;
     YAML::Node beds(YAML::NodeType::Sequence);
-    int trees=0;
+    std::vector<YAML::Node> active;
+    const double period=cfg["solver"]["Period"].as<double>(0.);
+    int singles=0, paired=0, regulatedSingles=0, adaptive=0, adaptiveY=0, regulatedPairs=0;
     for(const auto& w:doc["waves"]) {
         const auto id=w["node"].as<size_t>();
         auto kind=w["kind"].as<std::string>();
         check(used.insert(id).second,"Duplicate boundary");
-        if(kind=="return")continue;
         const auto p=w["params"];
+        if(p&&p["regulation"]){
+            check(kind=="R"||kind=="RC"||kind=="RCR"||kind=="RCRL"||kind=="multiWK"||
+                  kind=="singleTree"||kind=="pairedMultiWK"||kind=="pairedTree","Unsupported regulation type");
+            auto options=regulation::settings(p["regulation"]);
+            if(options.enabled){
+                options.interval(period);
+                active.emplace_back(w);
+                if(kind=="singleTree"){
+                    ++regulatedSingles;
+                    if(p["tailTolerance"].as<double>(0.)>0.&&p["convolution"].as<std::string>("admittance")=="admittance")
+                        ++adaptiveY;
+                }
+                if(kind=="pairedTree")++regulatedPairs;
+            }
+        }
+        if(kind=="return")continue;
         Drive d{{id,Control::pressure,0.}};
         if(kind=="pressure"||kind=="flow"||kind=="velocity") {
             if(kind!="pressure") d.command.control=Control::outflow;
@@ -63,7 +102,11 @@ void solve(const YAML::Node& doc) {
                 check(std::isfinite(y)&&std::isfinite(x)&&(d.times.empty()?x==0:x>d.times.back()),"Invalid wave");
                 d.times.push_back(x);d.values.push_back(y);
             }
-            check(d.times.size()>=2&&d.times.back()>=duration,"Incomplete wave");
+            check(d.times.size()>=2,"Incomplete wave");
+            if(w["repeat"].as<bool>(false)){
+                check(duration/d.times.back()<=1000000,"Too many wave periods");
+                d.repeat();
+            }else check(d.times.back()>=duration,"Incomplete wave");
         } else if(kind=="constant") {
             d.command.value=p["Pout"].as<double>();
         } else if(kind=="R"||kind=="reflection") {
@@ -81,10 +124,17 @@ void solve(const YAML::Node& doc) {
         } else {
             auto bed=YAML::Clone(p);
             bed["artery"]=id;
-            if(kind=="RC"||kind=="RCR") {
+            bed.remove("regulation");
+            if(kind=="RC"||kind=="RCR"||kind=="RCRL") {
                 YAML::Node section;
                 section["R"]=p["Rd"].as<double>();
                 section["C"]=p["C"].as<double>();
+                if(kind=="RCRL"){
+                    const auto inertia=p["I"].as<double>();
+                    check(micro::positive(inertia),"RCRL requires positive inertance");
+                    section["I"]=inertia;
+                    bed.remove("I");
+                }
                 bed.remove("Rd");bed.remove("C");
                 bed["sections"].push_back(section);
                 if(kind=="RC")bed["Rp"]=0.;
@@ -97,7 +147,11 @@ void solve(const YAML::Node& doc) {
                 if(kind=="pairedMultiWK")kind="multiWK";
             }
             bed["type"]=kind;
-            if(kind=="singleTree"||kind=="pairedTree")++trees;
+            if(kind=="singleTree"){
+                ++singles;
+                if(p["tailTolerance"].as<double>(0.)>0.)++adaptive;
+            }
+            if(kind=="pairedTree")++paired;
             beds.push_back(bed);
             continue;
         }
@@ -110,19 +164,73 @@ void solve(const YAML::Node& doc) {
     const auto interval=duration/count;
     double limit=.65*plain->maxDt();
     if(doc["maxDt"]) limit=std::min(limit,doc["maxDt"].as<double>());
-    check(limit>0&&std::isfinite(limit)&&duration/limit<=500000,"Time step budget exceeded");
+    if(!active.empty()){
+        limit=std::min(limit,period);
+        check(active.size()*std::ceil(duration/period)<=100000,"Regulation log budget exceeded");
+    }
+    constexpr int maxSteps=6000000;
+    check(limit>0&&std::isfinite(limit)&&duration/limit<=maxSteps,"Time step budget exceeded");
     const int split=std::max(1,int(std::ceil(interval/limit-1.e-12)));
     const double h=interval/split;
     const int steps=split*count;
-    check(steps<=500000,"Time step budget exceeded");
-    check(!trees||(steps<=20000&&1LL*trees*steps*steps<=500000000),"Tree history budget exceeded; shorten duration or use multiWK");
+    check(steps<=maxSteps,"Time step budget exceeded");
+    // The old paired direct sum remains bit-for-bit stable for its original
+    // domain. For longer runs use a checked two-port block convolution.
+    const bool compactPairs=paired&&(steps>20000||1LL*paired*steps*steps>500000000);
+    const bool compactSingles=adaptive&&(steps>500000||duration>60.);
+    if(singles||paired){
+        const auto full=singles-(compactSingles?adaptive:0);
+        const auto compact=singles-full;
+        const auto fast=compactPairs?4*paired:0;
+        const auto window=std::min<std::size_t>(steps,micro::compactLagLimit);
+        const auto samples=std::bit_ceil(4u*static_cast<unsigned>(steps));
+        // All accepted inputs are available when a later kernel grows. One
+        // replacement may coexist with its predecessor, never one per beat.
+        const auto histories=sizeof(double)*(std::size_t(steps)*(regulatedSingles-adaptiveY)+
+            window*adaptiveY+2ULL*paired*(compactPairs?window:steps));
+        const auto direct=compactPairs?0:sizeof(micro::Y<double>)*steps*(paired+(regulatedPairs?1ULL:0));
+        const auto buffers=3ULL*sizeof(double)*((full+(full&&regulatedSingles?1ULL:0))*steps+
+            (compact+fast+(fast&&regulatedPairs?4ULL:compact&&regulatedSingles?1ULL:0))*window);
+        const auto shared=(full||fast||compact)?micro::SingleHistory::storageBytes(
+            full?steps:std::min<std::size_t>(steps,micro::compactLagLimit+1),0):0;
+        const auto scratch=sizeof(micro::Complex)*std::max<std::size_t>(
+            (full||(paired&&!compactPairs))?samples*3ULL:0,
+            (fast||compact||(regulatedSingles&&adaptive&&steps>32768))?12*micro::compactLagLimit:0);
+        check(histories+direct+buffers+shared+scratch<=384ULL*1024*1024&&full*1ULL*samples<=16ULL*1024*1024,
+              "Tree history budget exceeded; enable adaptive single-tree history or shorten duration");
+    }
     std::unique_ptr<micro::Network> model;
     if(beds.size()) {
         plain.reset();
         cfg["microcirculation"]["beds"]=beds;
         cfg["microcirculation"]["steps"]=steps;
         cfg["microcirculation"]["dt"]=h;
+        cfg["microcirculation"]["compactPairs"]=compactPairs;
+        cfg["microcirculation"]["compactSingles"]=compactSingles;
         model=std::make_unique<micro::Network>(cfg);
+    }
+    std::vector<micro::RegulatedBoundary> controls;
+    std::ofstream feedback;
+    if(!active.empty()){
+        controls.reserve(active.size());
+        for(const auto& w:active){
+            const auto id=w["node"].as<size_t>();
+            auto it=std::find_if(ports.begin(),ports.end(),[id](const auto& p){return p.node==id;});
+            check(it!=ports.end()&&it->end==End::outlet,"Regulation requires an outlet");
+            controls.emplace_back(w,cfg,it-ports.begin(),model.get(),period,steps);
+        }
+        feedback.exceptions(std::ios::failbit|std::ios::badbit);
+        feedback.open("regulation.csv");
+        regulation::writeHeader(feedback);
+    }
+    if (singles) {
+        std::ofstream audit("tree-history.csv");
+        audit.exceptions(std::ios::badbit|std::ios::failbit);
+        audit<<std::setprecision(17)<<"node,convolution,dt_s,steps,retained_lags,tail_dc_ratio\n";
+        for(const auto& b:model->treeBeds()) if(const auto* k=b.singleKernelInfo())
+            audit<<ports[b.artery].node<<','<<(k->impedance?"impedance":"admittance")<<','
+                 <<h<<','<<steps<<','<<k->weights.size()-1<<','<<k->omitted<<'\n';
+        audit.close();
     }
     std::ofstream out("ports.csv");
     out.exceptions(std::ios::badbit|std::ios::failbit);
@@ -180,6 +288,10 @@ void solve(const YAML::Node& doc) {
                 }
                 residual+=r.volumeResidual;
                 if(model)model->commit();else plain->commit();
+                for(auto& c:controls){
+                    auto it=drivers.find(c.node);
+                    c.accept(model.get(),it==drivers.end()?nullptr:&it->second.command,r,l,steps,h,feedback);
+                }
                 break;
             }
         }
@@ -191,6 +303,7 @@ void solve(const YAML::Node& doc) {
         out<<'\n';
     }
     out.close();
+    if(feedback.is_open())feedback.close();
 }
 }
 int main() try {

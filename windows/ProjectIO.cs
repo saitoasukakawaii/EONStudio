@@ -16,7 +16,7 @@ internal static class Project
 
     public static void Check(byte[] bytes, bool strict)
     {
-        if(bytes.AsSpan().IndexOf("Network1D"u8)>=0||bytes.AsSpan().IndexOf("BC_paired"u8)>=0){
+        if(bytes.AsSpan().IndexOf("Network1D"u8)>=0||bytes.AsSpan().IndexOf("BC_paired"u8)>=0||bytes.AsSpan().IndexOf("BC_terminal"u8)>=0){
             CheckEditor(bytes,strict,solver:true);return;
         }
         if(bytes.AsSpan().IndexOf("adaptive"u8)>=0||bytes.AsSpan().IndexOf("study_substeps"u8)>=0){
@@ -39,6 +39,8 @@ internal static class Project
         ZeroModels.Register(cat);
         foreach(var key in new[]{"BC_flow","BC_pressure","BC_velocity","Ground"})
             cat[key]=new JsonObject{["ports"]=new JsonArray("p"),["defaults"]=new JsonObject()};
+        if(TreeModel.Loads["RCR"]!=null)
+            cat[TerminalBoundary.Kind]=new JsonObject{["ports"]=new JsonArray("p"),["defaults"]=new JsonObject()};
         foreach(var name in new[]{"pairedMultiWK","pairedTree"})
             if(TreeModel.Loads[name] is JsonObject entry)
                 cat["BC_"+name]=new JsonObject{["ports"]=new JsonArray("in","out"),["defaults"]=entry["defaults"]!.DeepClone()};
@@ -88,6 +90,9 @@ internal static class Project
                 n["type"]=key;n["params"]=new JsonObject();continue;
             }
             if(kind=="C"&&refs.Contains(n["id"]!.ToString()))n["type"]=Referenced;
+            if(kind==TerminalBoundary.Kind){
+                TerminalBoundary.Check(n["params"]!.AsObject());n["params"]=new JsonObject();continue;
+            }
             if(kind is "BC_pairedMultiWK" or "BC_pairedTree"){
                 TreeModel.CheckLoad(kind[3..],n["params"]!.AsObject());n["params"]=new JsonObject();continue;
             }

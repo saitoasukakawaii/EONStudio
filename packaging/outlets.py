@@ -24,7 +24,7 @@ def catalog(one):
         logical=type(value) is bool
         domain="positive"
         if key in ("Pout","Pa0","Pv0","wa","wv","gamma","fa2"):domain="signed"
-        if key in ("I","leafR") or key=="Rp" and kind=="multiWK":domain="nonnegative"
+        if key=="leafR" or key=="I" and kind!="RCRL" or key=="Rp" and kind=="multiWK":domain="nonnegative"
         result=dict(type="boolean" if logical else "real",label=label,unit=unit,study=not logical,domain=domain)
         if key=="gamma":result.update(min=-1,max=1)
         if key=="asym":result.update(max=1)
@@ -45,6 +45,7 @@ def catalog(one):
     add("reflection","反射系数 Γ",dict(Pout=10000.,gamma=0.,Z0=1.e8))
     add("RC","二元 Windkessel · RC",dict(Pa0=10000.,Pout=0.,Rd=1.e9,C=1.e-9))
     add("RCR","三元 Windkessel · RCR",dict(Pa0=10000.,Pout=0.,Rp=1.e8,Rd=9.e8,C=1.e-9))
+    add("RCRL","四元 Windkessel · RCRL",dict(Pa0=10000.,Pout=0.,Rp=1.e8,Rd=9.e8,C=1.e-9,I=1.e6))
     for kind,title in (("multiWK","多支路 Windkessel · multiWK"),("singleTree","单端小血管树"),
                        ("pairedMultiWK","动静脉双端 multiWK"),("pairedTree","动静脉配对小血管树")):
         demo=yaml.safe_load((folder/(kind+".yaml")).read_text(encoding="utf-8"))
@@ -102,6 +103,32 @@ def supervise_tree(gui,replace):
     replace(gui/"static/multiscale.js",'const post=(url,body)=>fetchJson(url,{method:"POST",',
             'const post=(url,body,signal)=>fetchJson(url,{signal,method:"POST",')
 
+def regulation_hooks(f,replace):
+    """Extend only the native outlet route. Keep the adaptive wave solver's limits."""
+    replace(f,'0 < duration <= 60 and type(steps) is int and 1 <= steps <= 10000',
+            '0 < duration <= 1800 and type(steps) is int and 1 <= steps <= 10000')
+    replace(f,'        check(set(w)=={"node","kind","samples"})',
+            '        check(set(w)-{"repeat"}=={"node","kind","samples"} and type(w.get("repeat",False)) is bool)')
+    replace(f,'        check(samples[0][0] == 0 and last >= duration, "边界数据须覆盖整个时段")',
+            '''        if w.get("repeat"):
+            check(samples[0][0]==0 and last>0 and duration/last<=1000000 and
+                  abs(samples[0][1]-samples[-1][1])<=1.e-10*max(1.e-12,max(abs(y) for _,y in samples)),
+                  "请检查周期波形的时长和首末值")
+        else:
+            check(samples[0][0] == 0 and last >= duration, "边界数据须覆盖整个时段")''')
+    replace(f,'    check_outlets(waves,vessels,duration,body.get("maxDt"))',
+            '    check_outlets(waves,vessels,duration,body.get("maxDt"),solver["Period"])')
+    replace(f,'    check(loaded or "maxDt" not in body,"纯波形使用自适应步长")',
+            '''    check(loaded or duration<=60 and all("repeat" not in w for w in waves),
+          "纯波形计算时长上限 60 s，长时计算请使用出口负载")
+    check(loaded or "maxDt" not in body,"纯波形使用自适应步长")''')
+    replace(f,'zip(rows, boundary_means(wave["samples"]))',
+            'zip(rows, periodic_means(wave["samples"], rows) if wave.get("repeat") else boundary_means(wave["samples"]))')
+    replace(f,'                result["tree_history"] = audit.read_text(encoding="ascii")\n            return result',
+            '''                result["tree_history"] = audit.read_text(encoding="ascii")
+            check_regulation(root/"regulation.csv", waves, solver["Period"], duration, result)
+            return result''')
+
 def hooks(gui,replace,block):
     f=gui/"server.py"
     replace(f,"def tree_wave(jobs, body):",Path(__file__).with_name("check_outlets.py").read_text(encoding="utf-8")+"\n\ndef tree_wave(jobs, body):")
@@ -130,7 +157,15 @@ def hooks(gui,replace,block):
                         zip(rows, boundary_means(wave["samples"])))
 ''')
     replace(f,'(error, volume, pressure, flow)','(error or 0., volume, pressure, flow)')
+    replace(f,'            return {"csv": raw, "summary": tree_wave_summary(raw, body)}',"""            result = {"csv": raw, "summary": tree_wave_summary(raw, body)}
+            if any(w["kind"]=="singleTree" for w in waves):
+                audit = root/"tree-history.csv"
+                if not audit.is_file() or audit.stat().st_size>65536:
+                    raise ValueError("缺少单端树卷积记录，请核对求解器版本")
+                result["tree_history"] = audit.read_text(encoding="ascii")
+            return result""")
     supervise_tree(gui,replace)
+    regulation_hooks(f,replace)
     mixed=gui/"static/multiscale.js"
     replace(mixed,'import {treeLab} from "./tree_editor.js";',
         """import {treeLab} from "./tree_editor.js";

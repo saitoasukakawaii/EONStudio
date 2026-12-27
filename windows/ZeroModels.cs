@@ -8,6 +8,21 @@ namespace EONStudio;
 
 internal static partial class ZeroModels
 {
+    internal static IEnumerable<(string Key,JsonObject Model,bool Snapshot)> Presets(){
+        foreach(var (key,node) in Examples){
+            var model=node!.AsObject();
+            if(key is "ks_simple" or "ks_full"){
+                // The paper compares beat 11. Keep that input intact, including its time step.
+                var periodic=model.DeepClone().AsObject();
+                periodic["steps_per_cycle"]=key=="ks_simple"?50000:20000;
+                periodic["max_cycles"]=120;
+                periodic["stable_cycles"]=3;
+                yield return (key,periodic,false);
+                yield return (key+"_beat11",model,true);
+            }else yield return (key,model,false);
+        }
+    }
+
     internal static Graph Import(JsonObject config){
         int Count(string k,int fallback)=>config[k]?.GetValue<int>()??fallback;
         var graph=new Graph{
@@ -58,18 +73,25 @@ internal static partial class ZeroModels
 public partial class MainWindow
 {
     void PopulateZeroExamples(){
-        foreach(var (name,model) in ZeroModels.Examples){
-            string label=name switch{"cuff_arm"=>"上臂袖带","cuff_wrist"=>"腕部袖带","mynard"=>"Mynard 四腔心",_=>name};
-            var item=new MenuItem{Header=label,ToolTip=model!["title"]?.ToString()};
+        var references=new MenuItem{Header="KS 论文对照 · 固定第 11 拍（未收敛）"};
+        foreach(var (name,model,snapshot) in ZeroModels.Presets()){
+            string label=name switch{
+                "ks_simple"=>"KS 简化模型 · 周期求解","ks_full"=>"KS 动态瓣膜 · 周期求解",
+                "ks_simple_beat11"=>"KS 简化模型 · 第 11 拍","ks_full_beat11"=>"KS 动态瓣膜 · 第 11 拍",
+                "sharma"=>"Sharma · 原始参数","sharma_sinus_fit"=>"Sharma · 窦部标定对照",
+                "joint_sharma"=>"Sharma · 探索性参数",
+                "cuff_arm"=>"上臂袖带","cuff_wrist"=>"腕部袖带","mynard"=>"Mynard 四腔心",_=>name};
+            var item=new MenuItem{Header=label,ToolTip=model["title"]?.ToString()};
             item.Click+=(_,_)=>{
                 if(active!=null)return;
                 try{
-                    var imported=ZeroModels.Import(model.AsObject());
+                    var imported=ZeroModels.Import(model);
                     if(Discard())LoadGraph(imported,null);
                 }catch(Exception ex){Message(ex.Message,true);}
             };
-            ZeroCases.Items.Add(item);
+            (snapshot?references:ZeroCases).Items.Add(item);
         }
+        if(references.HasItems)ZeroCases.Items.Add(references);
     }
     async void ImportZero(object sender,RoutedEventArgs e){
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="0D 模型|*.yaml;*.yml;*.json"};

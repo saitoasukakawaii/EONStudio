@@ -13,6 +13,7 @@ internal static class ZeroSolver
     internal static JsonObject Compile(Graph g)
     {
         if(!Applies(g))throw new InvalidDataException("请先添加集总元件");
+        if(g.Nodes.Any(n=>n.Kind==TerminalBoundary.Kind))throw new InvalidDataException("1D 出口负载需要连接到 1D 血管出口");
         if(g.Settings.ContainsKey("periodic") || g.Settings.ContainsKey("coupling"))
             throw new InvalidDataException("当前 0D 工程含耦合专用设置，请在计算参数中关闭周期耦合及自定义耦合控制。");
         var lowered=BoundaryPorts.Lower(g,false);

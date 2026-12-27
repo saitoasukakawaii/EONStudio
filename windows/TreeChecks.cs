@@ -8,11 +8,38 @@ public partial class MainWindow
 {
     async Task CheckTrees(string folder,Func<FrameworkElement,string,Task> Capture)
     {
+        foreach(var row in WillisCases.Value){
+            var trial=Graph.Restore(TreeSample("Willis33/"+row.Id).Export());
+            var config=TreeRun.Compile(trial);
+            Check(config["waves"]!.AsArray().Count==12 && config["steps"]!.GetValue<int>()==2000 &&
+                config["config"]!["network"]!.AsArray().Count==33-row.Remove.Length,"Willis33 "+row.Id);
+        }
+        var mat=TreeRun.Compile(Graph.Restore(TreeSample("Matthys37-12").Export()));
+        Check(mat["steps"]!.GetValue<int>()==2400 && Math.Abs(TreeModel.Value(mat["duration"])-9.924)<1e-9,
+            "Matthys37 period");
+        var sampleTimes=Enumerable.Range(0,40).Select(i=>(i+.5)/8).ToArray();
+        var testSignal=Enumerable.Repeat(1.0,40).ToArray();
+        PeriodicAudit? Audit()=>PeriodicAudit.FromPorts(1,[new Trace("n1_Pa",sampleTimes,testSignal,"Pa")],new double[40]);
+        Check(Audit() is {Converged:true,PortComparison:true},"stable port signals");
+        testSignal[^1]=1.1;
+        Check(Audit() is {Converged:false} failed && failed.Rows[^1].Channel=="n1_Pa","last beat changed");
+        sampleTimes[5]+=.01;
+        Check(Audit()==null,"do not infer phases on a nonuniform time grid");
         foreach(var (name,_) in TreeModel.Trees){
             var preset=new Graph();AddTree(preset,name,new());
             var restored=Graph.Restore(preset.Export());
             var body=TreeRun.Compile(restored);
             Check(body["waves"]!.AsArray().Count==restored.Nodes[0].Terminals.Count,"missing defaults "+name);
+            if(name=="JCJ58"){
+                var beds=body["waves"]!.AsArray().Where(w=>w!["kind"]?.ToString()=="singleTree").ToArray();
+                Check(beds.Length==28 && beds.All(b=>TreeModel.Value(b!["params"]!["Pout"])==11332.37 &&
+                    TreeModel.Value(b["params"]!["Pa0"])==11332.37 && TreeModel.Value(b["params"]!["leafR"])==0),
+                    "JCJ58 pressure datum or leaf resistance");
+            }
+            if(name=="Matthys37"){
+                var renal=body["config"]!["network"]!.AsArray().Single(v=>v!["label"]?.ToString()=="LeftRenal");
+                Check(TreeModel.Value(renal!["L"])==.12,"Matthys 2007 Table 1, segment 24 must be 120 mm");
+            }
             if(name!="Tree55"&&name!="ADAN77"&&Environment.GetEnvironmentVariable("EON_CHECK_ALL_TREES")=="1"){
                 var output=await Task.Run(()=>TreeRun.Run(body,preset.Export(),Path.Combine(folder,name),default));
                 Check(output.Traces.All(t=>t.X.Length==200),"preset solve "+name);

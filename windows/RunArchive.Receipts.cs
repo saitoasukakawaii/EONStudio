@@ -18,6 +18,8 @@ internal static partial class RunArchive
         };
         string optional=route=="0D"?"boundaries.json":"port-map.json";
         if(dir==null||File.Exists(Path.Combine(dir,optional)))files=[..files,optional];
+        if(route=="1D"&&(dir==null||File.Exists(Path.Combine(dir,"regulation.csv"))))
+            files=[..files,"regulation.csv"];
         return files;
     }
 

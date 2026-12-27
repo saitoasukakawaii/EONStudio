@@ -7,6 +7,8 @@ namespace EONStudio;
 
 internal sealed record TerminalInput(string Origin,JsonObject? State,string? Issue=null)
 {
+    internal JsonObject? Attached {get;init;}
+    internal JsonObject? RegulationValues=>Attached??State?["load"]?["params"] as JsonObject;
     public bool Linked=>Origin!="树内设置";
     public string Caption=>State?["load"]?["kind"]?.ToString()??(State==null?"外部连接":TreeModel.Signal(State).Summary);
 }
@@ -18,7 +20,7 @@ internal static class TreeRun
     public static bool Standalone(Graph g){
         if(!g.Nodes.Any(JointNetwork.Vessel))return false;
         foreach(var n in g.Nodes){
-            if(JointNetwork.Vessel(n)||JointNetwork.Pair(n.Kind)||BoundarySignal.IsSource(n.Kind)||n.Kind is "Ground" or "Pressure")continue;
+            if(JointNetwork.Vessel(n)||JointNetwork.Pair(n.Kind)||BoundarySignal.IsSource(n.Kind)||n.Kind is "Ground" or "Pressure" or TerminalBoundary.Kind)continue;
             if(n.Kind!="RCR")return false;
             var downstream=Peers(g,n.Id,"out");
             if(downstream.Count>1||downstream.Count==1&&Fixed(g.Nodes.Single(b=>b.Id==downstream[0].Id))==null)return false;
@@ -40,27 +42,36 @@ internal static class TreeRun
         if(peer==null)return new("树内设置",local);
         var n=g.Nodes.Single(b=>b.Id==peer.Id);
         string origin=peer.Label+" · "+n.Icon.Title;
+        if(n.Kind==TerminalBoundary.Kind){
+            if(port.Inlet||Peers(g,n.Id,"p").Count!=1)return new(origin,null,"1D 出口负载须独占一个血管出口");
+            TerminalBoundary.Check(n.Parameters);
+            return new(origin,new JsonObject{["load"]=n.Parameters.DeepClone()});
+        }
         if(JointNetwork.Vessel(n))return new(origin,null,"树间连接，联合求解时在此处连续传递压力与流量");
         if(JointNetwork.Pair(n.Kind)){
             var remote=Peers(g,n.Id,peer.Name=="in"?"out":"in").SingleOrDefault();
-            return new(origin+(remote==null?"":" → "+remote.Label),null,remote==null?"请补全动静脉端口":peer.Name=="in"?"动脉端 · 成对负载":"静脉端 · 接收回流");
+            return new(origin+(remote==null?"":" → "+remote.Label),null,remote==null?"请补全动静脉端口":peer.Name=="in"?"动脉端 · 成对负载":"静脉端 · 接收回流"){Attached=peer.Name=="in"?n.Parameters:null};
         }
         if(BoundarySignal.IsSource(n.Kind))return new(origin,n.Parameters);
         if(Fixed(n) is double pressure)return new(origin,new BoundarySignal("Pa","linear",1,"",pressure).Encode());
-        if(n.Kind!="RCR"||peer.Name!="in"||port.Inlet)return new(origin,null,"该端口由外部网络控制，请使用耦合求解");
+        if(n.Kind is not ("RCR" or "R")||peer.Name!="in"||port.Inlet)return new(origin,null,"该端口由外部网络控制，请使用耦合求解");
+        var attached=local["linkedRcr"] is JsonObject saved&&saved["owner"]?.ToString()==n.Id?saved:null;
+        if(n.Kind=="R")return new(origin,null,"0D 阻力支路 · 与下游网络同步求解"){Attached=attached};
         var sinks=Peers(g,n.Id,"out");
-        if(sinks.Count!=1)return new(origin,null,n.Id+".out 需要一个下游压力边界或接地");
+        if(sinks.Count!=1)return new(origin,null,n.Id+".out 需要连接下游网络或压力边界"){Attached=attached};
         var sink=g.Nodes.Single(b=>b.Id==sinks[0].Id);
-        if(Fixed(sink) is not double pout)return new(origin,null,"RCR 的下游为动态网络，请使用耦合求解");
+        if(Fixed(sink) is not double pout)return new(origin,null,"0D RCR · 与下游网络同步求解"){Attached=attached};
         double rp=Read(n,"Rp"),rd=Read(n,"Rd"),c=Read(n,"C");
         if(rp<=0||rd<=0||c<=0)return new(origin,null,"RCR 的阻力和顺应性必须大于零");
         double pc=(Read(n,"Pext")+(Read(n,"Vinit")-Read(n,"V0"))/c)*H;
         JsonObject values=new(){["Rp"]=rp*H*1e6,["Rd"]=rd*H*1e6,["C"]=c*1e-6/H,
             ["Pout"]=pout,["Pa0"]=pout+(pc-pout)*(rp+rd)/rd};
+        if(local["linkedRcr"] is JsonObject link&&link["owner"]?.ToString()==n.Id)
+            values["regulation"]=link["regulation"]!.DeepClone();
         return new(origin+" → "+sink.Id,new(){["load"]=new JsonObject{["kind"]="RCR",["params"]=values}});
     }
 
-    internal static JsonArray Samples(JsonObject state,double duration,int steps)
+    internal static JsonArray Samples(JsonObject state,double duration,int steps,JsonObject? wave=null)
     {
         var spec=TreeModel.Signal(state);
         // Preserve SI samples bit-for-bit. A detour through mL/s changes
@@ -74,7 +85,11 @@ internal static class TreeRun
             if(!repeat)throw new InvalidDataException("波形未覆盖计算时段，请启用周期重复或补充数据");
             if(Math.Abs(data[0][1]-data[^1][1])>1e-10*Math.Max(1e-12,data.Max(p=>Math.Abs(p[1]))))
                 throw new InvalidDataException("重复波形的首末值必须相同");
-            if(Math.Ceiling(duration/period)*(data.Length-1)>20000)throw new InvalidDataException("重复波形采样过多");
+            if(duration>60||Math.Ceiling(duration/period)*(data.Length-1)>20000){
+                if(wave==null||duration/period>1000000)throw new InvalidDataException("重复波形采样过多");
+                wave["repeat"]=true;
+                return JsonSerializer.SerializeToNode(data)!.AsArray();
+            }
             count=(int)Math.Ceiling(duration/period);
         }
         var samples=new JsonArray();
@@ -87,6 +102,11 @@ internal static class TreeRun
 
     internal static JsonObject Compile(Graph g)
     {
+        foreach(var end in g.Nodes.Where(b=>b.Kind==TerminalBoundary.Kind)){
+            var peers=Peers(g,end.Id,"p");
+            if(peers.Count!=1)throw new InvalidDataException(end.Id+" 需要独占一个 1D 血管出口");
+            TerminalBoundary.CheckPort(g.Nodes.Single(n=>n.Id==peers[0].Id),peers[0]);
+        }
         if(!g.Nodes.Any(n=>n.IsTree)||g.Nodes.Count(JointNetwork.Vessel)>1||g.Nodes.Any(n=>JointNetwork.Pair(n.Kind)))return JointNetwork.Compile(g);
         var tree=g.Nodes.Single(n=>n.IsTree);
         var trial=TreeModel.Trial(tree.Parameters);var vessels=TreeModel.Vessels(tree.Parameters);
@@ -112,7 +132,7 @@ internal static class TreeRun
                 wave["kind"]=load["kind"]!.DeepClone();wave["params"]=load["params"]!.DeepClone();
             }else{
                 wave["kind"]=TreeModel.Source(state["unit"]!.ToString())[3..];
-                try{wave["samples"]=Samples(state,duration,steps);}
+                try{wave["samples"]=Samples(state,duration,steps,wave);}
                 catch(InvalidDataException ex){throw new InvalidDataException(p+" · "+ex.Message,ex);}
             }
             waves.Add(wave);
@@ -120,6 +140,7 @@ internal static class TreeRun
         return Body(g,trial,vessels,waves,duration,steps);
     }
     internal static JsonObject Body(Graph g,JsonObject trial,JsonArray vessels,JsonArray waves,double duration,int steps){
+        OutletRegulation.CheckRun(waves,BoundaryPorts.Period(g),duration);
         var blood=new JsonObject{["sigma"]=.5};
         foreach(var pair in Project.Catalog["Network1D"]?["globalFields"]?.AsObject()??throw new InvalidDataException("缺少求解器生成的全局参数目录，请使用完整的 WPF 便携包"))
             if(pair.Key!="hr")blood[pair.Key]=g.Settings[pair.Key]?.DeepClone()??pair.Value!["default"]!.DeepClone();
@@ -152,6 +173,10 @@ tree_wave=runpy.run_path(str(root/'gui'/'server.py'))['tree_wave']
 job=SimpleNamespace(available=True,slot=threading.Lock(),runner=root/'native/eon-multiscale.exe')
 result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),cancelled=lambda:False)
 (dest/'ports.csv').write_text(result['csv'],encoding='ascii')
+if 'tree_history' in result:
+    (dest/'tree-history.csv').write_text(result['tree_history'],encoding='ascii')
+if 'regulation' in result:
+    (dest/'regulation.csv').write_text(result['regulation'],encoding='ascii')
 (dest/'summary.json').write_text(json.dumps(result['summary'],allow_nan=False),encoding='utf8')
 """;
     public static async Task<Result> Run(JsonObject body,byte[] snapshot,string dir,CancellationToken token)
@@ -189,6 +214,7 @@ result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),
         if(steps is <1 or >10000||columns.Length<4||(long)steps*columns.Length>64000000||
             columns.Distinct().Count()!=columns.Length)throw new InvalidDataException("1D 端口列或采样数不正确");
         var time=new double[steps];
+        var residuals=new double[steps];
         string Channel(string key){
             int split=key.IndexOf('_');
             return split>0&&names?[key[..split]] is JsonNode label?label.ToString()+key[split..]:key;
@@ -200,11 +226,22 @@ result=tree_wave(job,json.loads((dest/'waves.json').read_text(encoding='utf8')),
             var row=(csv.ReadLine()??"").Split(',');
             if(row.Length!=columns.Length)throw new InvalidDataException("1D 端口记录不完整");
             time[i]=(Result.Number(row[0])+Result.Number(row[1]))/2;
+            residuals[i]=Result.Number(row[2]);
             if(!double.IsFinite(time[i])||i>0&&time[i]<=time[i-1])throw new InvalidDataException("1D 采样时间必须递增");
             for(int j=0;j<traces.Count;j++)traces[j].Y[i]=Result.Number(row[j+3]);
         }
         if(csv.ReadLine()!=null)throw new InvalidDataException("1D 采样数与工况不符");
         var route=names==null?"1D 血管树":"1D 联合网络";
-        return new($"{route}   ·   {body["duration"]} s   ·   {steps} 区间   ·   {body["waves"]!.AsArray().Count} 个端口",traces,false);
+        var single=body["waves"]!.AsArray().Where(w=>w!["kind"]?.ToString()=="singleTree").Select(w=>w!["params"]!).ToList();
+        if(single.Count>0){
+            int z=single.Count(p=>p["convolution"]?.ToString()=="impedance");
+            int shortened=single.Count(p=>p["tailTolerance"] is JsonNode t && TreeModel.Value(t)>0);
+            route+=z==0?"   ·   导纳卷积":z==single.Count?"   ·   阻抗卷积":$"   ·   导纳 {single.Count-z} / 阻抗 {z}";
+            route+=shortened==0?"（完整历史）":$"（自适应截断 {shortened}/{single.Count}）";
+        }
+        var audit=names==null && body["config"]?["solver"]?["Period"] is JsonNode period
+            ? PeriodicAudit.FromPorts(TreeModel.Value(period),traces,residuals) : null;
+        route+=RegulationHistory.Append(dir,body,names,traces,token);
+        return new($"{route}   ·   {body["duration"]} s   ·   {steps} 区间   ·   {body["waves"]!.AsArray().Count} 个端口",traces,false){Audit=audit};
     }
 }

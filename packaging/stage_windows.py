@@ -50,7 +50,10 @@ def build(app, native, archive, cache):
     # excludes all of its browser assets from both the ZIP and the runtime index.
     stage(Path("upstream-cardio0d"), engine)
     from mixed_boundaries import compiler
-    compiler(engine/"native/multiscale_graph.py")
+    graph=engine/"native/multiscale_graph.py"
+    compiler(graph)
+    if (sha(graph)+"  "+graph.name) not in graph.with_name("SHA256SUMS").read_text(encoding="ascii").splitlines():
+        raise ValueError("Mixed compiler overlay and native receipt differ")
     import subprocess
     subprocess.run(["node",str(Path(__file__).with_name("native_trees.mjs")),str(engine)],check=True)
     subprocess.run([engine/"python/python.exe","-I","-B","-X","utf8",Path(__file__).with_name("native_models.py"),engine],check=True)
@@ -67,8 +70,16 @@ def build(app, native, archive, cache):
     hashes = {p.relative_to(engine).as_posix(): sha(p) for p in sorted(engine.rglob("*")) if p.is_file()}
     (engine / "files.json").write_text(json.dumps(hashes, indent=2), encoding="utf-8")
     shutil.copyfile(Path(__file__).with_name("START.txt"), app / "START.txt")
-    for name in ("native-wpf.zh-CN.md","native-integration.zh-CN.md"):
+    for name in ("native-wpf.zh-CN.md","native-integration.zh-CN.md","peripheral-regulation.zh-CN.md","closed-loop-regulation.zh-CN.md"):
         shutil.copyfile(Path(__file__).resolve().parents[1]/"docs"/name,app/name)
+    (app/"validation").mkdir(exist_ok=True)
+    shutil.copyfile(Path(__file__).resolve().parents[1]/"docs/validation/peripheral-regulation.md",
+                    app/"validation/peripheral-regulation.md")
+    shutil.copyfile(Path(__file__).resolve().parents[1]/"docs/validation/closed-loop-regulation.md",
+                    app/"validation/closed-loop-regulation.md")
+    (app/"examples").mkdir(exist_ok=True)
+    shutil.copyfile(Path(__file__).resolve().parents[1]/"examples/regulated-heart.eon",app/"examples/regulated-heart.eon")
+    (app/"Heart-Tree.cmd").write_bytes(b'@echo off\r\nstart "" "%~dp0EONCardio.exe" --native-joint heartRegulated\r\n')
     from third_party import collect
     collect(app, Path("upstream-cardio1d"))
     if (engine/"cases/loop_tree_cycle.json").is_file():

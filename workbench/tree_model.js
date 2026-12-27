@@ -48,6 +48,7 @@ export function treeNote(id){
     if(["Branch","Merge","CustomNM"].includes(type))
         return "各端口含可编辑的弹性血管。节点采用流量守恒与总压连续。Link 为有限长度连接段。";
     if(!Object.hasOwn(modules,type))return "";
+    if(type==="JCJ58")return "保留原始结构树的外压与出口压力参考。工作台采用瞬态卷积，原算例采用周期卷积。";
     return (["Matthys37","ADAN77"].includes(type)?"原算例有 v11 周期性与守恒核验记录。":"")+
         "已预置独立试算边界，画布连接优先。采用可编辑弹性壁，未迁移原算例的外压、袖带协议和验证结论。";
 }
@@ -58,7 +59,7 @@ export function arterialTree(id,x,y,settings,catalog,type="Tree55",junction){
         const r=(Rp+Rd)/2;
         const ratio=hR??(type.startsWith("ADAN")?.2802*Math.exp(-505.3*r)+.1324*Math.exp(-11.14*r):.1);
         return {...catalog.TaperedVessel1D.defaults,label,sn,tn,L,Rp,Rd,E:E??700000,
-            h0:h0??r*ratio,...wall?.[label],M:Math.max(type==="JCJ58"?4:8,Math.ceil(L/.005)),wellBalancedArtery:true};
+            h0:h0??r*ratio,...treeDefaults[type]?.sstReference,...wall?.[label],M:Math.max(type==="JCJ58"?4:8,Math.ceil(L/.005)),wellBalancedArtery:true};
     });
     return rebuildTree({id,x,y,type:"Network1D",params:{config:{
         network,solver:{couplingConservativeJunctions:true}

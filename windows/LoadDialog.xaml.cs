@@ -17,6 +17,7 @@ internal partial class LoadDialog : Window
     bool changing;
     int selected;
     internal JsonObject Values {get;}
+    internal RegulationEditor Regulation {get;}
     internal static bool Supports(string? kind)=>kind is "singleTree" or "pairedTree" or "multiWK" or "pairedMultiWK";
     internal static LoadDialog ForPair(Window owner,Graph graph,Block node,bool viewOnly=false){
         string PortName(string end,string fallback){
@@ -24,10 +25,12 @@ internal partial class LoadDialog : Window
             return peers.Count==0?fallback+"（未连接）":string.Join("、",peers.Select(p=>p.Id+"."+p.Name));
         }
         string route=PortName("in","动脉出口")+"   →   "+node.Id+"   →   "+PortName("out","静脉入口");
-        return new LoadDialog(owner,node.Kind[3..],node.Parameters,node.Id,route,viewOnly);
+        return new LoadDialog(owner,node.Kind[3..],node.Parameters,node.Id,route,viewOnly,
+            BoundaryPorts.Period(graph),TerminalBoundary.DurationOf(graph),!TreeRun.Standalone(graph));
     }
 
-    public LoadDialog(Window owner,string model,JsonObject parameters,string name,string route,bool viewOnly=false)
+    public LoadDialog(Window owner,string model,JsonObject parameters,string name,string route,bool viewOnly=false,
+                      double period=.8,double duration=.02,bool coupled=false)
     {
         InitializeComponent();
         Owner=owner;kind=model;readOnly=viewOnly;
@@ -47,6 +50,10 @@ internal partial class LoadDialog : Window
             "multiWK"=>"近端阻力 Rp 与各单元串联，端口总压降为各段压降之和。点击支路可查看参数。",
             "pairedTree"=>"红色动脉逐级分叉，叶端直接接入对应的蓝色静脉，再逐级汇合。图中只展开前几级，长度不按比例。",
             _=>"红色动脉逐级分叉，叶端通向同一远端压力。图中只展开前几级，长度不按比例。"};
+        Regulation=new RegulationEditor(Values,period,()=>duration,viewOnly);
+        RegulationSlot.Children.Add(Regulation);
+        Regulation.Edited+=Refresh;
+        if(kind=="singleTree")InitConvolution(coupled);
         Fields(Common,Values,meta["fields"]!.AsObject());
         if(sections!=null){
             Sections.Visibility=Visibility.Visible;
@@ -64,6 +71,42 @@ internal partial class LoadDialog : Window
         }else Refresh();
         if(readOnly)Apply.Visibility=Visibility.Collapsed;
         Apply.Click+=(_,_)=>{if(Valid())DialogResult=true;};
+    }
+
+    void InitConvolution(bool coupled){
+        ConvolutionPanel.Visibility=Visibility.Visible;
+        Convolution.IsEnabled=Adaptive.IsEnabled=AllSingles.IsEnabled=!readOnly;
+        Convolution.SelectedIndex=Values["convolution"]?.ToString()=="impedance"?1:0;
+        var tol=Values["tailTolerance"]==null?0:TreeModel.Value(Values["tailTolerance"]);
+        Adaptive.IsChecked=tol>0;
+        Tolerance.Text=BoundarySignal.Format(tol>0?tol:1e-4);
+        if(coupled){
+            Adaptive.IsEnabled=Tolerance.IsEnabled=false;
+            TailHint.Text="耦合计算按实际步长保留卷积历史，自动检查核精度。此处的尾项容差只用于独立或联合 1D 计算。";
+            Convolution.SelectionChanged+=(_,_)=>{Values["convolution"]=Convolution.SelectedIndex==1?"impedance":"admittance";Refresh();};
+            return;
+        }
+        void Update(){
+            bool adaptive=Adaptive.IsChecked==true;
+            Tolerance.IsEnabled=adaptive&&!readOnly;
+            TailHint.Text=adaptive?"按每个出口的卷积核选择历史长度。相对尾项容差建议从 0.0001 开始，需与完整历史核对波形。":"保留完整历史，适用于基准计算。";
+            errors.Remove(Tolerance);
+            Tolerance.ClearValue(ForegroundProperty);
+            Values["convolution"]=Convolution.SelectedIndex==1?"impedance":"admittance";
+            try{
+                double value=adaptive?BoundarySignal.Number(Tolerance.Text):0;
+                if(adaptive && !(value is >0 and <=.01))throw new InvalidDataException();
+                Values["tailTolerance"]=value;
+            }catch(Exception e) when(e is InvalidDataException or FormatException){
+                errors[Tolerance]="相对尾项容差须大于 0 且不超过 0.01";
+                Tolerance.Foreground=Brushes.Firebrick;
+            }
+        }
+        Update();
+        Convolution.SelectionChanged+=(_,_)=>{Update();Refresh();};
+        Adaptive.Checked+=(_,_)=>{Update();Refresh();};
+        Adaptive.Unchecked+=(_,_)=>{Update();Refresh();};
+        Tolerance.TextChanged+=(_,_)=>{Update();Refresh();};
     }
 
     void Fields(Panel panel,JsonObject data,JsonObject specs)
@@ -118,7 +161,7 @@ internal partial class LoadDialog : Window
         Switch(add?sections.Count-1:Math.Min(selected,sections.Count-1));
     }
     bool Valid(){
-        string? error=errors.Values.FirstOrDefault();
+        string? error=Regulation.Error??errors.Values.FirstOrDefault();
         if(error==null){
             try{TreeModel.CheckLoad(kind,Values);}
             catch(InvalidDataException ex){error=ex.Message;}

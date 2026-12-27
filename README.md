@@ -1,5 +1,11 @@
 # EON Studio
 
+[EONCardio1D 末梢调节与双出口算例](docs/peripheral-regulation.zh-CN.md) · 在出口选择 Windkessel 或小血管树，按各自的时间常数和心拍间隔更新负载。
+
+[四腔心脏与 1D 血管树闭环](docs/closed-loop-regulation.zh-CN.md) · 在动态 0D–1D 回路中独立调节各个末梢床，使用相同初始状态对比根部压力、瓣膜净流量和两支末梢灌注。[数值验证](docs/validation/closed-loop-regulation.md)覆盖 40、160、480 拍及时间步和空间网格加密。
+
+[更新间隔对照](docs/validation/closed-loop-intervals.md)比较每 1、5、10、18、37 和 75 拍检查阻抗时的更新次数与压力、流量偏差。
+
 [完整 WPF 工作区与独立程序](docs/workspaces.zh-CN.md) · EONCardio 统一 0D 和 1D，EONMedImage 处理影像，EONMesh 生成和检查网格，EONSim 运行有限元算例及读取 VTU。
 
 [跨仓库同步与原生集成](docs/module-sync.zh-CN.md) · 依赖版本、工作台入口、验收方法和集成范围

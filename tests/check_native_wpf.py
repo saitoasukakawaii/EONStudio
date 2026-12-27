@@ -24,6 +24,26 @@ with tempfile.TemporaryDirectory(prefix="eon-wpf-") as scratch:
     for name in ("module-inspector","module-equations"):
         assert (workflow/(name+".png")).stat().st_size>1024, name
     print((workflow/"workflow.txt").read_text(encoding="utf-8-sig"))
+    regulation=base/"regulation"
+    run=subprocess.run([str(app/"EONStudio.Native.exe"),"--regulation-check",str(regulation)],
+                       cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=300)
+    if run.returncode or not (regulation/"passed.txt").exists():
+        error=base/"smoke-error.txt"
+        raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else f"Regulation exited {run.returncode}")
+    for name in ("outlet-rcr","outlet-small-tree","outlet-module","outlet-paired","regulation-results"):
+        assert (regulation/(name+".png")).stat().st_size>5000,name
+    print((regulation/"checks.txt").read_text(encoding="utf-8-sig"))
+    loop=base/"heart-tree"
+    run=subprocess.run([str(app/"EONStudio.Native.exe"),"--closed-loop-check",str(loop)],
+                       cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=900)
+    if run.returncode or not (loop/"passed.txt").exists():
+        error=base/"smoke-error.txt"
+        raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else f"Heart–tree exited {run.returncode}")
+    for name in ("closed-loop-canvas","closed-loop-rcr","closed-loop-settings","paired-root","paired-wk","paired-av"):
+        assert (loop/(name+".png")).stat().st_size>5000,name
+    subprocess.run([sys.executable,"-B",str(Path(__file__).with_name("closed_loop_summary.py").resolve()),
+                    str(loop),str(base),str(base/"audit"),"--short"],check=True,timeout=300)
+    print((loop/"checks.txt").read_text(encoding="utf-8-sig"))
     folder=base/"check"
     run=subprocess.run([str(app/"EONStudio.Native.exe"),"--native-check",str(folder)],
                        cwd=base,env={**os.environ,"LOCALAPPDATA":scratch},timeout=900)

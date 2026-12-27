@@ -110,6 +110,7 @@ public sealed class Block:INotifyPropertyChanged
         Parameters = entry["defaults"]!.DeepClone().AsObject();
         if(values!=null&&ZeroModels.Extended(kind))Parameters=new();
         if(values==null&&BoundarySignal.IsSource(kind))Parameters=BoundarySignal.Default(kind).Encode();
+        if(values==null&&kind==TerminalBoundary.Kind)Parameters=TerminalBoundary.Create("RCR");
         if (values != null)
             foreach (var (k,v) in values) Parameters[k] = v?.DeepClone();
     }

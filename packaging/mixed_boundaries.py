@@ -82,6 +82,8 @@ private:
     import paired_domains
     paired_domains.install(root,patch)
     native_paths(root)
+    import regulated_domains
+    regulated_domains.install(root,patch)
 
 def native_paths(root):
     # Keep Windows paths wide from wmain to the filesystem. YAML::LoadFile
@@ -164,6 +166,8 @@ def compiler(path):
         v.update(type="CuffSegment",Pinit=init,''')])
     import paired_domains
     paired_domains.compiler(path,patch)
+    import regulated_domains
+    regulated_domains.compiler(path,patch)
     index=path.with_name("SHA256SUMS")
     if index.exists():
         after=sha256(path.read_bytes()).hexdigest()

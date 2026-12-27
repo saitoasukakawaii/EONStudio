@@ -28,6 +28,9 @@ internal sealed record ModuleEquations(string Summary,string Notes,params string
         bool On(string key)=>values?[key] is JsonValue v&&TreeModel.Value(v)>0;
         if(kind.StartsWith("Chamber_",StringComparison.Ordinal))return Heart(kind[8..]);
         if(BoundarySignal.IsSource(type))return Boundary(type,values);
+        if(kind==TerminalBoundary.Kind)return new("单个血管出口的 Windkessel 或结构树负载。",
+            "首式给出心动周期，HR 的单位为次/分。开启调节后每拍推进相对半径 a，仅在指定间隔且超过阈值时刷新负载。末式为 Windkessel 远端阻力缩放，结构树直接重算频域响应。",
+            @"T=\frac{60}{HR}",@"a_{k+1}=a_k+(1-e^{-T/\tau})(a_*-a_k)",@"R_d=R_{d0}a^{-4}");
         if(kind is "R" or "RL" or "Valve" or "RC" or "RCL" or "RLC"){
             bool storage=kind is "RC" or "RCL" or "RLC";
             string law=@"\Delta P=RQ"+(On("K")?@"+KQ|Q|":"")+(On("L")?@"+L\frac{dQ}{dt}":"");

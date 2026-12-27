@@ -123,7 +123,8 @@ public partial class MainWindow
     {
         if(active!=null)return;
         if(displayed==null){Message("先运行工程或按 Ctrl+H 打开历史结果");return;}
-        string Label(Trace t)=>t.Unit switch{"Pa"=>"压力 mmHg","m³/s"=>"流量 mL/s","m/s"=>"速度","m²"=>"面积","m³"=>"容积",_=>""};
+        string Label(Trace t)=>t.Unit switch{"Pa"=>"压力 mmHg","m³/s"=>"流量 mL/s","m/s"=>"速度","m²"=>"面积","m³"=>"容积",
+            "Pa·s/m³"=>"末梢阻力","1" or "次"=>"末梢调节",_=>""};
         Choose("查找通道","输入通道名、物理量或单位，多个关键词用空格隔开",
             displayed.Traces.Select(t=>new Destination((t.Caption==t.Name?"":t.Caption+"    ")+t.Label+"    "+Label(t),
                 ()=>{Channels.SelectedItem=t;PreviewVisible(true);})).ToList());

@@ -48,7 +48,7 @@ internal static class TreeModel
         "mL/s" or "cm³/s" or "m³/s" or "L/min"=>"BC_flow","m/s" or "cm/s"=>"BC_velocity",_=>"BC_pressure"};
     public static BoundarySignal Signal(JsonObject state)
     {
-        var clean=state.DeepClone().AsObject();clean.Remove("load");clean.Remove("auto");
+        var clean=state.DeepClone().AsObject();clean.Remove("load");clean.Remove("auto");clean.Remove("linkedRcr");
         return BoundarySignal.Read(Source(clean["unit"]!.ToString()),clean);
     }
     public static void ValidateTopology(JsonArray network)
@@ -81,17 +81,32 @@ internal static class TreeModel
         if(visited.Count!=degree.Count)throw new InvalidDataException("存在孤立血管，请重新连线后应用");
         if(Ports(network).Count is <1 or >64)throw new InvalidDataException("外部端口数量须为 1–64");
     }
+    static void CheckConvolution(JsonObject values){
+        if(values.ContainsKey("convolution") && values["convolution"]?.ToString() is not ("admittance" or "impedance"))
+            throw new InvalidDataException("请选择导纳或阻抗卷积");
+        if(values.ContainsKey("tailTolerance") &&
+           (values["tailTolerance"] is not JsonValue tol || tol.GetValueKind()!=JsonValueKind.Number ||
+            !(Value(tol) is >=0 and <=.01)))
+            throw new InvalidDataException("卷积尾项容差须为 0 至 0.01");
+    }
     public static void CheckLoad(string kind,JsonObject values){
-        var meta=Loads[kind]!.AsObject();
+        if(kind=="singleTree")CheckConvolution(values);
+        var meta=Loads[kind]?.AsObject()??throw new InvalidDataException("未识别的出口负载 "+kind);
+        if(values.ContainsKey("regulation")&&!OutletRegulation.Supports(kind))
+            throw new InvalidDataException("该边界不支持末梢调节");
+        var control=OutletRegulation.Read(values);
         void Fields(JsonObject data,JsonObject spec,bool main){
             foreach(var key in data.Select(p=>p.Key))
-                if(!(main&&key=="sections")&&!spec.ContainsKey(key))throw new InvalidDataException("未识别的负载参数 "+key);
+                if(!(main && (key=="regulation" || key=="sections" && kind is ("multiWK" or "pairedMultiWK") ||
+                   kind=="singleTree" && key is ("convolution" or "tailTolerance"))) &&
+                   !spec.ContainsKey(key))throw new InvalidDataException("未识别的负载参数 "+key);
             foreach(var (key,field) in spec){
                 if(field!["type"]!.ToString()=="boolean"){_ = data[key]!.GetValue<bool>();continue;}
                 if(data[key] is not JsonValue value||value.GetValueKind()!=JsonValueKind.Number)
                     throw new InvalidDataException("负载需要数值 "+key);
                 double number=Value(value);var domain=field["domain"]?.ToString();
-                if(domain=="positive"&&number<=0||domain=="nonnegative"&&number<0)
+                if(domain=="positive"&&number<=0||domain=="nonnegative"&&number<0||
+                   field["min"]!=null&&number<Value(field["min"])||field["max"]!=null&&number>Value(field["max"]))
                     throw new InvalidDataException("请检查负载参数 "+key);
             }
         }
@@ -100,7 +115,7 @@ internal static class TreeModel
             if(values.ContainsKey("sections")||Value(values["root"])<Value(values["cutoff"]))
                 throw new InvalidDataException("请检查结构树根半径与截止半径");
             if(Value(values["asym"])>1)throw new InvalidDataException("分支面积比应大于 0 且不超过 1");
-        }else{
+        }else if(kind is "multiWK" or "pairedMultiWK"){
             if(values["sections"] is not JsonArray {Count:>0 and <=64} sections)throw new InvalidDataException("多支路 WK 需 1–64 条支路");
             for(int i=0;i<sections.Count;i++){
                 var s=sections[i]!.AsObject();
@@ -108,6 +123,8 @@ internal static class TreeModel
                 if(s["parallel"]?.GetValue<bool>()==true&&Value(s["I"])<=0)
                     throw new InvalidDataException($"并联支路 {i+1} 的惯性 I 必须大于 0");
             }
+            if(control.Enabled&&kind=="pairedMultiWK"&&!sections.Any(s=>s!["parallel"]!.GetValue<bool>()==false&&Value(s["wa"])!=Value(s["wv"])))
+                throw new InvalidDataException("调节需要至少一条动静脉权重不同的非并联支路");
         }
     }
     public static void Validate(JsonObject p,bool solver)
@@ -122,12 +139,22 @@ internal static class TreeModel
         var ports=Ports(network);
         if(states.Count!=ports.Count||ports.Any(t=>!states.ContainsKey(t.Key)))throw new InvalidDataException("血管树端口与边界记录不一致");
         var steps=Value(trial["steps"]);
-        if(steps!=Math.Truncate(steps)||steps is <1 or >10000||steps*ports.Count>100000||Value(trial["duration"]) is <=0 or >60)
-            throw new InvalidDataException("计算时长须在 60 秒内，区间数为 1–10000，端口总采样不超过 10 万");
-        foreach(var state in states.Values){
+        if(steps!=Math.Truncate(steps)||steps is <1 or >10000||steps*ports.Count>100000||Value(trial["duration"]) is <=0 or >1800)
+            throw new InvalidDataException("计算时长须在 1800 秒内，区间数为 1–10000，端口总采样不超过 10 万");
+        foreach(var port in ports){
+            var state=states[port.Key];
+            if(state.ContainsKey("linkedRcr")){
+                if(port.Inlet||state["linkedRcr"] is not JsonObject link||link.Count!=2||
+                   string.IsNullOrWhiteSpace(link["owner"]?.GetValue<string>())||!link.ContainsKey("regulation"))
+                    throw new InvalidDataException("外接 R 或 RCR 的调节记录无效 "+port);
+                OutletRegulation.Read(link);
+            }
             if(state["load"] is JsonObject load){
+                if(port.Inlet)throw new InvalidDataException(port+" 入口不能使用出口负载");
                 if(Loads[load["kind"]!.ToString()]?["paired"]?.GetValue<bool>()!=false)
                     throw new InvalidDataException("成对负载请放在主画布上，并分别连接动脉出口和静脉入口");
+                try{CheckLoad(load["kind"]!.ToString(),load["params"]!.AsObject());}
+                catch(InvalidDataException ex){throw new InvalidDataException(port+" · "+ex.Message,ex);}
             }else Signal(state).Samples(null);
         }
     }

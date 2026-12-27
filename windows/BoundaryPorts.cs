@@ -21,6 +21,12 @@ internal static class BoundaryPorts
         string Kind(Port p)=>nodes[p.Id].Kind;
         IEnumerable<Port> Peers(Port p)=>links.Where(e=>e.A.Label==p.Label||e.B.Label==p.Label)
             .Select(e=>e.A.Label==p.Label?e.B:e.A);
+        if(Kind(a)==TerminalBoundary.Kind||Kind(b)==TerminalBoundary.Kind){
+            if(Kind(b)==TerminalBoundary.Kind)(a,b)=(b,a);
+            TerminalBoundary.CheckPort(nodes[b.Id],b);
+            if(Peers(a).Any()||Peers(b).Any())throw new InvalidDataException("该出口已有负载或连线，请先断开");
+            return;
+        }
         if(JointNetwork.Pair(Kind(a))||JointNetwork.Pair(Kind(b))){
             if(JointNetwork.Pair(Kind(b)))(a,b)=(b,a);
             JointNetwork.CheckPort(nodes[b.Id],b,a);

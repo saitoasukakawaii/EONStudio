@@ -45,7 +45,7 @@ public partial class MainWindow
             var plan=MixedDrivers.Compile(g);
             Check(plan.Drivers.Count==expected,"driver count "+name);
             var path=Path.Combine(folder,name);
-            var solved=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan.Model,path,false,(_,_)=>{},default,plan.Drivers,plan.Editor));
+            var solved=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan,path,false,(_,_)=>{},default));
             Check(solved!=null&&solved.Traces.Count>0&&RunArchive.Open(path,default).Traces.Count==solved.Traces.Count,"mixed archive "+name);
             Check(File.ReadAllBytes(Path.Combine(path,"editor.eon")).SequenceEqual(g.Export()),"source graph changed");
             var balances=File.ReadLines(Path.Combine(path,"output","ledger.csv")).Skip(1)
@@ -85,7 +85,7 @@ public partial class MainWindow
                 inlet.Parameters=new BoundarySignal("cm/s","linear",1,"0,2\n0.1,4\n0.2,2",null).Encode();
                 var plan=MixedDrivers.Compile(pulse);
                 var periodic=Path.Combine(folder,"periodic-drive");
-                var history=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan.Model,periodic,false,(_,_)=>{},default,plan.Drivers,plan.Editor));
+                var history=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan,periodic,false,(_,_)=>{},default));
                 var receiptPath=Path.Combine(periodic,"output","periodic.json");
                 double residual=TreeModel.Value(JsonNode.Parse(File.ReadAllText(receiptPath))!["global_budget_m3"]);
                 Check(history?.Periodic==true&&Math.Abs(residual)<1e-11,"periodic source balance "+residual);

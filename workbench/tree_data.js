@@ -25,7 +25,7 @@ export const trees={
         ["Gastric", 20, 22, 0.198, 0.0019199999999999998, 0.0019199999999999998, 1200000, 0.00011, null],
         ["Hepatic", 19, 23, 0.18600000000000003, 0.00331, 0.00289, 1200000, 0.00020999999999999998, null],
         ["AbdominalAortaI", 18, 24, 0.062, 0.00926, 0.00801, 1200000, 0.00033, null],
-        ["LeftRenal", 24, 25, 0.1, 0.00259, 0.00259, 1200000, 0.00019, null],
+        ["LeftRenal", 24, 25, 0.12, 0.00259, 0.00259, 1200000, 0.00019, null],
         ["AbdominalAortaIi", 24, 26, 0.006999999999999999, 0.0079, 0.0079, 1200000, 0.00035, null],
         ["RightRenal", 26, 27, 0.11800000000000001, 0.0025499999999999997, 0.0025499999999999997, 1200000, 0.00016, null],
         ["AbdominalAortaIii", 26, 28, 0.10400000000000001, 0.0078, 0.00588, 1200000, 0.0003, null],
@@ -4671,6 +4671,124 @@ export const treeDefaults={
         "expo": 2.7,
         "asym": 0.4048,
         "Pout": 0.0
+      }
+    },
+    "sstReference": {
+      "Pext": 11332.37,
+      "Pd": 0.0
+    },
+    "dcMatch": {
+      "RightVertebral": {
+        "target": 6010000000.0,
+        "leafR": 1585802273817.9932
+      },
+      "RightRadial": {
+        "target": 5280000000.0,
+        "leafR": 777401035434.444
+      },
+      "RightUlnerB": {
+        "target": 5280000000.0,
+        "leafR": 777401035434.444
+      },
+      "RightInterosseus": {
+        "target": 84300000000.0,
+        "leafR": 3640629972273.546
+      },
+      "Intercostals": {
+        "target": 1390000000.0,
+        "leafR": 4811823537370.641
+      },
+      "LeftVertebral": {
+        "target": 6010000000.0,
+        "leafR": 1585802273817.9932
+      },
+      "LeftRadial": {
+        "target": 5280000000.0,
+        "leafR": 777401035434.444
+      },
+      "LeftUlnerB": {
+        "target": 5280000000.0,
+        "leafR": 777401035434.444
+      },
+      "LeftInterosseus": {
+        "target": 84300000000.0,
+        "leafR": 3640629972273.546
+      },
+      "HepaticB": {
+        "target": 3630000000.0,
+        "leafR": 1609467533431.0527
+      },
+      "Gastric": {
+        "target": 5410000000.0,
+        "leafR": 510134533776.574
+      },
+      "Splenic": {
+        "target": 2320000000.0,
+        "leafR": 413030828744.2208
+      },
+      "SuperiorMesenteric": {
+        "target": 930000000.0,
+        "leafR": 953068900827.4696
+      },
+      "RightRenal": {
+        "target": 1130000000.0,
+        "leafR": 455101105428.79016
+      },
+      "LeftRenal": {
+        "target": 1130000000.0000002,
+        "leafR": 455101105428.79016
+      },
+      "InferiorMesenteric": {
+        "target": 6880000000.0,
+        "leafR": 1095515139110.1038
+      },
+      "RightInternalIliac": {
+        "target": 7936000000.0,
+        "leafR": 2202534380219.001
+      },
+      "RightDeepFemoral": {
+        "target": 4770000000.0,
+        "leafR": 1189455273625.7947
+      },
+      "RightAnteriorTibal": {
+        "target": 5590000000.0,
+        "leafR": 232948084610.82898
+      },
+      "RightPosteriorTibal": {
+        "target": 4770000000.0,
+        "leafR": 163185203083.67114
+      },
+      "LeftInternalIliac": {
+        "target": 7936000000.0,
+        "leafR": 2202534380219.001
+      },
+      "LeftDeepFemoral": {
+        "target": 4770000000.0,
+        "leafR": 1189455273625.7947
+      },
+      "LeftAnteriorTibal": {
+        "target": 5590000000.0,
+        "leafR": 232948084610.82898
+      },
+      "LeftPosteriorTibal": {
+        "target": 4770000000.0,
+        "leafR": 163185203083.67114
+      },
+      "RightInternalCarotid": {
+        "target": 13900000000.0,
+        "leafR": 9214263126566.81
+      },
+      "RightExternalCarotid": {
+        "target": 13900000000.0,
+        "leafR": 9214263126566.81
+      },
+      "LeftInternalCarotid": {
+        "target": 13900000000.0,
+        "leafR": 9214263126566.81
+      },
+      "LeftExternalCarotid": {
+        "target": 13900000000.0,
+        "leafR": 9214263126566.81
       }
     }
   },

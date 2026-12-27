@@ -110,7 +110,7 @@ internal static class ResultTests
         Directory.CreateDirectory(Path.Combine(scratch,"output"));
         foreach (string name in new[] { "input.eon","manifest.json","studio-result.json" })
             File.Copy(Path.Combine(dir,name),Path.Combine(scratch,name),true);
-        foreach (string name in new[] { "complete.json","periodic.json","periodic_channels.csv","periodic_last.csv","interfaces.csv","fields.csv","periodic_labels.csv","periodic_previous.csv","periodic_history.csv","ledger.csv","exchanges.csv" })
+        foreach (string name in new[] { "complete.json","periodic.json","periodic_channels.csv","periodic_last.csv","interfaces.csv","fields.csv","lumped.csv","periodic_labels.csv","periodic_previous.csv","periodic_history.csv","ledger.csv","exchanges.csv" })
         {
             var source=Path.Combine(dir,"output",name);
             if (File.Exists(source)) File.Copy(source,Path.Combine(scratch,"output",name),true);
@@ -136,7 +136,7 @@ internal static class ResultTests
             Reject(()=>RunArchive.LoadProfiles(scratch,default));
             string index=Path.Combine(scratch,"studio-result.json");
             var old=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(index))!;
-            foreach(var key in new[]{"periodic_history.csv","periodic_previous.csv","ledger.csv","exchanges.csv"})
+            foreach(var key in new[]{"periodic_history.csv","periodic_previous.csv","ledger.csv","exchanges.csv","lumped.csv"})
                 old["Files"]!.AsObject().Remove("output/"+key);
             old["Version"]=2;
             File.WriteAllText(index,old.ToJsonString());

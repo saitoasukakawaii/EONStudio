@@ -22,6 +22,8 @@
     <Content Include="$(NativeDir)\eon_view.dll" Condition="Exists('$(NativeDir)\eon_view.dll')" Link="eon_view.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NativeDir)\Vulkan-Headers.LICENSE.txt" Condition="Exists('$(NativeDir)\Vulkan-Headers.LICENSE.txt')" Link="ThirdParty\Vulkan-Headers\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="DesktopWorker.py" LogicalName="DesktopWorker.py" />
+    <EmbeddedResource Include="Willis33.json" LogicalName="Willis33.json" />
+    <EmbeddedResource Include="..\examples\regulated-heart.eon" LogicalName="regulated-heart.eon" />
     <Content Include="$(NativeDir)\eonmesh_sdk.dll" Condition="Exists('$(NativeDir)\eonmesh_sdk.dll')" Link="eonmesh_sdk.dll" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Dirkster.AvalonDock" Version="4.74.1" />
     <PackageReference Include="Nodify" Version="7.3.0" />

@@ -39,6 +39,21 @@
    <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{StaticResource Line}">
     <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel Margin="16,16,14,15">
+      <StackPanel x:Name="RegulationSlot"/>
+      <StackPanel x:Name="ConvolutionPanel" Visibility="Collapsed" Margin="0,0,0,12">
+       <TextBlock Text="单端树卷积" Style="{StaticResource HeadingStyle}" Margin="0,0,0,6"/>
+       <ComboBox x:Name="Convolution" AutomationProperties.Name="卷积形式" MinHeight="32" VerticalContentAlignment="Center">
+        <ComboBoxItem Content="导纳 Y　储存压力历史"/>
+        <ComboBoxItem Content="阻抗 Z　储存流量历史"/>
+       </ComboBox>
+       <DockPanel Margin="0,7,0,0">
+        <CheckBox x:Name="Adaptive" Width="157" VerticalAlignment="Center" Content="自适应历史截断"/>
+        <TextBox x:Name="Tolerance" AutomationProperties.Name="相对尾项容差" ToolTip="相对于直流增益的尾项绝对值之和，最大 0.01"/>
+       </DockPanel>
+       <TextBlock x:Name="TailHint" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,5,0,4"/>
+       <CheckBox x:Name="AllSingles" Margin="0,4,0,2" Content="同步此树所有单端出口的卷积设置"/>
+       <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,0"/>
+      </StackPanel>
       <TextBlock Text="模型参数" Style="{StaticResource HeadingStyle}" Margin="0,0,0,8"/>
       <StackPanel x:Name="Common"/>
       <StackPanel x:Name="Sections" Visibility="Collapsed">

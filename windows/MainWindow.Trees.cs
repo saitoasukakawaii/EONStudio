@@ -21,8 +21,47 @@ public partial class MainWindow
     }
     static Graph TreeSample(string type)
     {
+        if(type=="RegulatedOutlets")return RegulationExample.Create();
+        if(type.StartsWith("Willis33/",StringComparison.Ordinal))
+            return WillisTrial(type["Willis33/".Length..]);
         var g=new Graph();
-        var tree=AddTree(g,type,new Point(28,20));
+        var preset=type switch{
+            "JCJ58-DC" or "JCJ58-raw" or "JCJ58-ref" or "JCJ58-Emid"=>"JCJ58",
+            "Willis33-2"=>"Willis33","Matthys37-12"=>"Matthys37",_=>type};
+        var tree=AddTree(g,preset,new Point(28,20));
+        if(preset!=type){
+            var trial=TreeModel.Trial(tree.Parameters);
+            int beats=preset=="Willis33"?2:12;
+            trial["duration"]=beats*TreeModel.Value(trial["duration"]);
+            trial["steps"]=beats*trial["steps"]!.GetValue<int>();
+            if(type=="JCJ58-Emid"){
+                // Match Eh/r at the arithmetic mean radius. These are the
+                // large-artery ff coefficients in Artery.cpp, not the bed's fa.
+                foreach(var v in TreeModel.Vessels(tree.Parameters)){
+                    double radius=(TreeModel.Value(v!["Rp"])+TreeModel.Value(v["Rd"]))/2;
+                    v["E"]=(1.99925e6*Math.Exp(-2252.67*radius)+86525.1)*radius/TreeModel.Value(v["h0"]);
+                }
+            }
+            if(type is "JCJ58-raw" or "JCJ58-DC"){
+                // Freeze the legacy Studio comparison pair at the same datum.
+                // Only leafR differs between these two diagnostic trials.
+                foreach(var v in TreeModel.Vessels(tree.Parameters)){
+                    v!["Pd"]=10000;v["Pext"]=0;
+                }
+                var map=TreeModel.Trees[preset]!["dcMatch"]?.AsObject();
+                var states=TreeModel.States(tree.Parameters);
+                var exits=TreeModel.Ports(TreeModel.Vessels(tree.Parameters)).Where(p=>!p.Inlet).ToList();
+                if(map?.Count!=exits.Count || exits.Any(p=>map[p.Label]?["leafR"]==null))
+                    throw new InvalidDataException("请使用包含 JCJ58 全部出口阻力对照数据的运行包");
+                foreach(var exit in exits){
+                    var state=states[exit.Key];
+                    state["text"]="time_s,value\n0,10000\n1,10000";
+                    var parameters=state["load"]!["params"]!;
+                    parameters["Pa0"]=10000;parameters["Pout"]=0;
+                    if(type=="JCJ58-DC")parameters["leafR"]=map[exit.Label]!["leafR"]!.DeepClone();
+                }
+            }
+        }
         if(type!="ADAN77")return g;
         var port=tree.Terminals.Single(t=>t.Name=="n38");
         var terminal=TreeModel.Ports(TreeModel.Vessels(tree.Parameters)).Single(t=>t.Name=="n38");
@@ -39,11 +78,14 @@ public partial class MainWindow
     }
     internal void LoadTreeSample(string type)=>LoadGraph(TreeSample(type),null);
     void TreeExample(object sender,RoutedEventArgs e){
-        if(sender is MenuItem {Tag:string type}&&active==null&&Discard())LoadTreeSample(type);
+        if(sender is MenuItem {Tag:string type}&&active==null&&Discard()){
+            try{LoadTreeSample(type);}
+            catch(InvalidDataException ex){MessageBox.Show(this,ex.Message,"血管树对照");}
+        }
     }
     void ShowTreeInspector(Block tree)
     {
-        NodeHint.Text=tree.TreeTitle+"。双击展开血管树。主画布连线优先，断开后恢复原条件。";
+        NodeHint.Text=tree.TreeTitle+"。点击出口可设置负载和末梢调节。主画布连线优先，断开后恢复原条件。";
         var open=new Button{Content="编辑血管树与边界",Style=(Style)FindResource("Primary"),Margin=new Thickness(0,8,0,8)};
         open.Click+=(_,_)=>OpenTree(tree);Fields.Children.Add(open);
         var states=TreeModel.States(tree.Parameters);
@@ -53,6 +95,11 @@ public partial class MainWindow
             text.Children.Add(new TextBlock{Text=port.ToString(),TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=205,FontWeight=FontWeights.SemiBold});
             text.Children.Add(new TextBlock{Text=input.Linked?input.Origin:input.Caption,TextTrimming=TextTrimming.CharacterEllipsis,
                 MaxWidth=205,FontSize=12,Foreground=input.Linked?System.Windows.Media.Brushes.DarkMagenta:System.Windows.Media.Brushes.SlateGray});
+            if(!port.Inlet&&input.RegulationValues is JsonObject load&&OutletRegulation.Active(load)){
+                var reg=OutletRegulation.Read(load);
+                text.Children.Add(new TextBlock{Text=$"调节  ·  τ {reg.Tau:G4} s  ·  每 {reg.Interval(BoundaryPorts.Period(graph))} 拍检查",
+                    FontSize=12,Foreground=System.Windows.Media.Brushes.Teal,MaxWidth=205,TextTrimming=TextTrimming.CharacterEllipsis});
+            }
             var row=new Button{Content=text,HorizontalContentAlignment=HorizontalAlignment.Left,ToolTip=input.Issue??port+" · "+input.Caption};
             row.Click+=(_,_)=>OpenTree(tree,port.Name);Fields.Children.Add(row);
         }
@@ -63,10 +110,10 @@ public partial class MainWindow
         try{
             var selected=focus??tree.Terminals.FirstOrDefault(p=>TreeRun.Peers(graph,tree.Id,p.Name).Count>0)?.Name;
             var editor=new TreeWindow(this,graph,tree,selected);
-            if(editor.ShowDialog()==true&&editor.Result!=null)ApplyTree(tree,editor.Result);
+            if(editor.ShowDialog()==true&&editor.Result!=null)ApplyTree(tree,editor.Result,editor.EditedHeartRate);
         }catch(Exception ex){Message(ex.Message,true);}
     }
-    void ApplyTree(Block tree,JsonObject values)
+    void ApplyTree(Block tree,JsonObject values,double? heartRate=null)
     {
         var old=TreeModel.Ports(TreeModel.Vessels(tree.Parameters)).ToDictionary(p=>p.Name);
         var next=TreeModel.Ports(TreeModel.Vessels(values)).ToDictionary(p=>p.Key);
@@ -80,6 +127,13 @@ public partial class MainWindow
         doc["nodes"]!.AsArray().Single(n=>n!["id"]!.ToString()==tree.Id)!["params"]=values.DeepClone();
         if(TreeRun.Standalone(graph))foreach(var other in doc["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString()==TreeModel.Kind))
             JointNetwork.ShareTime(TreeModel.Trial(values),other!["params"]!["trial"]!.AsObject());
+        if(heartRate is double rate){
+            doc["settings"]!["hr"]=rate;
+            foreach(var other in doc["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString()==TreeModel.Kind)){
+                var config=other!["params"]!["config"]!;
+                if(config["solver"]?["Period"]!=null)config["solver"]!["Period"]=60/rate;
+            }
+        }
         var replacement=graph.WithDocument(doc);
         if(history.Current.AsSpan().SequenceEqual(replacement.Export()))return;
         BindGraph(replacement,tree.Id);RecordEdit();Message("血管树、端口映射和试算边界已更新，可按 Ctrl+Z 撤销");
@@ -162,6 +216,27 @@ public partial class MainWindow
 
     static Graph JointExample(string name)
     {
+        if(name is "heartRegulated" or "heartControl" or "heartSlow" or "heartEvery"){
+            using var stream=typeof(MainWindow).Assembly.GetManifestResourceStream("regulated-heart.eon")
+                ??throw new InvalidDataException("缺少四腔心脏闭环算例");
+            using var data=new MemoryStream();
+            stream.CopyTo(data);
+            var heart=Graph.Restore(data.ToArray());
+            if(name=="heartControl")foreach(var n in heart.Nodes.Where(n=>JointNetwork.Pair(n.Kind)))
+                n.Parameters["regulation"]!["enabled"]=false;
+            if(name is "heartSlow" or "heartEvery"){
+                heart.Settings["duration_s"]=384d;
+                heart.Settings["macro_dt_s"]=.004;
+                // Sample spatial fields every 48 ms. Retain all accepted
+                // interface exchanges and the full 0D substep integrals.
+                heart.Settings["field_stride"]=12;
+                foreach(var n in heart.Nodes.Where(n=>JointNetwork.Pair(n.Kind))){
+                    n.Parameters["regulation"]!["tau"]=300d;
+                    n.Parameters["regulation"]!["updateCycles"]=name=="heartSlow"?0:1;
+                }
+            }
+            return heart;
+        }
         if(name=="avFork")return ForkBedLoop();
         if(name is "avWK" or "avTree")return BedLoop(name=="avTree");
         if(name.StartsWith("paired",StringComparison.Ordinal))return JointNetwork.PairExample(name);
@@ -215,9 +290,13 @@ public partial class MainWindow
         var kind=item.Kind[3..];var spec=TreeModel.Loads[kind]!.AsObject();
         NodeHint.Text=TreeRun.Standalone(graph)?"左端接动脉出口，右端接静脉入口。两个端口由同一微循环模型联立求解。":
             "动静脉两端与 0D 回路同步求解。请在计算参数中设置宏步长和周期收敛条件。";
-        var button=new Button{Content="结构示意与参数",Style=(Style)FindResource("Primary"),Margin=new Thickness(0,10,0,6)};
+        var button=new Button{Content="结构示意、参数与末梢调节",Style=(Style)FindResource("Primary"),Margin=new Thickness(0,10,0,6)};
         button.Click+=(_,_)=>EditPair(item);
         Fields.Children.Add(button);
+        var control=OutletRegulation.Read(item.Parameters);
+        Fields.Children.Add(new TextBlock{Text=control.Enabled?
+            $"末梢调节已启用   ·   τ = {control.Tau:G5} s   ·   每 {control.Interval(BoundaryPorts.Period(graph))} 拍检查":
+            "末梢调节未启用",Style=(Style)FindResource("Caption"),TextWrapping=TextWrapping.Wrap});
         foreach(var (key,field) in spec["fields"]!.AsObject()){
             Fields.Children.Add(new TextBlock{Text=field!["label"]+" · "+key+"  "+field["unit"],Style=(Style)FindResource("Caption")});
             Fields.Children.Add(new TextBlock{Text=item.Parameters[key]!.ToString(),Margin=new Thickness(6,0,0,0)});

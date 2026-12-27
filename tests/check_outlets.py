@@ -26,7 +26,8 @@ def example(kind):
     cfg["solver"]["couplingConservativeJunctions"]=True
     m=cfg.pop("microcirculation")
     # Cover both the short serial kernel and the parallel sampling threshold.
-    count=m["steps"]=300 if kind=="pairedTree" else 60
+    # Cross the single-tree FFT block at 64 and several power-of-two boundaries.
+    count=m["steps"]=1025 if kind=="singleTree" else 300 if kind=="pairedTree" else 60
     dt=m["dt"]
     a=m["beds"][0]
     b=dict(kind=kind,node=a["artery"],params=spec[kind]["defaults"])
@@ -62,6 +63,25 @@ def example(kind):
             assert math.isclose(float(x[f"n{n}_Pa"]),float(y[f"P{n}_Pa"]),abs_tol=1e-5,rel_tol=1e-8),(kind,n,x,y)
             assert math.isclose(float(x[f"n{n}_m3_s"]),signs.get(n,1)*float(y[f"Q{n}_out_m3s"]),abs_tol=1e-13),(kind,n,x,y)
     print(kind,"matches eon-micro over",count,"steps")
+    if kind=="singleTree":
+        # This preset has nonzero prehistory. Both modes must commit the
+        # accepted flux and agree even on the first integration interval.
+        for mode,tol in (("admittance",0.),("impedance",0.),("impedance",1e-4)):
+            opts=dict(b["params"],convolution=mode,tailTolerance=tol)
+            trial=run(dict(body,waves=[dict(b,params=opts)]+waves[1:]))
+            log=list(csv.DictReader(trial["tree_history"].splitlines()))
+            assert len(log)==1 and log[0]["convolution"]==mode and float(log[0]["tail_dc_ratio"])<=tol
+            alt=list(csv.DictReader(trial["csv"].splitlines()))
+            assert len(alt)==count
+            if not tol:
+                for x,y in zip(rows,alt):
+                    for k in x:
+                        if k.endswith("_Pa"): assert abs(float(x[k])-float(y[k]))<1e-5
+                        if k.endswith("_m3_s"): assert abs(float(x[k])-float(y[k]))<1e-13
+        for opts in ({"convolution":"bad"},{"tailTolerance":-1},{"tailTolerance":.1},{"tailTolerance":True}):
+            try:run(dict(body,waves=[dict(b,params=dict(b["params"],**opts))]+waves[1:]))
+            except ValueError:pass
+            else:raise AssertionError(opts)
     return body
 
 if __name__=="__main__":

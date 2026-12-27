@@ -28,6 +28,7 @@ public partial class MeasureDialog : Window
         trace=t;
         Plot.Plot.Clear();
         var line=Plot.Plot.Add.Scatter(t.X,t.Y);
+        if(t.Hold)line.ConnectStyle=ScottPlot.ConnectStyle.StepHorizontal;
         line.MarkerSize=t.X.Length>150 ? 0 : 4;
         line.Color=ScottPlot.Color.FromHex("#315E93");
         markA=Plot.Plot.Add.VerticalLine(t.X[(int)PointA.Value]);

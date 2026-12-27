@@ -99,6 +99,7 @@ internal static class JointNetwork
         var used=new HashSet<string>();
         var paired=new Dictionary<string,JsonObject>();
         foreach(var bed in graph.Nodes.Where(b=>Pair(b.Kind))){
+            TreeModel.CheckLoad(bed.Kind[3..],bed.Parameters);
             Port Find(Port end){
                 var peers=connections[end.Label].ToArray();
                 if(peers.Length!=1||!ids.ContainsKey(peers[0].Label))throw new InvalidDataException(end.Label+" 需要一个血管端口");
@@ -131,7 +132,7 @@ internal static class JointNetwork
                 w["kind"]=load["kind"]!.DeepClone();w["params"]=load["params"]!.DeepClone();
             }else{
                 w["kind"]=TreeModel.Source(signal["unit"]!.ToString())[3..];
-                w["samples"]=TreeRun.Samples(signal,duration,steps);
+                w["samples"]=TreeRun.Samples(signal,duration,steps,w);
             }
             waves.Add(w);
         }

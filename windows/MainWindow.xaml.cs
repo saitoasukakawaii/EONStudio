@@ -51,7 +51,7 @@ public partial class MainWindow : Window
         bool Apply(ParameterEdit edit)
         {
             var key=edit.Parameter;
-            if(BoundarySignal.IsSource(node.Kind)||JointNetwork.Pair(node.Kind)||active!=null||invalidField||!graph.Nodes.Contains(node)||snapshot!=node.Parameters.ToJsonString()||
+            if(BoundarySignal.IsSource(node.Kind)||JointNetwork.Pair(node.Kind)||node.Kind==TerminalBoundary.Kind||active!=null||invalidField||!graph.Nodes.Contains(node)||snapshot!=node.Parameters.ToJsonString()||
                 node.Parameters[key] is not JsonValue value||
                 !double.TryParse(value.ToJsonString(),NumberStyles.Float,CultureInfo.InvariantCulture,out var before)||
                 before!=edit.Before||!ValidScalar(key,edit.After,node))return false;
@@ -330,6 +330,7 @@ public partial class MainWindow : Window
             Fields.Children.Add(edit);
             return;
         }
+        if(item.Kind==TerminalBoundary.Kind){TerminalInspector(item);return;}
         if(JointNetwork.Pair(item.Kind)){PairInspector(item);return;}
         if(item.IsTree){ShowTreeInspector(item);return;}
         if(item.Kind=="C")NodeHint.Text="左右共用血流端 p。下方 ref 接地或压力边界，未接时参考压力为零。参考压力与外压 Pext 相加。";
@@ -505,11 +506,10 @@ public partial class MainWindow : Window
                 return;
             }
             var plan=await Task.Run(()=>MixedDrivers.Compile(graph),job.Token);
-            input=plan.Model;
             var tools=Tools.Load();
             Message("编译工程   "+dir);
             void Report(bool error,string line) => Dispatcher.InvokeAsync(()=>Message(line,error));
-            var result=await Task.Run(()=>Runner.Run(tools,input,dir,checkOnly,Report,job.Token,plan.Drivers,plan.Editor));
+            var result=await Task.Run(()=>Runner.Run(tools,plan,dir,checkOnly,Report,job.Token));
             job.Token.ThrowIfCancellationRequested();
             if (result==null) { Message("工程已通过上游编译检查"); return; }
             DisplayResult(result,dir,false);

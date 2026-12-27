@@ -50,6 +50,39 @@ public partial class MainWindow
                 Check(!pair.Apply.IsVisible&&pair.Diagram.LeafRows>1&&pair.Route.Text.Contains("VenousB.n1"),"external paired tree");
             }finally{pair.Close();}
         }finally{window.Close();}
+        var network=new Graph();
+        var jcj=AddTree(network,"JCJ58",new());
+        var target=TreeModel.Ports(TreeModel.Vessels(jcj.Parameters)).First(t=>!t.Inlet);
+        var treeEditor=new TreeWindow(this,network,jcj,target.Name);
+        treeEditor.Show();
+        try{
+            var editor=treeEditor.LoadEditor(target)!;
+            editor.Show();
+            try{
+                Check(editor.Convolution.SelectedIndex==0 && editor.Adaptive.IsChecked==false,"legacy convolution defaults");
+                editor.Convolution.SelectedIndex=1;
+                editor.Adaptive.IsChecked=true;
+                editor.Tolerance.Text="0.1";
+                Check(!editor.Apply.IsEnabled,"invalid tail tolerance");
+                editor.Tolerance.Text="0.0001";
+                editor.AllSingles.IsChecked=true;
+                Check(editor.Apply.IsEnabled && treeEditor.ApplyLoad(target,editor)==28,"JCJ58 bulk convolution");
+                await capture((FrameworkElement)editor.Content,"load-impedance");
+                var original=TreeModel.States(jcj.Parameters);
+                jcj.Parameters=treeEditor.Snapshot();
+                var saved=Graph.Restore(network.Export());
+                var loads=TreeModel.States(saved.Nodes.Single(n=>n.IsTree).Parameters);
+                foreach(var (key,state) in original){
+                    if(state["load"]?["kind"]?.ToString()!="singleTree")continue;
+                    var current=loads[key]["load"]!["params"]!.DeepClone().AsObject();
+                    current.Remove("convolution");current.Remove("tailTolerance");
+                    Check(JsonNode.DeepEquals(current,state["load"]!["params"]),"bulk setting changed tree geometry");
+                }
+                var single=TreeRun.Compile(saved)["waves"]!.AsArray().Where(x=>x!["kind"]!.ToString()=="singleTree").ToList();
+                Check(single.Count==28 && single.All(x=>x!["params"]!["convolution"]?.ToString()=="impedance" &&
+                    TreeModel.Value(x["params"]!["tailTolerance"])==.0001),"lost convolution options on reload");
+            }finally{editor.Close();}
+        }finally{treeEditor.Close();}
         var standalone=new Graph();
         var arm=AddTree(standalone,"Arm5",new());
         var end=TreeModel.Ports(TreeModel.Vessels(arm.Parameters)).First(t=>!t.Inlet);

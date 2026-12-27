@@ -90,6 +90,7 @@ internal sealed partial class NativeFigure:Window
         Paper.Text="#FFFFFF";InkColor.Text="#23384D";
         foreach(var c in Data.Curves){
             var line=Plot.Add.Scatter(c.X,c.Y);
+            if(c.Hold)line.ConnectStyle=ScottPlot.ConnectStyle.StepHorizontal;
             line.LegendText=c.Name;line.Color=c.Color;line.LineWidth=c.Width;
             line.MarkerSize=c.Size;line.LinePattern=c.Pattern;curves.Add(line);
         }

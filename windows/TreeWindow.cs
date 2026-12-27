@@ -24,7 +24,19 @@ internal sealed partial class TreeWindow:Window
     readonly TextBlock note=new(){VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
     readonly TextBlock count=new(),percent=new(){VerticalAlignment=VerticalAlignment.Center,MinWidth=42,TextAlignment=TextAlignment.Center};
     readonly TextBox seconds=new(){Width=72},steps=new(){Width=66},dt=new(){Width=76};
+    internal readonly TextBox HeartRate=new(){Width=66,ToolTip="全局心率，决定调节心拍和按周期换算的时长。已导入波形的时间轴保持原值。"};
+    internal double? EditedHeartRate{
+        get{
+            double rate=BoundarySignal.Number(HeartRate.Text);
+            if(rate<=0||!double.IsFinite(60/rate))throw new InvalidDataException("心率必须为正的有效数值");
+            double previous=graph.Settings["hr"]==null?75:TreeModel.Value(graph.Settings["hr"]);
+            return previous==rate?null:rate;
+        }
+    }
+    double Beat=>EditedHeartRate is double hr?60/hr:BoundaryPorts.Period(graph);
     readonly List<Action> fields=[];
+    internal RegulationEditor? Regulation {get;private set;}
+    internal ComboBox? OutletPicker {get;private set;}
     readonly Stack<(JsonArray Network,JsonArray Layout)> history=new();
     List<Terminal> ports=[];
     string current="";
@@ -44,6 +56,7 @@ internal sealed partial class TreeWindow:Window
         note.Text=text;note.ToolTip=text;note.Foreground=error?Brushes.Firebrick:Ink("#426080");
     }
     void Try(Action action){try{action();}catch(Exception ex){Tip(ex.Message,true);}}
+    double RunSeconds()=>HeartRate.IsReadOnly?TerminalBoundary.DurationOf(graph):BoundarySignal.Number(seconds.Text);
     static void Add(DockPanel parent,FrameworkElement item,Dock dock){DockPanel.SetDock(item,dock);parent.Children.Add(item);}
     public TreeWindow(Window owner,Graph g,Block node,string? focus=null)
     {
@@ -53,29 +66,56 @@ internal sealed partial class TreeWindow:Window
         var preset=TreeModel.Trees[node.Id.Split('_')[0]];
         initial=preset!=null?TreeModel.States(preset.AsObject()):[];
         Title="1D 血管树   /   "+node.Id+"   ·   EONStudio";
-        Width=1380;Height=850;MinWidth=1050;MinHeight=640;
+        Width=Math.Min(1380,SystemParameters.WorkArea.Width-26);Height=Math.Min(850,SystemParameters.WorkArea.Height-38);
+        MinWidth=Math.Min(1000,Width);MinHeight=Math.Min(610,Height);
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI");FontSize=13;
         Resources=new ResourceDictionary{Source=new Uri("NativeTheme.xaml",UriKind.Relative)};
         var panel=new DockPanel{Background=Brushes.White};Content=panel;
-        var head=new DockPanel{Height=60,Margin=new Thickness(17,0,14,0)};
+        var head=new DockPanel{MinHeight=60,Margin=new Thickness(17,3,14,3)};
         Add(panel,head,Dock.Top);
         var apply=Button("应用到工作台",Apply,"Primary");apply.VerticalAlignment=VerticalAlignment.Center;Add(head,apply,Dock.Right);
         var cancel=Button("取消",Close);cancel.IsCancel=true;cancel.VerticalAlignment=VerticalAlignment.Center;Add(head,cancel,Dock.Right);
-        var title=Text("1D   /   "+node.Id,17,"#205ACA");title.FontWeight=FontWeights.SemiBold;Add(head,title,Dock.Left);
-        var controls=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        var title=Text("1D   /   "+node.Id,17,"#205ACA");title.FontWeight=FontWeights.SemiBold;title.MaxWidth=210;title.ToolTip=node.Id;
+        title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;Add(head,title,Dock.Left);
+        var controls=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         head.Children.Add(controls);
         void Field(string label,TextBox box,string key){
-            var text=Text(label,12,"#5B718C");text.Margin=new Thickness(15,0,6,0);
-            controls.Children.Add(text);box.Text=Trial[key]?.ToString()??"";controls.Children.Add(box);
+            var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(11,2,0,2)};
+            var text=Text(label,12,"#5B718C");text.Margin=new Thickness(0,0,5,0);
+            controls.Children.Add(row);row.Children.Add(text);
+            box.Text=key=="hr"?(g.Settings["hr"]?.ToString()??"75"):Trial[key]?.ToString()??"";
+            row.Children.Add(box);
+            if(key!="hr"&&HeartRate.IsReadOnly)row.Visibility=Visibility.Collapsed;
         }
+        Field("心率 (次/分)",HeartRate,"hr");
+        HeartRate.IsReadOnly=!TreeRun.Standalone(g);
+        if(HeartRate.IsReadOnly)HeartRate.ToolTip="耦合回路请在全局计算参数中修改心率";
+        HeartRate.TextChanged+=(_,_)=>{
+            try{
+                double beat=Beat;
+                HeartRate.ClearValue(Control.ForegroundProperty);
+                Regulation?.SetPeriod(beat);
+                Tip($"心动周期 {beat:G6} s。已有波形保持原时间轴，需同步时请在波形编辑器点击“匹配心率”。");
+            }catch(InvalidDataException e){
+                HeartRate.Foreground=Brushes.Firebrick;Regulation?.SetPeriod(double.NaN);Tip(e.Message,true);
+            }
+        };
         Field("时长 (s)",seconds,"duration");Field("输出区间",steps,"steps");Field("最大步长 (s)",dt,"maxDt");
+        seconds.ToolTip="出口负载最长 1800 s，纯波形最长 60 s。时长应超过首次阻抗更新时刻。";
+        seconds.TextChanged+=(_,_)=>Regulation?.Preview();
         dt.ToolTip="有末端负载时可选，留空自动选择";
-        var cycles=new TextBox{Text="1",Width=44,Margin=new Thickness(10,0,0,0),ToolTip="周期数，按右侧按钮更新计算时长"};
-        controls.Children.Add(cycles);controls.Children.Add(Button("按周期",()=>{
+        double initialBeats=TreeModel.Value(Trial["duration"])/Beat;
+        var cycles=new TextBox{Text=BoundarySignal.Format(Math.Max(1,Math.Round(initialBeats))),Width=57,Margin=new Thickness(10,0,0,0),ToolTip="周期数，按右侧按钮更新计算时长"};
+        var convert=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,2,0,2)};
+        if(HeartRate.IsReadOnly){
+            convert.Visibility=Visibility.Collapsed;
+            controls.Children.Add(Text($"    耦合时长 {RunSeconds():G6} s    ·    在全局计算参数中修改",13,"#355F76"));
+        }
+        controls.Children.Add(convert);convert.Children.Add(cycles);convert.Children.Add(Button("按周期",()=>{
             double n=BoundarySignal.Number(cycles.Text);
             if(n<1||n!=Math.Truncate(n))throw new InvalidDataException("周期数须为正整数");
-            seconds.Text=BoundarySignal.Format(n*BoundaryPorts.Period(graph));Tip($"已按 {n} 个周期更新时长。输出区间为整段计算的区间总数。");
+            seconds.Text=BoundarySignal.Format(n*Beat);Tip($"已按 {n} 个周期更新时长。输出区间为整段计算的区间总数。");
         }));
         var footer=new DockPanel{Height=34,Margin=new Thickness(14,0,12,0)};Add(panel,footer,Dock.Bottom);
         count.VerticalAlignment=VerticalAlignment.Center;count.Foreground=Ink("#647A95");Add(footer,count,Dock.Right);footer.Children.Add(note);
@@ -86,9 +126,9 @@ internal sealed partial class TreeWindow:Window
         var prompt=Text("搜索血管名或节点编号，如 n38",12,"#718AA6");
         prompt.IsHitTestVisible=false;prompt.Margin=new Thickness(8,0,0,0);find.Children.Add(prompt);
         search.TextChanged+=(_,_)=>prompt.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
-        var filter=new ComboBox{ItemsSource=new[]{"全部血管","入口与出口","仅外接端口"},SelectedIndex=0,Height=31,Margin=new Thickness(0,0,0,6)};
+        var filter=new ComboBox{ItemsSource=new[]{"全部血管","入口与出口","仅外接端口","仅启用调节的出口"},SelectedIndex=0,Height=31,Margin=new Thickness(0,0,0,6)};
         Add(left,filter,Dock.Top);left.Children.Add(list);
-        side.Width=297;side.Content=details;side.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
+        side.Width=335;side.Content=details;side.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
         side.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         Add(panel,side,Dock.Right);
         var center=new DockPanel{Background=(Brush)FindResource("Dots")};panel.Children.Add(center);
@@ -115,7 +155,7 @@ internal sealed partial class TreeWindow:Window
         };
         current=original.Values.FirstOrDefault(t=>t.Name==focus)?.Label??Vessels.Select(Id).FirstOrDefault(id=>id==focus)??original.Values.FirstOrDefault(t=>t.Inlet)?.Label??Id(Vessels[0]);
         Refresh(Trial["layout"] as JsonArray);
-        Loaded+=(_,_)=>Select(current,true);
+        Loaded+=(_,_)=>{Select(current,true);if(Vessels.Count<=4)canvas.Fit();};
         Tip(TreeRun.Standalone(g)&&g.Nodes.Count(n=>n.IsTree)>1?
             "联合网络 · 应用时统一各树时长、输出区间和最大步长。外部连接优先。":
             "双击末端血管查看负载示意图。拖动端点连线，拖到空白处断开。滚轮缩放，拖动背景平移。");
@@ -125,18 +165,28 @@ internal sealed partial class TreeWindow:Window
     void RefreshList()
     {
         populating=true;var items=new List<VesselItem>();
-        var external=ports.Where(p=>Linked(p)!=null).Select(t=>t.Label).ToHashSet();
+        var links=ports.ToDictionary(p=>p.Key,Linked);
+        var external=ports.Where(p=>links[p.Key]!=null).Select(t=>t.Label).ToHashSet();
+        var regulated=new HashSet<string>();
+        foreach(var p in ports.Where(p=>!p.Inlet)){
+            if(links[p.Key] is TerminalInput bound){
+                if(OutletRegulation.Active(bound.RegulationValues))regulated.Add(p.Label);
+            }else if(OutletRegulation.Active(states.GetValueOrDefault(p.Key)?["load"]?["params"]))regulated.Add(p.Label);
+        }
         var ends=ports.Select(t=>t.Label).ToHashSet();
         string query=search.Text.Trim();
         foreach(var v in Vessels){
             string name=Id(v);
-            if(Filter.SelectedIndex==1&&!ends.Contains(name)||Filter.SelectedIndex==2&&!external.Contains(name))continue;
+            if(Filter.SelectedIndex==1&&!ends.Contains(name)||Filter.SelectedIndex==2&&!external.Contains(name)||
+               Filter.SelectedIndex==3&&!regulated.Contains(name))continue;
             var sn="n"+v!["sn"];var tn="n"+v["tn"];
             if(!name.Contains(query,StringComparison.OrdinalIgnoreCase)&&query!=sn&&query!=tn&&query!=""+v["tn"]&&query!=""+v["sn"])continue;
             string? kind=states.GetValueOrDefault(name+".out")?["load"]?["kind"]?.ToString();
-            string tag=kind switch {"singleTree"=>"小血管树","multiWK"=>"多支路 WK",_=>"边界"};
-            items.Add(new(name,sn+"  →  "+tn+(external.Contains(name)?"  ·  外接":ends.Contains(name)?"  ·  "+tag:""),
-                external.Contains(name)?"#7D47AA":"#53708B"));
+            string tag=kind switch {"singleTree"=>"小血管树","multiWK"=>"多支路 WK","R" or "RC" or "RCR" or "RCRL"=>kind,_=>"边界"};
+            string badge=external.Contains(name)?"外接":ends.Contains(name)?tag:"";
+            if(regulated.Contains(name))badge+=" · 调节";
+            items.Add(new(name,sn+"  →  "+tn+(badge==""?"":"  ·  "+badge),
+                regulated.Contains(name)?"#00766B":external.Contains(name)?"#7D47AA":"#53708B"));
         }
         list.ItemsSource=items;list.SelectedItem=items.FirstOrDefault(x=>x.Name==current);
         populating=false;
@@ -144,13 +194,17 @@ internal sealed partial class TreeWindow:Window
     TerminalInput? Linked(Terminal p)
     {
         if(!original.TryGetValue(p.Key,out var old))return null;
-        var input=TreeRun.Resolve(graph,tree,old,states[p.Key]);
+        var input=TreeRun.Resolve(graph,tree,old,states.GetValueOrDefault(p.Key)??new JsonObject());
         return input.Linked?input:null;
     }
     void Select(string id,bool center)
     {
         bool change=id!=current;
-        if(change)Flush();current=id;canvas.Select(id,center);
+        if(change){
+            try{Flush();}
+            catch{canvas.Select(current,false);RefreshList();throw;}
+        }
+        current=id;canvas.Select(id,center);
         populating=true;
         var target=list.Items.OfType<VesselItem>().FirstOrDefault(row=>row.Name==id);
         list.SelectedItem=target;if(target!=null)list.ScrollIntoView(target);
@@ -206,6 +260,7 @@ internal sealed partial class TreeWindow:Window
         Compact();Refresh(layout);canvas.Select(current,true);Tip("已删除血管，可撤销拓扑");
     }
     void Flush(){
+        _=Beat;
         foreach(var update in fields)update();
     }
     void Heading(string text){
@@ -240,7 +295,7 @@ internal sealed partial class TreeWindow:Window
         }
     }
     void Inspect(){
-        details.Children.Clear();fields.Clear();var vessel=Vessel(current);
+        details.Children.Clear();fields.Clear();Regulation=null;OutletPicker=null;var vessel=Vessel(current);
         Heading(current);
         details.Children.Add(Text($"n{vessel["sn"]}  →  n{vessel["tn"]}    ·    血管参数采用 SI",12,"#007D77"));
         foreach(var port in ports.Where(p=>p.Label==current))Condition(port);
@@ -259,7 +314,8 @@ internal sealed partial class TreeWindow:Window
         var kind=load?["kind"]?.ToString();
         if(!LoadDialog.Supports(kind))return null;
         return new LoadDialog(this,kind!,load!["params"]!.AsObject(),tree.Id+"."+p.Name,
-            p.Label+"   ·   "+p.Name+" 出口   →   "+TreeModel.Loads[kind!]!["title"]+"   →   远端压力");
+            p.Label+"   ·   "+p.Name+" 出口   →   "+TreeModel.Loads[kind!]!["title"]+"   →   远端压力",
+            period:Beat,duration:RunSeconds(),coupled:HeartRate.IsReadOnly);
     }
     void OpenLoad(string id,string? end){
         if(id!=current)return;
@@ -268,17 +324,47 @@ internal sealed partial class TreeWindow:Window
             var dialog=LoadEditor(p);
             if(dialog==null)continue;
             if(dialog.ShowDialog()==true){
-                states[p.Key]["load"]!["params"]=dialog.Values.DeepClone();
-                Inspect();Tip(p.Name+" 负载已更新。点击“应用到工作台”保存修改。");
+                int updated=ApplyLoad(p,dialog);
+                Inspect();RefreshList();Tip(updated>1?$"已同步 {updated} 个单端出口的卷积设置。点击“应用到工作台”保存修改。":
+                    p.Name+" 负载已更新。点击“应用到工作台”保存修改。");
             }
             return;
         }
         if(end==null&&!ports.Any(p=>p.Label==id))EditShape();
     }
+    internal int ApplyLoad(Terminal p,LoadDialog dialog){
+        states[p.Key]["load"]!["params"]=dialog.Values.DeepClone();
+        int count=1;
+        if(dialog.AllSingles.IsChecked==true && states[p.Key]["load"]!["kind"]?.ToString()=="singleTree"){
+            foreach(var other in ports){
+                if(other.Inlet || other.Key==p.Key ||
+                    states.GetValueOrDefault(other.Key)?["load"] is not JsonObject load ||
+                    load["kind"]?.ToString()!="singleTree" || Linked(other)!=null)continue;
+                foreach(var key in new[]{"convolution","tailTolerance"})
+                    load["params"]![key]=dialog.Values[key]!.DeepClone();
+                count++;
+            }
+        }
+        return count;
+    }
     void LoadButton(Terminal p,bool linked){
         var edit=Button(linked?"查看外接负载示意图":"结构示意与参数",()=>OpenLoad(p.Label,p.Inlet?"sn":"tn"),"Outline");
         edit.ToolTip="也可双击血管卡片或对应端口打开";
         edit.Margin=new Thickness(0,7,0,3);details.Children.Add(edit);
+    }
+    void AddRegulation(JsonObject values,Action? store=null){
+        var control=new RegulationEditor(values,Beat,RunSeconds);
+        Regulation=control;
+        bool active=OutletRegulation.Active(values);
+        control.Edited+=()=>{
+            if(control.Error!=null)return;
+            store?.Invoke();
+            if(OutletRegulation.Active(values)!=active){active=!active;RefreshList();}
+        };
+        fields.Add(control.EnsureValid);
+        details.Children.Add(control);
+        if(HeartRate.IsReadOnly)
+            details.Children.Add(Text("按全局心率分拍。仅统计已接受的耦合步，更新后的阻抗从下一步生效。",12,"#355F76"));
     }
     void Condition(Terminal p){
         Heading(p.Name+(p.Inlet?"   入口边界":"   出口边界"));
@@ -291,7 +377,21 @@ internal sealed partial class TreeWindow:Window
             details.Children.Add(new Border{Background=Ink("#F3EFFF"),CornerRadius=new CornerRadius(7),Padding=new Thickness(10),Child=box});
             var owner=TreeRun.Peers(graph,tree.Id,original[p.Key].Name).Single();
             var block=graph.Nodes.Single(n=>n.Id==owner.Id);
-            if(JointNetwork.Pair(block.Kind))LoadButton(p,true);
+            if(block.Kind==TerminalBoundary.Kind){
+                string label=OutletRegulation.Active(block.Parameters["params"])?"已启用":"未启用";
+                details.Children.Add(Text(label+"末梢调节。双击主画布上的 "+block.Id+" 修改参数。",12,"#544B80"));
+                details.Children.Add(Button("查看出口负载与调节",()=>new TerminalBoundary(this,graph,block,true).ShowDialog(),"Outline"));
+            }
+            if(JointNetwork.Pair(block.Kind)){
+                LoadButton(p,true);
+                details.Children.Add(Text((OutletRegulation.Active(block.Parameters)?"已启用":"未启用")+"末梢调节。双击画布上的 "+block.Id+" 修改配对参数。",12,"#544B80"));
+            }
+            if(!p.Inlet&&owner.Name=="in"&&block.Kind is "RCR" or "R"){
+                var link=new JsonObject{["owner"]=block.Id};
+                if(linked.RegulationValues?["regulation"] is JsonObject saved)link["regulation"]=saved.DeepClone();
+                AddRegulation(link,()=>states[p.Key]["linkedRcr"]=link.DeepClone());
+                details.Children.Add(Text("此处的调节只应用于外接 "+block.Id+"。断开后恢复树内设置。",12,"#544B80"));
+            }
             if(Project.Catalog[block.Kind]?["fields"] is JsonObject specs){
                 Heading("外接参数  ·  只读");Numbers(block.Parameters,specs,true);
             }
@@ -303,20 +403,27 @@ internal sealed partial class TreeWindow:Window
             if(spec!["paired"]!.GetValue<bool>()==false)choices[key]=spec["title"]!.ToString();
         var kind=state?["load"]?["kind"]?.ToString()??(state==null?"":TreeModel.Source(state["unit"]!.ToString()));
         var pick=new ComboBox{ItemsSource=choices,DisplayMemberPath="Value",SelectedValuePath="Key",SelectedValue=kind,Height=31};
+        if(!p.Inlet)OutletPicker=pick;
         details.Children.Add(pick);
+        if(!p.Inlet&&OutletRegulation.Supports(kind))AddRegulation(state!["load"]!["params"]!.AsObject());
+        if(kind=="RCRL")details.Children.Add(Text("近端 Rp 串联并联网络 C ∥ (Rd + I)，调节作用于 Rd。",12,"#34598C"));
         if(state!=null)details.Children.Add(Button("批量复制到同类端口",()=>Batch(p)));
         pick.SelectionChanged+=(_,_)=>Try(()=>{
             if(pick.SelectedValue is not string key||key==kind)return;
-            Flush();
+            try{Flush();}
+            catch{pick.SelectedValue=kind;throw;}
             if(key=="")states.Remove(p.Key);
             else if(BoundarySignal.IsSource(key))states[p.Key]=BoundarySignal.Default(key).Encode();
             else{
                 var load=TreeModel.Loads[key]!["defaults"]!.DeepClone();
                 if(load["Pa0"]!=null)load["Pa0"]=Vessel(current)["Pd"]?.DeepClone()??10000;
+                if(OutletRegulation.Supports(key)&&state?["load"]?["params"]?["regulation"] is JsonNode q)
+                    load["regulation"]=q.DeepClone();
                 var fallback=BoundarySignal.Default("BC_pressure").Encode();
                 fallback["load"]=new JsonObject{["kind"]=key,["params"]=load};
                 states[p.Key]=fallback;
             }
+            if(key!=""&&state?["linkedRcr"] is JsonNode linkedSettings)states[p.Key]["linkedRcr"]=linkedSettings.DeepClone();
             Inspect();RefreshList();
         });
         if(initial.TryGetValue(p.Key,out var start))details.Children.Add(Button("恢复该端口预设",()=>{
@@ -326,6 +433,13 @@ internal sealed partial class TreeWindow:Window
         if(state["load"] is JsonObject load){
             var spec=TreeModel.Loads[kind]!;
             if(LoadDialog.Supports(kind))LoadButton(p,false);
+            if(kind=="singleTree"){
+                var mode=load["params"]!["convolution"]?.ToString()=="impedance"?"阻抗 Z":"导纳 Y";
+                var history=load["params"]!["tailTolerance"] is JsonNode t && TreeModel.Value(t)>0?
+                    $"自适应截断 {TreeModel.Value(t):G3}":"完整历史";
+                if(HeartRate.IsReadOnly)history="耦合步历史自动保留";
+                details.Children.Add(Text($"{mode} 卷积   ·   {history}",12,"#34598C"));
+            }
             Numbers(load["params"]!.AsObject(),spec["fields"]!.AsObject());
             if(load["params"]!["sections"] is JsonArray sections){
                 int index=0;
@@ -339,10 +453,12 @@ internal sealed partial class TreeWindow:Window
             var edit=Button("编辑边界与波形",()=>{
                 Flush();
                 var node=new Block(p.Name,kind,new Point(),signal.Encode());
-                node.Parameters=state.DeepClone().AsObject();node.Parameters.Remove("auto");
-                var dlg=new BoundaryDialog(this,node,BoundaryPorts.Period(graph),true);
+                node.Parameters=state.DeepClone().AsObject();node.Parameters.Remove("auto");node.Parameters.Remove("linkedRcr");
+                var dlg=new BoundaryDialog(this,node,Beat,true);
                 if(dlg.ShowDialog()==true){
-                    states[p.Key]=dlg.Result!;Inspect();
+                    states[p.Key]=dlg.Result!;
+                    if(state["linkedRcr"] is JsonNode linkedSettings)states[p.Key]["linkedRcr"]=linkedSettings.DeepClone();
+                    Inspect();
                 }
             },"Outline");
             edit.Margin=new Thickness(0,7,0,3);details.Children.Add(edit);

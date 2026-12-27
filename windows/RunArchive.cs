@@ -36,10 +36,13 @@ internal static partial class RunArchive
         return manifest;
     }
 
-    public static Result ReadOutput(string dir,JsonNode manifest,CancellationToken token,bool audit=true)
+    public static Result ReadOutput(string dir,JsonNode manifest,CancellationToken token,bool audit=true,bool includeLumped=true)
     {
         var output=Path.Combine(dir,"output");
-        var result=Result.Read(output,manifest["settings"]!,token);
+        bool monitor=manifest["outlet_monitors"] is JsonArray {Count:>0};
+        bool feedback=monitor||manifest["regulation"] is JsonArray {Count:>0};
+        var result=Result.Read(output,manifest["settings"]!,token,feedback);
+        if(monitor)result=result with {Status=result.Status.Replace("调节计算完成","对照计算完成")};
         if(manifest["settings"]!["adaptive"]!=null){
             var steps=VariableStep.Read(output,manifest["settings"]!,token);
             result=result with {Steps=steps,Status=result.Status+" · "+steps.Summary};
@@ -49,7 +52,8 @@ internal static partial class RunArchive
         if (names.Count!=junctions.Count) throw new InvalidDataException("重复的接口名称");
         if (result.Periodic)
         {
-            if(audit)result=result with {Audit=PeriodicAudit.Read(output,manifest["settings"]!["periodic"]!,result.Traces,token)};
+            if(audit)result=result with {Audit=PeriodicAudit.Read(output,manifest["settings"]!["periodic"]!,result.Traces,token,feedback)};
+            if(includeLumped)LumpedHistory.PeriodicLabels(output,manifest,result.Traces,token);
             var channels=result.Traces.Where(t=>t.Unit=="Pa").Select(t=>t.Name).ToHashSet();
             if (names.Any(n=>!channels.Contains("p_"+n)))
                 throw new InvalidDataException("周期结果缺少接口压力");
@@ -64,14 +68,15 @@ internal static partial class RunArchive
                 !names.Contains(t.Name.Split(' ')[0]) || t.X.Length!=steps || t.X[^1]!=end ||
                 t.X[0]<=0 || !grid.AsSpan().SequenceEqual(t.X)))
                 throw new InvalidDataException("接口名称、采样时间或步数与清单和回执不匹配");
-            if(audit)ReadBedExchange(output,manifest["domains"]!.AsArray(),result.Traces,grid,token);
+            if(audit)ReadBedExchange(output,manifest,result.Traces,grid,token);
+            if(includeLumped)LumpedHistory.Append(output,manifest,result.Traces,token);
         }
         // Keep channel IDs stable for CSV, history checks and spatial profiles.
         var labels=new Dictionary<string,string>();
         var domains=manifest["domains"]!.AsArray();
         for(int i=0;i<domains.Count;i++)if(domains[i]!["dimension"]!.ToString()=="bed"){
             var name=domains[i]!["config"]!["name"]!.ToString();
-            labels[$"d{i}_bed_arterial_in"]=name+" · 动脉端流入";
+            labels[$"d{i}_bed_arterial_in"]=name+(domains[i]!["ports"]!.AsArray().Count==1?" · 出口流量":" · 动脉端流入");
             labels[$"d{i}_bed_venous_in"]=name+" · 静脉端流入";
             labels[$"d{i}_bed_delta_v"]=name+" · 储量变化";
             labels[$"d{i}_bed_pc"]=name+" · 顺应腔压力";
@@ -80,28 +85,37 @@ internal static partial class RunArchive
             var t=result.Traces[i];
             if(labels.TryGetValue(t.Name,out var label))result.Traces[i]=t with {BedLabel=label};
         }
-        return result;
+        return feedback?result with {Status=result.Status+MixedRegulation.Append(output,manifest,result.Traces,token)}:result;
     }
 
-    static void ReadBedExchange(string output,JsonArray domains,List<Trace> traces,double[] time,CancellationToken token)
+    static void ReadBedExchange(string output,JsonNode manifest,List<Trace> traces,double[] time,CancellationToken token)
     {
+        var domains=manifest["domains"]!.AsArray();
         var beds=domains.Select((n,i)=>(n,i)).Where(x=>x.n!["dimension"]!.ToString()=="bed")
             .ToDictionary(x=>x.i,x=>x.n!);
-        if(beds.Count==0)return;
-        if((long)(traces.Count+2*beds.Count)*time.Length>2000000)
+        var keys=new Dictionary<(int,int),(string Name,string? Label)>();
+        foreach(var (i,bed) in beds)for(int j=0;j<bed["ports"]!.AsArray().Count;j++)
+            keys[(i,j)]=($"d{i}_bed_"+(j==0?"arterial_in":"venous_in"),null);
+        if((manifest["regulation"]??manifest["outlet_monitors"]) is JsonArray outlets)foreach(var row in outlets){
+            int i=row!["model"]!.GetValue<int>(),j=row["port"]!.GetValue<int>();
+            if(!beds.ContainsKey(i))keys[(i,j)]=($"q_d{i}_p{j}",row["label"]+" · 支路流入");
+        }
+        if(keys.Count==0)return;
+        if((long)(traces.Count+keys.Count)*time.Length>2000000)
             throw new InvalidDataException("接口与负载超出预览点数，请缩短瞬态计算");
-        var count=new int[domains.Count,2];
+        var count=keys.Keys.ToDictionary(key=>key,_=>0);
         var series=new Dictionary<(int,int),double[]>();
         using var reader=File.OpenText(Path.Combine(output,"exchanges.csv"));
         if(reader.ReadLine()!="t0_s,t1_s,junction,domain,port,inward_volume_m3")throw new InvalidDataException("交换量表头不匹配");
         while(reader.ReadLine() is string line){
             token.ThrowIfCancellationRequested();
             var row=line.Split(',');
-            if(row.Length!=6||!int.TryParse(row[3],out int i))throw new InvalidDataException("无效的交换记录");
-            if(!beds.TryGetValue(i,out var bed))continue;
-            if(!int.TryParse(row[4],out int j)||j is <0 or >1||row[2]!=bed["ports"]![j]!.ToString())
+            if(row.Length!=6||!int.TryParse(row[3],out int i)||!int.TryParse(row[4],out int j)||i<0||i>=domains.Count)
+                throw new InvalidDataException("无效的交换记录");
+            if(!keys.ContainsKey((i,j))&&!beds.ContainsKey(i))continue;
+            if(j<0||j>=domains[i]!["ports"]!.AsArray().Count||row[2]!=domains[i]!["ports"]![j]!.ToString())
                 throw new InvalidDataException("负载与接口映射不一致");
-            int k=count[i,j]++;
+            int k=count[(i,j)]++;
             double t0=Result.Number(row[0]),t1=Result.Number(row[1]);
             if(k>=time.Length||t1!=time[k]||t0!=(k==0?0:time[k-1]))throw new InvalidDataException("负载交换时间错误");
             if(k==0)series[(i,j)]=new double[time.Length];
@@ -109,9 +123,9 @@ internal static partial class RunArchive
             if(!double.IsFinite(flow))throw new InvalidDataException("负载流量错误");
             series[(i,j)][k]=flow;
         }
-        foreach(int i in beds.Keys)for(int j=0;j<2;j++){
-            if(count[i,j]!=time.Length)throw new InvalidDataException("缺失负载交换记录");
-            traces.Add(new($"d{i}_bed_"+(j==0?"arterial_in":"venous_in"),time,series[(i,j)],"m³/s"));
+        foreach(var (key,item) in keys){
+            if(count[key]!=time.Length)throw new InvalidDataException("缺失负载交换记录");
+            traces.Add(new(item.Name,time,series[key],"m³/s"){BedLabel=item.Label});
         }
     }
 
@@ -132,6 +146,11 @@ internal static partial class RunArchive
             if(File.Exists(Path.Combine(dir,"drives.json")))files=[..files,"drives.json"];
         }
         else if(File.Exists(Path.Combine(dir,"drives.json")))files=[..files,"drives.json",periodic?"output/periodic_history.csv":"output/ledger.csv"];
+        if(version>=4){
+            if(!periodic)files=[..files,"output/lumped.csv"];
+            foreach(var name in new[]{"regulation.csv","regulation_hemodynamics.csv","regulation_cardiac.csv"})
+                if(File.Exists(Path.Combine(dir,"output",name)))files=[..files,"output/"+name];
+        }
         if(File.Exists(Path.Combine(dir,"editor.eon")))files=[..files,"editor.eon"];
         return HashFiles(dir,files,token);
     }
@@ -157,7 +176,7 @@ internal static partial class RunArchive
 
     public static void Complete(string dir,Result result,CancellationToken token)
     {
-        var record=new Receipt(3,result.Status,result.Periodic,Fingerprint(dir,result.Periodic,3,token));
+        var record=new Receipt(4,result.Status,result.Periodic,Fingerprint(dir,result.Periodic,4,token));
         WriteIndex(Path.Combine(dir,Index),record,token);
     }
 
@@ -178,7 +197,7 @@ internal static partial class RunArchive
         var file=new FileInfo(Path.Combine(folder,Index));
         if (file.Length>8192) throw new InvalidDataException("结果索引过大");
         var receipt=JsonSerializer.Deserialize<Receipt>(File.ReadAllBytes(file.FullName));
-        if (receipt is not { Version:1 or 2 or 3, Files:not null } || string.IsNullOrWhiteSpace(receipt.Status))
+        if (receipt is not { Version:1 or 2 or 3 or 4, Files:not null } || string.IsNullOrWhiteSpace(receipt.Status))
             throw new InvalidDataException("结果索引无效");
         return receipt;
     }
@@ -217,7 +236,10 @@ internal static partial class RunArchive
         if (hashes.Count!=receipt.Files.Count || hashes.Any(p=>!receipt.Files.TryGetValue(p.Key,out var hash) || hash!=p.Value))
             throw new InvalidDataException("工程快照或计算结果已改变，无法打开历史曲线");
         var input=Project.Read(Path.Combine(dir,"input.eon"));
-        var result=ReadOutput(dir,Manifest(dir,input["settings"]),token,receipt.Version>=3);
+        var manifest=Manifest(dir,input["settings"]);
+        if(receipt.Version<4&&(manifest["regulation"]!=null||manifest["outlet_monitors"]!=null))
+            throw new InvalidDataException("旧版索引不含末梢调节记录");
+        var result=ReadOutput(dir,manifest,token,receipt.Version>=3,receipt.Version>=4);
         if (result.Periodic!=receipt.Periodic || result.Status!=receipt.Status)
             throw new InvalidDataException("历史状态与求解回执不一致");
         return result;

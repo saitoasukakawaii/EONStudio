@@ -40,6 +40,7 @@ public sealed record ModuleIcon(string Title,string Ink,string Tint,string Shape
         "Ground"=>Violet("接地","M12 2 V13 M3 13 H21 M6 17 H18 M9 21 H15"),
         "BC_flow"=>Violet("流量边界","M2 12H5 M19 12H22 M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 M8 12H16 L13 9 M16 12L13 15"),
         "Pressure" or "BC_pressure"=>Violet("压力边界","M2 12H5 M19 12H22 M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12 M9 12H15"),
+        TerminalBoundary.Kind=>Teal("1D 出口负载","M1 12 H4 L6 8 L9 16 L12 8 L15 16 L17 12 H22 M17 12 V5 H22 M17 12 V19 H22"),
         "BC_pairedTree"=>Violet("配对结构树","M1 12 H5 L10 5 H14 L19 12 H23 M5 12 L10 19 H14 L19 12 M10 5 V19 M14 5 V19"),
         "BC_pairedMultiWK"=>Violet("动静脉 WK","M1 12 H5 V6 H19 V18 H5 V12 M19 12 H23 M10 6 V10 M7 10 H13 M7 14 H13 M10 14 V18"),
         "BC_velocity"=>Teal("速度边界","M2 7 H17 M2 12 H22 L16 6 M22 12 L16 18 M2 17 H11"),
@@ -137,7 +138,7 @@ public partial class MainWindow
         string Category(string key)=>key switch {
             _ when key.StartsWith("Z_Chamber_")||key is "Z_Leaflet" or "Z_MynardValve" or "Z_MynardHeart"=>"心腔与瓣膜",
             "Chamber" or "Valve"=>"心腔与瓣膜","Junction" or "BC_pressure" or "BC_flow" or "Ground"=>"节点与边界",
-            _ when JointNetwork.Pair(key)=>"节点与边界",
+            _ when JointNetwork.Pair(key)||key==TerminalBoundary.Kind=>"节点与边界",
             _ when TreeModel.Trees[key]!=null=>"1D 血管树",
             _ when key.EndsWith("1D")||key=="BC_velocity"=>"1D 血管",_=>"0D 集总元件"};
         foreach(var group in items.OrderBy(k=>Category(k) switch {"心腔与瓣膜"=>0,"0D 集总元件"=>1,"节点与边界"=>2,"1D 血管树"=>3,_=>4}).GroupBy(Category))
@@ -163,7 +164,7 @@ public partial class MainWindow
                     pressed=null;button.ReleaseMouseCapture();
                     DragDrop.DoDragDrop(button,new DataObject(DragType,type),DragDropEffects.Copy);
                 };
-                rows.Add((button,type+" "+icon.Title+" "+group.Key));
+                rows.Add((button,type+" "+icon.Title+" "+group.Key+(type==TerminalBoundary.Kind?" 末梢调节 小血管树 Windkessel RCRL multiWK":"")));
                 Palette.Children.Add(button);
             }
         }
@@ -211,6 +212,7 @@ public partial class MainWindow
     void DoubleClickBlock(object sender,MouseButtonEventArgs e)
     {
         if(e.ClickCount!=2||sender is not FrameworkElement {DataContext:Block item})return;
+        if(item.Kind==TerminalBoundary.Kind){e.Handled=true;EditTerminal(item);return;}
         if(JointNetwork.Pair(item.Kind)){e.Handled=true;EditPair(item);return;}
         if(item.IsTree){e.Handled=true;OpenTree(item);return;}
         if(!CanEditBoundary(item))return;

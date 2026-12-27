@@ -69,10 +69,39 @@
         <MenuItem Header="0D    左心室与体循环" Click="LoopExample"/>
         <MenuItem Header="0D    时变流量与参考压力" Click="BoundaryExample"/>
         <MenuItem Header="1D    55 段动脉树" Click="TreeExample" Tag="Tree55"/>
+        <MenuItem Header="1D    末梢调节 · RCR 与小血管树" Click="TreeExample" Tag="RegulatedOutlets"
+                  ToolTip="合成双出口示例。心率 75 次/分，n3 自动每 3 拍、n4 手动每 4 拍检查阻抗。"/>
+        <MenuItem Header="1D    Matthys37 · 12 拍入口总阻力对照" Click="TreeExample" Tag="Matthys37-12"
+                  ToolTip="使用随包 0.827 s 流量文件，左肾动脉长 120 mm。按末拍压差与平均流量之比核对入口总阻力。"/>
+        <MenuItem Header="1D    Willis33 · 脑动脉环对照" SubmenuOpened="WillisMenu">
+          <MenuItem Header="完整环 · 2 拍快速试算" Click="TreeExample" Tag="Willis33-2"/>
+          <Separator/>
+        </MenuItem>
+        <MenuItem Header="1D    JCJ58 · 12 拍结构树对照">
+          <MenuItem Header="原算例压力参考" Click="TreeExample" Tag="JCJ58-ref"
+                    ToolTip="保留 YAML 外压和零叶端阻力，将 28 个出口的压力参考转换到工作台坐标。"/>
+          <MenuItem Header="原压力参考与逐段等效壁刚度" Click="TreeExample" Tag="JCJ58-Emid"
+                    ToolTip="在每段两端半径的均值处匹配 Olufsen 刚度。弹性模量可编辑，沿程刚度为近似值。"/>
+          <Separator/>
+          <MenuItem Header="旧工作台零参考对照" Click="TreeExample" Tag="JCJ58-raw"/>
+          <MenuItem Header="零参考下匹配总阻力" Click="TreeExample" Tag="JCJ58-DC"
+                    ToolTip="按 28 个出口各自的 R_TOT 反求叶端阻力。仅匹配零频阻力，未经文献波形验证。"/>
+        </MenuItem>
         <MenuItem Header="1D    ADAN77 与 RCR · n38" Click="TreeExample" Tag="ADAN77"/>
         <MenuItem Header="1D    双树串联 · 上肢与腕部" Click="OpenJoint" Tag="series"/>
         <MenuItem Header="1D    动静脉 · 多支路 WK" Click="OpenJoint" Tag="pairedMultiWK"/>
         <MenuItem Header="1D    动静脉 · 配对结构树" Click="OpenJoint" Tag="pairedTree"/>
+        <MenuItem Header="耦合    四腔心脏 · 末梢调节闭环">
+          <MenuItem Header="开启调节    WK 与配对小血管树" Click="OpenJoint" Tag="heartRegulated"
+                    ToolTip="75 次/分，40 拍。分别每 6 拍和 8 拍检查阻抗。双击 WK 或 Tree 可独立调整。"/>
+          <MenuItem Header="关闭调节    同参数对照" Click="OpenJoint" Tag="heartControl"
+                    ToolTip="使用相同心脏、血管树、初值与时间网格，仅关闭两个出口的调节开关。"/>
+          <Separator/>
+          <MenuItem Header="慢调节    480 拍 · 自动间隔" Click="OpenJoint" Tag="heartSlow"
+                    ToolTip="两个出口 τ 均为 300 s，每 37 拍检查一次。时长 384 s，宏步长 4 ms，输出约 250 MiB。"/>
+          <MenuItem Header="慢调节    480 拍 · 每拍检查" Click="OpenJoint" Tag="heartEvery"
+                    ToolTip="同一慢调节工况，只将更新间隔改成 1 拍，供评估自动间隔的影响。"/>
+        </MenuItem>
         <MenuItem Header="耦合    动脉分叉 · 双负载回流" Click="OpenJoint" Tag="avFork"/>
         <MenuItem Header="耦合    三树闭环 · 动静脉 WK" Click="OpenJoint" Tag="avWK"/>
         <MenuItem Header="耦合    三树闭环 · 配对结构树" Click="OpenJoint" Tag="avTree"/>
@@ -91,6 +120,7 @@
         <MenuItem Header="1D    动静脉微循环" Click="OpenModules" Tag="micro"/>
         <MenuItem Header="1D    上臂袖带" Click="OpenModules" Tag="one-arm"/>
         <MenuItem Header="Liang 2012    肱动脉反射" Click="OpenModules" Tag="liang-reflection"/>
+        <MenuItem Header="Liang 2012    图 5 · 端压对照" Click="OpenModules" Tag="liang-fig5"/>
         <MenuItem Header="Liang 2013    1D 上臂" Click="OpenModules" Tag="liang-arm"/>
         <MenuItem Header="Liang 扩展    1D 局部闭塞" Click="OpenModules" Tag="liang-contact"/>
         <MenuItem Header="1D    腕部袖带" Click="OpenModules" Tag="one-wrist"/>
@@ -100,6 +130,7 @@
         <MenuItem Header="混合闭环    1D 袖带" Click="OpenModules" Tag="liang-loop"/>
         <MenuItem Header="混合闭环    0D 袖带" Click="OpenModules" Tag="liang-zero-loop"/>
         <MenuItem Header="混合闭环    55 段动脉" Click="OpenModules" Tag="liang-tree"/>
+        <MenuItem Header="Liang 2013    图 7c · 55 拍校准对照" Click="OpenModules" Tag="liang-hold"/>
         </MenuItem>
        </ContextMenu></Button.ContextMenu>
       </Button>
@@ -266,6 +297,9 @@
          </Grid>
         </Grid>
         <DataTemplate.Triggers>
+         <DataTrigger Binding="{Binding Kind}" Value="BC_terminal">
+          <Setter TargetName="RightContact" Property="Visibility" Value="Collapsed"/>
+         </DataTrigger>
          <DataTrigger Binding="{Binding NoHydraulicPorts}" Value="True">
           <Setter TargetName="LeftContact" Property="Visibility" Value="Collapsed"/>
           <Setter TargetName="RightContact" Property="Visibility" Value="Collapsed"/>
@@ -305,6 +339,8 @@
      <Button DockPanel.Dock="Right" Content="独立绘图" x:Name="DetailButton" Click="OpenDetail"/>
      <Button DockPanel.Dock="Right" Content="收起" x:Name="ToggleResult" Click="TogglePreview"/>
      <Button DockPanel.Dock="Right" x:Name="AuditButton" Content="周期收敛" Visibility="Collapsed" Click="ShowAudit"/>
+     <Button DockPanel.Dock="Right" x:Name="FeedbackCompare" Content="调节对照" Visibility="Collapsed" Click="CompareFeedback"
+             ToolTip="用本次结果对应的工程关闭调节，再运行相同拍数。查看两组末拍波形与逐拍均值。"/>
      <TextBlock x:Name="ResultSource" FontSize="12" VerticalAlignment="Center" Foreground="#40536F" TextTrimming="CharacterEllipsis" Margin="8,0"/>
     </DockPanel>
     <Grid Grid.Row="3" x:Name="ResultPane" Height="248" Visibility="Collapsed">

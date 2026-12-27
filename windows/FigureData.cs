@@ -7,7 +7,7 @@ namespace EONStudio;
 
 // Arrays are detached from the solver. Keep the original order, including PV loops.
 internal sealed record FigureCurve(string Name,double[] X,double[] Y,Color Color,
-    float Width,float Size,LinePattern Pattern);
+    float Width,float Size,LinePattern Pattern,bool Hold=false);
 internal sealed record FigureMark(double X,Color Color,float Width,LinePattern Pattern);
 internal sealed record FigureData(string Title,string XLabel,string YLabel,FigureCurve[] Curves,FigureMark[] Marks)
 {
@@ -18,7 +18,7 @@ internal sealed record FigureData(string Title,string XLabel,string YLabel,Figur
             var x=new double[points.Count];var y=new double[points.Count];
             for(int j=0;j<x.Length;j++){x[j]=points[j].X;y[j]=points[j].Y;}
             return new FigureCurve(string.IsNullOrWhiteSpace(s.LegendText)?$"曲线 {i+1}":s.LegendText,
-                x,y,s.Color,s.LineWidth,s.MarkerSize,s.LinePattern);
+                x,y,s.Color,s.LineWidth,s.MarkerSize,s.LinePattern,s.ConnectStyle==ConnectStyle.StepHorizontal);
         }).Where(c=>c.X.Length>0).ToArray();
         if(curves.Length==0)return null;
         var marks=source.GetPlottables<VerticalLine>().Where(v=>v.IsVisible)

@@ -57,6 +57,10 @@ for folder, names in {
     for name in names:
         shutil.copyfile(Path(folder)/name, cases/name)
 subprocess.run([sys.executable, '-B', 'native/liang/loop_cases.py', str(cases),str(cases)], check=True)
+for name in ("loop_fig7c.json", "fig7c.csv", "fig5.csv", "fig5_inflow.txt"):
+    shutil.copyfile(Path("native/liang")/name, cases/name)
+shutil.copyfile("native/liang/hold_report.py", native/"hold_report.py")
+shutil.copyfile("native/liang/reflection_report.py", native/"reflection_report.py")
 with (cases/'q.csv').open('wb') as out:
     subprocess.run([sys.executable, '-B', 'wave/examples/alastruey2009/inflow.py'], stdout=out, check=True)
 for directory, name in [('wave','stenosis'), ('wave','lesion'), ('wave','heart'), ('wave','periodic'), ('wave','tracking'),

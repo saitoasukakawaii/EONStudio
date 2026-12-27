@@ -1,0 +1,443 @@
+{
+  "format": "eon-studio-workspace",
+  "version": 1,
+  "solver": "auto",
+  "zero": {
+    "steps_per_cycle": 50000,
+    "min_cycles": 11,
+    "max_cycles": 120,
+    "tol": 0.001
+  },
+  "canvas": {
+    "version": 2,
+    "settings": {
+      "hr": 60,
+      "integrator": "rk4",
+      "stable_cycles": 3
+    },
+    "nodes": [
+      {
+        "id": "LA",
+        "type": "Z_Chamber_cosine",
+        "params": {
+          "Ep": 0.15,
+          "Ea": 0,
+          "Pext": 1,
+          "V0": 4,
+          "Vinit": 60,
+          "activation": "cosine",
+          "start": 0.92,
+          "rise": 0.045,
+          "fall": 0.045
+        },
+        "x": 45,
+        "y": 55
+      },
+      {
+        "id": "LV",
+        "type": "Z_Chamber_cosine",
+        "params": {
+          "Ep": 0.07,
+          "Ea": 2.43,
+          "Pext": 1,
+          "V0": 5,
+          "Vinit": 130,
+          "activation": "cosine",
+          "start": 0,
+          "rise": 0.3,
+          "fall": 0.15
+        },
+        "x": 280,
+        "y": 55
+      },
+      {
+        "id": "RA",
+        "type": "Z_Chamber_cosine",
+        "params": {
+          "Ep": 0.15,
+          "Ea": 0,
+          "Pext": 1,
+          "V0": 4,
+          "Vinit": 39,
+          "activation": "cosine",
+          "start": 0.92,
+          "rise": 0.045,
+          "fall": 0.045
+        },
+        "x": 515,
+        "y": 55
+      },
+      {
+        "id": "RV",
+        "type": "Z_Chamber_cosine",
+        "params": {
+          "Ep": 0.07,
+          "Ea": 1.08,
+          "Pext": 1,
+          "V0": 10,
+          "Vinit": 110,
+          "activation": "cosine",
+          "start": 0,
+          "rise": 0.3,
+          "fall": 0.15
+        },
+        "x": 750,
+        "y": 55
+      },
+      {
+        "id": "AV",
+        "type": "Z_Orifice",
+        "params": {
+          "CQ": 350
+        },
+        "x": 985,
+        "y": 55
+      },
+      {
+        "id": "MV",
+        "type": "Z_Orifice",
+        "params": {
+          "CQ": 400
+        },
+        "x": 985,
+        "y": 202
+      },
+      {
+        "id": "PValve",
+        "type": "Z_Orifice",
+        "params": {
+          "CQ": 350
+        },
+        "x": 750,
+        "y": 202
+      },
+      {
+        "id": "TV",
+        "type": "Z_Orifice",
+        "params": {
+          "CQ": 400
+        },
+        "x": 515,
+        "y": 202
+      },
+      {
+        "id": "AO",
+        "type": "Z_RCL",
+        "params": {
+          "C": 0.08,
+          "Vinit": 8,
+          "R": 0.003,
+          "L": 6.2e-05,
+          "Qinit": 0
+        },
+        "x": 280,
+        "y": 202
+      },
+      {
+        "id": "SA",
+        "type": "Z_RCL",
+        "params": {
+          "C": 1.6,
+          "Vinit": 160,
+          "R": 1.32,
+          "L": 0.0017,
+          "Qinit": 0
+        },
+        "x": 45,
+        "y": 202
+      },
+      {
+        "id": "SV",
+        "type": "Z_RC",
+        "params": {
+          "C": 20.5,
+          "Vinit": 205,
+          "R": 0.075
+        },
+        "x": 45,
+        "y": 349
+      },
+      {
+        "id": "PA",
+        "type": "Z_RCL",
+        "params": {
+          "C": 0.18,
+          "Vinit": 3.6,
+          "R": 0.002,
+          "L": 5.2e-05,
+          "Qinit": 0
+        },
+        "x": 280,
+        "y": 349
+      },
+      {
+        "id": "PAT",
+        "type": "Z_RCL",
+        "params": {
+          "C": 3.8,
+          "Vinit": 76,
+          "R": 0.28,
+          "L": 0.0017,
+          "Qinit": 0
+        },
+        "x": 515,
+        "y": 349
+      },
+      {
+        "id": "PV",
+        "type": "Z_RC",
+        "params": {
+          "C": 20.5,
+          "Vinit": 205,
+          "R": 0.006
+        },
+        "x": 750,
+        "y": 349
+      },
+      {
+        "id": "net_AO",
+        "type": "Z_Net",
+        "params": {},
+        "x": 985,
+        "y": 349
+      },
+      {
+        "id": "net_PA",
+        "type": "Z_Net",
+        "params": {},
+        "x": 985,
+        "y": 496
+      },
+      {
+        "id": "net_SA",
+        "type": "Z_Net",
+        "params": {},
+        "x": 750,
+        "y": 496
+      },
+      {
+        "id": "net_SV",
+        "type": "Z_Net",
+        "params": {},
+        "x": 515,
+        "y": 496
+      },
+      {
+        "id": "net_PAT",
+        "type": "Z_Net",
+        "params": {},
+        "x": 280,
+        "y": 496
+      },
+      {
+        "id": "net_PV",
+        "type": "Z_Net",
+        "params": {},
+        "x": 45,
+        "y": 496
+      }
+    ],
+    "edges": [
+      {
+        "a": {
+          "node": "LV",
+          "port": "p"
+        },
+        "b": {
+          "node": "AV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "AV",
+          "port": "out"
+        },
+        "b": {
+          "node": "net_AO",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "LA",
+          "port": "p"
+        },
+        "b": {
+          "node": "MV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "MV",
+          "port": "out"
+        },
+        "b": {
+          "node": "LV",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "RV",
+          "port": "p"
+        },
+        "b": {
+          "node": "PValve",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "PValve",
+          "port": "out"
+        },
+        "b": {
+          "node": "net_PA",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "RA",
+          "port": "p"
+        },
+        "b": {
+          "node": "TV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "TV",
+          "port": "out"
+        },
+        "b": {
+          "node": "RV",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "net_AO",
+          "port": "p"
+        },
+        "b": {
+          "node": "AO",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "AO",
+          "port": "out"
+        },
+        "b": {
+          "node": "net_SA",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "net_SA",
+          "port": "p"
+        },
+        "b": {
+          "node": "SA",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "SA",
+          "port": "out"
+        },
+        "b": {
+          "node": "net_SV",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "net_SV",
+          "port": "p"
+        },
+        "b": {
+          "node": "SV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "SV",
+          "port": "out"
+        },
+        "b": {
+          "node": "RA",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "net_PA",
+          "port": "p"
+        },
+        "b": {
+          "node": "PA",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "PA",
+          "port": "out"
+        },
+        "b": {
+          "node": "net_PAT",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "net_PAT",
+          "port": "p"
+        },
+        "b": {
+          "node": "PAT",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "PAT",
+          "port": "out"
+        },
+        "b": {
+          "node": "net_PV",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "net_PV",
+          "port": "p"
+        },
+        "b": {
+          "node": "PV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "PV",
+          "port": "out"
+        },
+        "b": {
+          "node": "LA",
+          "port": "p"
+        }
+      }
+    ]
+  }
+}

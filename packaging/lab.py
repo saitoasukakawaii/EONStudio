@@ -14,12 +14,14 @@ MMHG = 133.322387415
 plots = []
 
 
-def run(name, *args):
+def run(name, *args, timeout='default'):
     print(name, *args, flush=True)
     exe = BIN / (name + ('.exe' if os.name == 'nt' else ''))
+    if timeout=='default':
+        timeout=1800 if name=='eon-multiscale' else 75
     proc = subprocess.run([str(exe), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),
-                          timeout=1800 if name=='eon-multiscale' else 75, check=True)
+                          timeout=timeout, check=True)
     text = proc.stdout.decode('utf-8', 'replace')
     print(text, flush=True)
     return text
@@ -391,6 +393,16 @@ def fit():
 
 
 def main(kind, value):
+    if kind=='liang-fig5':
+        import runpy
+        report=runpy.run_path(str(BIN/'reflection_report.py'))['report']
+        return report(CASES,run,plot)
+    if kind=='liang-hold':
+        import runpy
+        shutil.copyfile(CASES/'loop_fig7c.json','model.json')
+        run('eon-multiscale','model.json','output',timeout=None)
+        report=runpy.run_path(str(BIN/'hold_report.py'))['report']
+        return report(Path.cwd(),CASES/'fig7c.csv',plot)
     if kind in ('liang-loop','liang-tree','liang-zero-loop'):
         return liang_loop(kind,value)
     if kind in ('liang-reflection','liang-arm','liang-lumped','liang-contact','liang-segmented'):

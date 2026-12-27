@@ -12,6 +12,7 @@ public partial class MainWindow
     bool currentSolution;
     Graph? resultGraph;
     readonly List<Trace> curves=[];
+    ScottPlot.IPanel? regulationLegend;
     readonly Dictionary<string,List<Trace>> channelsByUnit=[];
     static string RunsRoot => Path.Combine(Tools.Home,"runs");
 
@@ -22,6 +23,7 @@ public partial class MainWindow
         else{jobTime.Stop();jobTimer.Stop();}
         ShowTime();
         HistoryButton.IsEnabled=job==null;
+        FeedbackCompare.IsEnabled=job==null;
         Stop.IsEnabled=job!=null;
         Stop.Visibility=job!=null?Visibility.Visible:Visibility.Collapsed;
         RunSettings.IsEnabled=job==null;
@@ -36,16 +38,24 @@ public partial class MainWindow
             FontFamily=FontFamily,FontSize=13,Foreground=Foreground,Background=System.Windows.Media.Brushes.White,
             WindowStartupLocation=WindowStartupLocation.CenterOwner };
         var pane=new DockPanel{Margin=new Thickness(22,18,22,16)};
-        var title=new TextBlock{Text=$"{(audit.Converged?"周期已收敛":"达到拍数上限，未收敛")}   ·   第 {audit.Rows.Count} 拍   ·   连续稳定 {audit.Rows[^1].Stable}/{audit.Required} 拍",
+        bool ports=audit.PortComparison;
+        var outcome=audit.FullDuration?(audit.Converged?"末拍波形稳定":"末拍波形尚未稳定"):
+            ports?(audit.Converged?"端口波形稳定":"端口波形尚未稳定"):(audit.Converged?"周期已收敛":"达到拍数上限，未收敛");
+        var title=new TextBlock{Text=$"{outcome}   ·   第 {audit.Rows.Count} 拍   ·   连续稳定 {audit.Rows[^1].Stable} 拍，要求 {audit.Required} 拍",
             FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=audit.Converged?System.Windows.Media.Brushes.Teal:System.Windows.Media.Brushes.DarkOrange};
         DockPanel.SetDock(title,Dock.Top);pane.Children.Add(title);
-        var hint=new TextBlock{Text="相邻两拍在相同相位逐通道比较。最大归一化误差 ≤ 1 记为稳定一拍。容积差单独列出。\n"+audit.Summary,
+        var rule=ports?$"按设定心率分拍。各端口压力、流量和速度相邻两拍的相对 L2 差均 ≤ {PeriodicAudit.PortLimitPercent}% 记为稳定一拍。":
+            "相邻两拍在相同相位逐通道比较。最大归一化误差 ≤ 1 记为稳定一拍。容积差单独列出。";
+        if(audit.FullDuration||ports&&displayed?.Traces.Any(t=>t.Hold)==true)
+            rule+="\n已启用末梢调节。相邻拍波形稳定时，半径仍可能缓慢变化。请另查半径比和跨多次更新的直流阻力。";
+        var hint=new TextBlock{Text=rule+"\n"+audit.Summary,
             Margin=new Thickness(0,8,0,16),TextWrapping=TextWrapping.Wrap,LineHeight=21};
         DockPanel.SetDock(hint,Dock.Top);pane.Children.Add(hint);
         var bar=new DockPanel{Margin=new Thickness(0,14,0,0)};
         var jump=new Button{Content="查看所选通道",Style=(Style)FindResource("Primary")};
         DockPanel.SetDock(jump,Dock.Right);bar.Children.Add(jump);
-        bar.Children.Add(new TextBlock{Text="表中容积差为累计储量变化减外部净流入量。首拍仅作基准。",VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
+        bar.Children.Add(new TextBlock{Text=ports?"首拍仅作基准。每拍容积残差为各输出区间有符号残差之和。":
+            "表中容积差为累计储量变化减外部净流入量。首拍仅作基准。",VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
         DockPanel.SetDock(bar,Dock.Bottom);pane.Children.Add(bar);
         var table=new DataGrid{IsReadOnly=true,AutoGenerateColumns=false,CanUserAddRows=false,CanUserSortColumns=false,
             HeadersVisibility=DataGridHeadersVisibility.Column,SelectionMode=DataGridSelectionMode.Single,
@@ -56,9 +66,12 @@ public partial class MainWindow
             table.Columns.Add(new DataGridTextColumn{Header=header,Width=new DataGridLength(w,DataGridLengthUnitType.Star),
                 Binding=new System.Windows.Data.Binding(key){StringFormat=format,TargetNullValue="—"}});
         }
-        Column("拍数","Cycle",.65);Column("连续稳定","Stable",.91);Column("最大误差","Worst",1.13,"G5");
-        Column("相位","Phase",.64);Column("最大误差通道","Channel",2.35);
-        Column("累计步数","Accepted",.95);Column("拒绝步","Rejected",.78);Column("容积差 (m³)","Budget",1.4,"E3");
+        Column("拍数","Cycle",.65);Column("连续稳定","Stable",.91);Column(ports?"最大差 (%)":"最大误差","Worst",1.13,"G5");
+        if(!ports)Column("相位","Phase",.64);
+        Column("最大误差通道","Channel",2.35);
+        Column(ports?"累计区间":"累计步数","Accepted",.95);
+        if(!ports)Column("拒绝步","Rejected",.78);
+        Column(ports?"每拍容积残差 (m³)":"容积差 (m³)","Budget",1.4,"E3");
         table.ItemsSource=audit.Rows;
         void Jump(){
             if(table.SelectedItem is BeatCheck row&&displayed?.Traces.FirstOrDefault(t=>t.Name==row.Channel) is Trace curve){
@@ -78,6 +91,12 @@ public partial class MainWindow
         if(active==null&&displayed?.Audit is PeriodicAudit audit)AuditWindow(audit).ShowDialog();
     }
 
+    void ClearLines()
+    {
+        if(regulationLegend!=null){Chart.Plot.Remove(regulationLegend);regulationLegend=null;}
+        Chart.Plot.Clear();
+    }
+
     void ClearChart()
     {
         channelsByUnit.Clear();
@@ -86,6 +105,7 @@ public partial class MainWindow
         resultGraph=null;
         currentSolution=false;
         AuditButton.Visibility=Visibility.Collapsed;
+        FeedbackCompare.Visibility=Visibility.Collapsed;
         PreviewVisible(false);ComparePanel.Visibility=Visibility.Collapsed;
         curves.Clear();
         Channels.ItemsSource=Comparison.ItemsSource=null;
@@ -94,7 +114,7 @@ public partial class MainWindow
         ResultSource.ToolTip=null;
         ResultSummary.Text="";
         if(!Chart.Plot.GetPlottables().Any())return;
-        Chart.Plot.Clear();
+        ClearLines();
         Chart.Plot.HideLegend();
         Chart.Plot.XLabel("");
         Chart.Plot.YLabel("");
@@ -118,6 +138,7 @@ public partial class MainWindow
         lastRun=folder;
         ResultSource.Text=(historical ? "历史结果" : "本次运行")+"   ·   "+result.Status+"   ·   "+Path.GetFileName(folder);
         AuditButton.Visibility=result.Audit==null?Visibility.Collapsed:Visibility.Visible;
+        FeedbackCompare.Visibility=result.Traces.Any(t=>t.Elapsed&&t.Hold)?Visibility.Visible:Visibility.Collapsed;
         AuditButton.ToolTip=result.Audit?.Summary;
         ResultSource.ToolTip=result.Steps is VariableStep steps?$"{result.Status}\n最大归一化步长误差 {steps.Worst:G5}\n{folder}":folder;
         ResultTools.IsEnabled=active==null;
@@ -163,7 +184,8 @@ public partial class MainWindow
 
     static Trace CgsDisplay(Trace t){
         var (unit,scale)=t.Unit switch{
-            "Pa"=>("dyn/cm²",10d),"m³/s"=>("cm³/s",1e6),"m³"=>("cm³",1e6),"m²"=>("cm²",1e4),"m/s"=>("cm/s",100d),_=>(t.Unit,1d)};
+            "Pa"=>("dyn/cm²",10d),"m³/s"=>("cm³/s",1e6),"m³"=>("cm³",1e6),"m²"=>("cm²",1e4),"m/s"=>("cm/s",100d),
+            "Pa·s/m³"=>("dyn·s/cm⁵",1e-5),_=>(t.Unit,1d)};
         return scale==1?t:t with{Y=t.Y.Select(v=>v*scale).ToArray(),Unit=unit};
     }
     void ChangeUnits(object sender,RoutedEventArgs e){
@@ -191,7 +213,8 @@ public partial class MainWindow
     {
         const int buckets=1024;
         int n=t.Y.Length;
-        if(n<=4096)return t;
+        // A peak envelope can shift the precise beat of a held load change.
+        if(n<=4096||t.Hold)return t;
         if(previews.TryGetValue(t,out var hit))return hit;
         double[] x=new double[buckets*2+2],y=new double[x.Length];
         int count=0;
@@ -242,7 +265,7 @@ public partial class MainWindow
             ResetButton.IsEnabled=curves.Count>1;
             CompareRun.IsEnabled=curves.Count<Waveforms.Limit;
         }
-        Chart.Plot.Clear();
+        ClearLines();
         Trace[] visible;
         try { visible=curves.Select(t=>ConvertDisplay(Preview(t))).ToArray(); }
         catch (InvalidDataException ex) { ResultSummary.Text=ex.Message; Chart.Refresh(); return; }
@@ -250,15 +273,18 @@ public partial class MainWindow
         foreach (var trace in visible)
         {
             var line=Chart.Plot.Add.Scatter(trace.X,trace.Y);
+            if(trace.Hold)line.ConnectStyle=ScottPlot.ConnectStyle.StepHorizontal;
             int suffix=trace.Name.IndexOf(" @ ",StringComparison.Ordinal);
-            line.LegendText=suffix<0 ? trace.Caption : trace.Name[..Math.Min(trace.Name.Length,suffix+25)];
+            line.LegendText=suffix<0 ? trace.Caption : (trace.BedLabel??trace.Name[..suffix])+trace.Name[suffix..Math.Min(trace.Name.Length,suffix+25)];
             line.LineWidth=2;
             line.MarkerSize=trace.X.Length>100 ? 0 : 3;
         }
         Chart.Plot.Legend.FontName="Microsoft YaHei UI";
-        if (curves.Count>1) Chart.Plot.ShowLegend();
+        if (curves.Count>1 && visible.Any(t=>t.Hold))
+            regulationLegend=Chart.Plot.ShowLegend(ScottPlot.Edge.Right);
+        else if (curves.Count>1) Chart.Plot.ShowLegend();
         else Chart.Plot.HideLegend();
-        Chart.Plot.XLabel(displayed.Periodic ? "Phase [s]" : "Time [s]");
+        Chart.Plot.XLabel(displayed.Periodic&&!main.Elapsed ? "Phase [s]" : "Time [s]");
         Chart.Plot.YLabel(main.Unit);
         Chart.Plot.Axes.AutoScale();
         Chart.Refresh();
@@ -328,7 +354,7 @@ public partial class MainWindow
         if (displayed==null || curves.Count==0) return;
         try
         {
-            var dialog=new MeasureDialog(VisibleCurves(),displayed.Periodic,ResultSource.Text) { Owner=this };
+            var dialog=new MeasureDialog(VisibleCurves(),displayed.Periodic&&!curves[0].Elapsed,ResultSource.Text) { Owner=this };
             dialog.ShowDialog();
         }
         catch (Exception ex) { Message(ex.Message,true); }
@@ -371,7 +397,7 @@ public partial class MainWindow
                 selection=selection.Select(t=>t.Name.Contains(" @ ") ? t :
                     Analysis.WithSource(t,source)).ToArray();
             }
-            bool periodic=displayed.Periodic;
+            bool periodic=displayed.Periodic&&!curves[0].Elapsed;
             await Task.Run(()=>Waveforms.Export(path,periodic,selection,job.Token),job.Token);
             Message($"已导出 {selection.Length} 条曲线   {path}");
         }

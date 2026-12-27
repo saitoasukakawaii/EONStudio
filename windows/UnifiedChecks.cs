@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using static EONStudio.CanvasStudy;
 
@@ -7,17 +8,38 @@ namespace EONStudio;
 
 public partial class MainWindow
 {
+    static void CheckZeroSummary(string key,JsonObject config,bool snapshot,JsonObject summary){
+        if(key is "cuff_arm" or "cuff_wrist"){
+            Check(summary["mode"]?.ToString()=="cuff_transient"&&summary["duration_s"]!.GetValue<double>()==8&&
+                Math.Abs(summary["volume_max_residual_ml"]!.GetValue<double>())<1e-7,"cuff duration or volume balance");
+            return;
+        }
+        if(snapshot){
+            Check(config["min_cycles"]!.GetValue<int>()==11&&config["max_cycles"]!.GetValue<int>()==11&&
+                config["steps_per_cycle"]!.GetValue<int>()==10000&&summary["cycles"]!.GetValue<int>()==11,
+                "KS reference must preserve the original beat 11");
+            return;
+        }
+        int required=config["stable_cycles"]?.GetValue<int>()??1;
+        if(key is "ks_simple" or "ks_full")Check(required==3&&config["tol"]!.GetValue<double>()==.001,"KS periodic settings");
+        Check(summary["converged"]!.GetValue<bool>()&&summary["stable_cycles"]!.GetValue<int>()>=required&&
+            summary["beat_error"]!.GetValue<double>()<=config["tol"]!.GetValue<double>(),
+            $"periodic convergence failed at beat {summary["cycles"]}, error {summary["beat_error"]} ({summary["beat_error_channel"]})");
+    }
+
     async Task CheckUnified(string folder,Func<FrameworkElement,string,Task> capture){
         var root=Path.Combine(folder,"unified");
         Directory.CreateDirectory(root);
         var errors=new List<string>();
-        foreach(var (key,config) in ZeroModels.Examples){
+        foreach(var (key,config,snapshot) in ZeroModels.Presets()){
             try{
-                var g=ZeroModels.Import(config!.AsObject());var restored=Graph.Restore(g.Export());
+                var g=ZeroModels.Import(config);var restored=Graph.Restore(g.Export());
                 var cfg=ZeroSolver.Compile(restored);
-                if(Environment.GetEnvironmentVariable("EON_ALL_MODELS")=="1"||key is "cuff_arm" or "cuff_wrist" or "R_R" or "ph4" or "mynard" or "regazzoni"){
-                    var result=await Task.Run(()=>ZeroSolver.Run(cfg,restored.Export(),Path.Combine(root,"sample-"+key),default));
+                if(Environment.GetEnvironmentVariable("EON_ALL_MODELS")=="1"||snapshot||key is "ks_simple" or "ks_full" or "cuff_arm" or "cuff_wrist" or "R_R" or "ph4" or "mynard" or "regazzoni"){
+                    var dir=Path.Combine(root,"sample-"+key);
+                    var result=await Task.Run(()=>ZeroSolver.Run(cfg,restored.Export(),dir,default));
                     Check(result.Traces.Count>0,"missing results");
+                    CheckZeroSummary(key,cfg,snapshot,JsonNode.Parse(File.ReadAllBytes(Path.Combine(dir,"summary.json")))!.AsObject());
                     if(key=="cuff_arm"){
                         LoadGraph(restored,null);FitLater();await capture((FrameworkElement)Content,"cuff-canvas");
                         Check(result.Traces.Any(t=>t.Name=="cuff_mmhg"),"missing cuff pressure");

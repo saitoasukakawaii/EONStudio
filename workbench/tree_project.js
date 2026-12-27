@@ -99,8 +99,17 @@ export function presetTrial(node,spec,rho){
         if(!v.outletType)continue;
         const law=spec.outlets[v.label];
         if(!law)throw Error("未找到预设出口 "+v.label);
+        const load=terminalLoad(v,law,rho);
+        let base=v.Pd;
+        if(spec.sstReference && law.kind==="singleTree"){
+            // Convert the legacy SST pressure datum only at import. Saved
+            // trials and edited Pout values are already in the solver frame.
+            base=v.Pext+v.Pd;
+            load.params.Pa0=base;
+            load.params.Pout+=base;
+        }
         states.set(v.label+".out",{unit:"Pa",method:"linear",harmonics:1,auto:true,
-            text:"time_s,value\n0,"+v.Pd+"\n"+duration+","+v.Pd,load:terminalLoad(v,law,rho)});
+            text:"time_s,value\n0,"+base+"\n"+duration+","+base,load});
     }
     if(states.size!==1+Object.keys(spec.outlets).length||!states.has(inlet+".in"))
         throw Error("已修改端口，无法匹配原动脉树边界");

@@ -13,5 +13,6 @@ for(const [type,spec] of Object.entries(treeDefaults)){
     const node=arterialTree(type+"_1",0,0,settings,catalog,type);
     const {workspace,trials}=treeExample(node);
     trees[type]={title:modules[type],settings:workspace.settings,config:node.params.config,trial:trials[0]};
+    if(spec.dcMatch)trees[type].dcMatch=spec.dcMatch;
 }
 writeFileSync(join(engine,"native-trees.json"),JSON.stringify({trees,outlets}));

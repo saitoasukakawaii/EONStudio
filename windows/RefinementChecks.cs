@@ -19,7 +19,7 @@ public partial class MainWindow
         async Task<Result> Solve(Graph g,string id){
             var plan=MixedDrivers.Compile(g);
             string path=Path.Combine(folder,id);
-            var result=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan.Model,path,false,(_,_)=>{},default,plan.Drivers,plan.Editor));
+            var result=await Task.Run(()=>Runner.Run(RuntimeFiles.Bundled,plan,path,false,(_,_)=>{},default));
             Check(result?.Steps is {Rejected:>0,Worst:<=1} v&&v.Min<v.Max*.8&&RunArchive.Open(path,default).Steps==v,"adaptive intervals "+id);
             return result!;
         }

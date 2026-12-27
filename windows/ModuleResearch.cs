@@ -10,6 +10,8 @@ namespace EONStudio;
 public partial class ModuleDialog
 {
     static readonly ModeInfo[] Studies=[
+        new("liang-fig5","Liang 2012    图 5 · 端压对照","EONCardio1D","用开放端读图重建射血入口。两组使用相同入口，全反射端未参与入口拟合。各算 6 拍，比较末拍压力与最后三次周期间变化。"),
+        new("liang-hold","Liang 2013    图 7c · 55 拍校准对照","EONCardioCoupling","固定协议，使用图 7c 校准过的模型。31 秒起加载，比较第 55 拍的袖带振荡与数字化曲线，检查最后三次周期间变化。计算约需数十分钟，可取消。"),
         new("branch","袖带与下游分叉响应","EONCardio1D","比较正常传压和零传压下的总压差。阈值时差受网格和采样影响。"),
         new("heart-loss","心脏与狭窄闭环","EONWaveAnalysis","55 段动脉第 5 段加入狭窄压降，双向联算 20 拍。"),
         new("lesion","病变与直管对照","EONWaveAnalysis","同一入口和 RCR 负载。中心面积比小于 100% 为狭窄，大于 100% 为扩张。入口 CSV 为 t,q_m3_s。"),

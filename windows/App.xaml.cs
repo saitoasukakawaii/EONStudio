@@ -93,6 +93,18 @@ public partial class App : Application
                 return;
             }
             var window = new MainWindow();
+            if(e.Args is ["--closed-loop-check",var circulation]){
+                window.Show();
+                await window.CheckClosedLoop(Path.GetFullPath(circulation));
+                Shutdown(0);
+                return;
+            }
+            if(e.Args is ["--regulation-check",var controls]){
+                window.Show();
+                await window.CheckRegulation(Path.GetFullPath(controls));
+                Shutdown(0);
+                return;
+            }
             if(e.Args is ["--workflow-check",var workflow]){
                 window.Show();
                 await window.CheckWorkflow(Path.GetFullPath(workflow));
@@ -105,8 +117,10 @@ public partial class App : Application
                 Shutdown(0);
                 return;
             }
-            if(e.Args is ["--native-joint",var sample]&&sample is "series" or "pairedMultiWK" or "pairedTree" or "loop" or "jointLoop" or "avWK" or "avTree" or "avFork")window.LoadJoint(sample);
-            else if(e.Args is ["--native-tree",var preset]&&TreeModel.Trees[preset]!=null)window.LoadTreeSample(preset);
+            if(e.Args is ["--native-joint",var sample]&&sample is "series" or "pairedMultiWK" or "pairedTree" or
+                "loop" or "jointLoop" or "avWK" or "avTree" or "avFork" or
+                "heartRegulated" or "heartControl" or "heartSlow" or "heartEvery")window.LoadJoint(sample);
+            else if(e.Args is ["--native-tree",var preset]&&(TreeModel.Trees[preset]!=null||preset=="RegulatedOutlets"))window.LoadTreeSample(preset);
             else if(e.Args is ["--native-boundaries"])window.LoadBoundaryExample();
             else if(e.Args.Length==0||e.Args is ["--native"] or ["--workspace","cardio"])window.LoadNativeExample();
             window.Show();
@@ -127,7 +141,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            if (e.Args.Any(arg=>arg is "--aorta-check" or "--axial-check" or "--cta-check" or "--render-check" or "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
+            if (e.Args.Any(arg=>arg is "--closed-loop-check" or "--regulation-check" or "--aorta-check" or "--axial-check" or "--cta-check" or "--render-check" or "--home-check" or "--suite-check" or "--workflow-check" or "--native-check" or "--figure-check" or "--smoke-liang" or "--smoke" or "--smoke-bundle" or "--smoke-mesh")) File.WriteAllText("smoke-error.txt",ex.ToString());
             else MessageBox.Show(ex.Message,"EON Studio");
             Shutdown(1);
         }

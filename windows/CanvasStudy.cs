@@ -52,9 +52,27 @@ internal static class CanvasStudy
                 }));
             }
         }
+        void Feedback(string name,JsonObject values,Func<Graph,JsonObject> find){
+            if(!OutletRegulation.Active(values))return;
+            var options=OutletRegulation.Read(values);
+            void Register(string key,double initial,string unit,string domain){
+                result.Add(new(name+"/regulation",key,initial,unit,domain,(m,x)=>{
+                    var parameters=find(m);
+                    var edit=parameters["regulation"]!.DeepClone().AsObject();
+                    edit[key]=x;
+                    var data=new JsonObject{["regulation"]=edit};
+                    OutletRegulation.Read(data).Interval(BoundaryPorts.Period(m));
+                    parameters["regulation"]=edit.DeepClone();
+                }));
+            }
+            Register("tau",options.Tau,"s","positive");
+            Register("gain",options.Gain,"1","nonnegative");
+            if(options.ReferenceFlow>0)Register("referenceFlow",options.ReferenceFlow,"m³/s","positive");
+        }
         void Load(string name,string kind,JsonObject values,Func<Graph,JsonObject> find){
             var meta=schema["outlets"]?[kind];
             Add(name,values,meta?["fields"],find);
+            Feedback(name,values,find);
             foreach(var (key,arr) in values.Where(p=>p.Value is JsonArray))
                 foreach(var i in Enumerable.Range(0,arr!.AsArray().Count))
                     if(arr[i] is JsonObject section)
@@ -67,7 +85,8 @@ internal static class CanvasStudy
         foreach(var b in g.Nodes){
             JsonObject Find(Graph m)=>m.Nodes.Single(n=>n.Id==b.Id).Parameters;
             if(!b.IsTree){
-                if(JointNetwork.Pair(b.Kind))Load(b.Id,b.Kind[3..],b.Parameters,Find);
+                if(b.Kind==TerminalBoundary.Kind)Load(b.Id,b.Parameters["kind"]!.ToString(),b.Parameters["params"]!.AsObject(),m=>Find(m)["params"]!.AsObject());
+                else if(JointNetwork.Pair(b.Kind))Load(b.Id,b.Kind[3..],b.Parameters,Find);
                 else Add(b.Id,b.Parameters,ZeroModels.Schema(b.Kind)??schema["mixed"]?[b.Kind]?["fields"],Find,b.Parameters["unit"]?.ToString()??"");
                 continue;
             }
@@ -79,6 +98,8 @@ internal static class CanvasStudy
             }
             var ports=TreeModel.Ports(TreeModel.Vessels(b.Parameters)).ToDictionary(p=>p.Key,p=>p.Name);
             foreach(var (key,state) in TreeModel.States(b.Parameters)){
+                if(state["linkedRcr"] is JsonObject link&&TreeRun.Peers(g,b.Id,ports[key]).Any(p=>p.Id==link["owner"]?.ToString()))
+                    Feedback(b.Id+"/"+key,link,m=>TreeModel.States(Find(m))[key]["linkedRcr"]!.AsObject());
                 if(state["load"] is not JsonObject load||g.Edges.Any(e=>e.A.Label==b.Id+"."+ports[key]||e.B.Label==b.Id+"."+ports[key]))continue;
                 Load(b.Id+"/"+key,load["kind"]!.ToString(),load["params"]!.AsObject(),
                     m=>TreeModel.States(Find(m))[key]["load"]!["params"]!.AsObject());
@@ -100,7 +121,7 @@ internal static class CanvasStudy
             return await ZeroSolver.Run(ZeroSolver.Compile(model),snapshot,dir,token);
         }
         var plan=MixedDrivers.Compile(model);
-        return await Runner.Run(Tools.Load(),plan.Model,dir,false,(_,_)=>{},token,plan.Drivers,plan.Editor)
+        return await Runner.Run(Tools.Load(),plan,dir,false,(_,_)=>{},token)
             ??throw new InvalidDataException("联合求解没有返回结果");
     }
 
@@ -114,7 +135,7 @@ internal static class CanvasStudy
             switch(Metric){
                 case "均值":
                     double area=0;
-                    for(int i=1;i<t.Length;i++)area+=(t[i]-t[i-1])*(y[i-1]+y[i])*.5;
+                    for(int i=1;i<t.Length;i++)area+=(t[i]-t[i-1])*(s.Hold?y[i-1]:(y[i-1]+y[i])*.5);
                     return [area/(t[^1]-t[0])];
                 case "最大值":return [y.Max()];
                 case "最小值":return [y.Min()];
@@ -126,6 +147,7 @@ internal static class CanvasStudy
                         if(i>=0)return y[i];
                         i=~i;
                         if(i==0||i==t.Length)return i==0?y[0]:y[^1];
+                        if(s.Hold)return y[i-1];
                         return y[i-1]+(y[i]-y[i-1])*(x-t[i-1])/(t[i]-t[i-1]);
                     }).ToArray();
             }

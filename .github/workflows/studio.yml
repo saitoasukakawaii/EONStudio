@@ -179,6 +179,7 @@ jobs:
     permissions:
       contents: read
     env:
+      PYTHONUTF8: '1'
       STUDIO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v5
@@ -299,6 +300,7 @@ jobs:
           ninja -C build-mixed-win -t deps > studio-native-headers.txt
           ./build-mixed-win/eon-multiscale.exe --coupling-options-version
           ./build-mixed-win/eon-multiscale.exe --studio-variable-version
+          ./build-mixed-win/eon-multiscale.exe --studio-regulation-version
           g++ -O2 -std=c++20 -fno-fast-math -ffp-contract=off -include cstdint -DYAML_CPP_STATIC_DEFINE -Inative -Icoupling/include -Iupstream-cardio1d/include -Ideps-yaml/include tests/bed_history.cpp -o build-mixed-win/bed-history-test.exe
           ./build-mixed-win/bed-history-test.exe
           g++ -std=c++20 -O2 -fno-fast-math -ffp-contract=off -Inative/smalltree tests/sst_fft.cpp -o build-mixed-win/sst-fft-test.exe
@@ -350,6 +352,10 @@ jobs:
           python -B tests/check_reflected_mixed.py portable/engine
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/check_outlets.py portable/engine
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/check_regulation.py portable/engine
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tests/check_closed_loop.py portable/engine
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tests/check_periodic_sst.py portable/engine/native/HREATS-TFBLAB.exe upstream-cardio1d/input/cca_ST
       - name: Exercise the packaged workbench with real solvers

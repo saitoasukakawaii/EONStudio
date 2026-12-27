@@ -1,0 +1,729 @@
+{
+  "format": "eon-1d-workspace",
+  "version": 1,
+  "workspace": {
+    "version": 2,
+    "nodes": [
+      {
+        "id": "LV",
+        "type": "Chamber",
+        "x": 254,
+        "y": 205,
+        "params": {
+          "Ep": 0.065,
+          "Ea": 2.36,
+          "Vinit": 124,
+          "V0": 8,
+          "activation": "liang_ventricle"
+        }
+      },
+      {
+        "id": "LA",
+        "type": "Chamber",
+        "x": 29,
+        "y": 442,
+        "params": {
+          "Ep": 0.13,
+          "Ea": 0.16,
+          "Vinit": 43,
+          "V0": 10,
+          "activation": "liang_atrium"
+        }
+      },
+      {
+        "id": "RV",
+        "type": "Chamber",
+        "x": 1154,
+        "y": 683,
+        "params": {
+          "Ep": 0.035,
+          "Ea": 0.69,
+          "Vinit": 106,
+          "V0": 12,
+          "activation": "liang_ventricle"
+        }
+      },
+      {
+        "id": "RA",
+        "type": "Chamber",
+        "x": 1604,
+        "y": 683,
+        "params": {
+          "Ep": 0.085,
+          "Ea": 0.14,
+          "Vinit": 33,
+          "V0": 12,
+          "activation": "liang_atrium"
+        }
+      },
+      {
+        "id": "Root",
+        "type": "C",
+        "x": 692,
+        "y": 205,
+        "params": {
+          "C": 1.25,
+          "Vinit": 142.25,
+          "V0": 36
+        }
+      },
+      {
+        "id": "Cava",
+        "type": "C",
+        "x": 2054,
+        "y": 683,
+        "params": {
+          "C": 55,
+          "Vinit": 2611.25,
+          "V0": 2350
+        }
+      },
+      {
+        "id": "PulmA",
+        "type": "C",
+        "x": 704,
+        "y": 683,
+        "params": {
+          "C": 5.5,
+          "Vinit": 177,
+          "V0": 100
+        }
+      },
+      {
+        "id": "PulmV",
+        "type": "C",
+        "x": 254,
+        "y": 683,
+        "params": {
+          "C": 15,
+          "Vinit": 325,
+          "V0": 175
+        }
+      },
+      {
+        "id": "AV",
+        "type": "Valve",
+        "x": 473,
+        "y": 205,
+        "params": {
+          "R": 0.023
+        }
+      },
+      {
+        "id": "MV",
+        "type": "Valve",
+        "x": 29,
+        "y": 205,
+        "params": {
+          "R": 0.011
+        }
+      },
+      {
+        "id": "TV",
+        "type": "Valve",
+        "x": 1379,
+        "y": 683,
+        "params": {
+          "R": 0.011
+        }
+      },
+      {
+        "id": "PV",
+        "type": "Valve",
+        "x": 929,
+        "y": 683,
+        "params": {
+          "R": 0.015
+        }
+      },
+      {
+        "id": "Lungs",
+        "type": "R",
+        "x": 479,
+        "y": 683,
+        "params": {
+          "R": 0.077
+        }
+      },
+      {
+        "id": "PVReturn",
+        "type": "R",
+        "x": 29,
+        "y": 683,
+        "params": {
+          "R": 0.018
+        }
+      },
+      {
+        "id": "Filling",
+        "type": "R",
+        "x": 1829,
+        "y": 683,
+        "params": {
+          "R": 0.02
+        }
+      },
+      {
+        "id": "RootLoss",
+        "type": "R",
+        "x": 911,
+        "y": 205,
+        "params": {
+          "R": 0.025
+        }
+      },
+      {
+        "id": "Arterial",
+        "type": "Network1D",
+        "x": 1130,
+        "y": 182,
+        "params": {
+          "config": {
+            "network": [
+              {
+                "label": "artery",
+                "sn": 1,
+                "tn": 2,
+                "L": 0.16,
+                "M": 6,
+                "R0": 0.012,
+                "E": 460000,
+                "h0": 0.00135,
+                "Pd": 11332.402930275,
+                "inlet": "external"
+              },
+              {
+                "label": "branch3",
+                "sn": 2,
+                "tn": 3,
+                "L": 0.21,
+                "M": 6,
+                "R0": 0.008,
+                "E": 460000,
+                "h0": 0.00095,
+                "Pd": 11332.402930275,
+                "outletType": "external"
+              },
+              {
+                "label": "branch4",
+                "sn": 2,
+                "tn": 4,
+                "L": 0.21,
+                "M": 6,
+                "R0": 0.008,
+                "E": 460000,
+                "h0": 0.00095,
+                "Pd": 11332.402930275,
+                "outletType": "external"
+              }
+            ],
+            "solver": {
+              "couplingConservativeJunctions": true
+            }
+          }
+        }
+      },
+      {
+        "id": "WK",
+        "type": "BC_pairedMultiWK",
+        "x": 1480,
+        "y": 67,
+        "params": {
+          "Rp": 9999179.056125,
+          "Rv": 7332731.307825,
+          "Ctotal": 8.25067733430222e-9,
+          "sections": [
+            {
+              "R": 257312207.71095002,
+              "C": 2.3251908851215344e-9,
+              "I": 0,
+              "wa": 1,
+              "wv": 0,
+              "parallel": false
+            }
+          ],
+          "Pa0": 11199.080542860002,
+          "Pv0": 853.2632794560001,
+          "regulation": {
+            "enabled": true,
+            "tau": 48,
+            "referenceFlow": 0.000025,
+            "gain": 0.22,
+            "pulsatility": true,
+            "updateCycles": 0,
+            "radiusTolerance": 0.000001
+          }
+        }
+      },
+      {
+        "id": "VenaWK",
+        "type": "Network1D",
+        "x": 1710,
+        "y": 57,
+        "params": {
+          "config": {
+            "network": [
+              {
+                "label": "vein",
+                "sn": 1,
+                "tn": 2,
+                "L": 0.17,
+                "M": 6,
+                "R0": 0.0095,
+                "E": 160000,
+                "h0": 0.00085,
+                "Pd": 0,
+                "vesselType": "vein",
+                "Pext": 0,
+                "Pinit": 853.2632794560001,
+                "inlet": "external",
+                "outletType": "external"
+              }
+            ],
+            "solver": {
+              "couplingConservativeJunctions": true
+            }
+          }
+        }
+      },
+      {
+        "id": "DrainWK",
+        "type": "R",
+        "x": 2050,
+        "y": 67,
+        "params": {
+          "R": 0.021
+        }
+      },
+      {
+        "id": "Tree",
+        "type": "BC_pairedTree",
+        "x": 1480,
+        "y": 351,
+        "params": {
+          "root": 0.00237,
+          "cutoff": 0.0003,
+          "expo": 2.76,
+          "asym": 0.41,
+          "Pa0": 11199.080542860002,
+          "Pv0": 853.2632794560001,
+          "arterialEhR": 62000,
+          "venousEhR": 30000,
+          "strictMinimum": false,
+          "regulation": {
+            "enabled": true,
+            "tau": 64,
+            "referenceFlow": 0.000062,
+            "gain": 0.18,
+            "pulsatility": false,
+            "updateCycles": 0,
+            "radiusTolerance": 0.000001
+          }
+        }
+      },
+      {
+        "id": "VenaTree",
+        "type": "Network1D",
+        "x": 1710,
+        "y": 341,
+        "params": {
+          "config": {
+            "network": [
+              {
+                "label": "vein",
+                "sn": 1,
+                "tn": 2,
+                "L": 0.17,
+                "M": 6,
+                "R0": 0.0095,
+                "E": 160000,
+                "h0": 0.00085,
+                "Pd": 0,
+                "vesselType": "vein",
+                "Pext": 0,
+                "Pinit": 853.2632794560001,
+                "inlet": "external",
+                "outletType": "external"
+              }
+            ],
+            "solver": {
+              "couplingConservativeJunctions": true
+            }
+          }
+        }
+      },
+      {
+        "id": "DrainTree",
+        "type": "R",
+        "x": 2050,
+        "y": 351,
+        "params": {
+          "R": 0.021
+        }
+      }
+    ],
+    "edges": [
+      {
+        "a": {
+          "node": "LV",
+          "port": "p"
+        },
+        "b": {
+          "node": "AV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "AV",
+          "port": "out"
+        },
+        "b": {
+          "node": "Root",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "LA",
+          "port": "p"
+        },
+        "b": {
+          "node": "MV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "MV",
+          "port": "out"
+        },
+        "b": {
+          "node": "LV",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "RA",
+          "port": "p"
+        },
+        "b": {
+          "node": "TV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "TV",
+          "port": "out"
+        },
+        "b": {
+          "node": "RV",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "RV",
+          "port": "p"
+        },
+        "b": {
+          "node": "PV",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "PV",
+          "port": "out"
+        },
+        "b": {
+          "node": "PulmA",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "PulmA",
+          "port": "p"
+        },
+        "b": {
+          "node": "Lungs",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "Lungs",
+          "port": "out"
+        },
+        "b": {
+          "node": "PulmV",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "PulmV",
+          "port": "p"
+        },
+        "b": {
+          "node": "PVReturn",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "PVReturn",
+          "port": "out"
+        },
+        "b": {
+          "node": "LA",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "Cava",
+          "port": "p"
+        },
+        "b": {
+          "node": "Filling",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "Filling",
+          "port": "out"
+        },
+        "b": {
+          "node": "RA",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "Root",
+          "port": "p"
+        },
+        "b": {
+          "node": "RootLoss",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "RootLoss",
+          "port": "out"
+        },
+        "b": {
+          "node": "Arterial",
+          "port": "n1"
+        }
+      },
+      {
+        "a": {
+          "node": "Arterial",
+          "port": "n3"
+        },
+        "b": {
+          "node": "WK",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "WK",
+          "port": "out"
+        },
+        "b": {
+          "node": "VenaWK",
+          "port": "n1"
+        }
+      },
+      {
+        "a": {
+          "node": "VenaWK",
+          "port": "n2"
+        },
+        "b": {
+          "node": "DrainWK",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "DrainWK",
+          "port": "out"
+        },
+        "b": {
+          "node": "Cava",
+          "port": "p"
+        }
+      },
+      {
+        "a": {
+          "node": "Arterial",
+          "port": "n4"
+        },
+        "b": {
+          "node": "Tree",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "Tree",
+          "port": "out"
+        },
+        "b": {
+          "node": "VenaTree",
+          "port": "n1"
+        }
+      },
+      {
+        "a": {
+          "node": "VenaTree",
+          "port": "n2"
+        },
+        "b": {
+          "node": "DrainTree",
+          "port": "in"
+        }
+      },
+      {
+        "a": {
+          "node": "DrainTree",
+          "port": "out"
+        },
+        "b": {
+          "node": "Cava",
+          "port": "p"
+        }
+      }
+    ],
+    "settings": {
+      "hr": 75,
+      "rho": 1060,
+      "mu": 0.004,
+      "duration_s": 32,
+      "macro_dt_s": 0.002,
+      "max_0d_dt_s": 0.002,
+      "cfl": 0.6,
+      "field_stride": 2,
+      "initial_pressure_pa": 11332.402930275,
+      "integrator": "backward_euler",
+      "coupling": {
+        "abs_flow_tol_m3_s": 1e-13,
+        "rel_flow_tol": 1e-9,
+        "max_iterations": 30,
+        "max_backtracks": 16
+      }
+    }
+  },
+  "trials": [
+    {
+      "id": "Arterial",
+      "duration": 0.8,
+      "steps": 400,
+      "maxDt": "",
+      "states": [
+        [
+          "artery.in",
+          {
+            "unit": "mmHg",
+            "method": "linear",
+            "harmonics": 1,
+            "text": "",
+            "repeat": false,
+            "constant": 85
+          }
+        ],
+        [
+          "branch3.out",
+          {
+            "unit": "mmHg",
+            "method": "linear",
+            "harmonics": 1,
+            "text": "",
+            "repeat": false,
+            "constant": 85
+          }
+        ],
+        [
+          "branch4.out",
+          {
+            "unit": "mmHg",
+            "method": "linear",
+            "harmonics": 1,
+            "text": "",
+            "repeat": false,
+            "constant": 85
+          }
+        ]
+      ]
+    },
+    {
+      "id": "VenaWK",
+      "duration": 0.8,
+      "steps": 400,
+      "maxDt": "",
+      "states": [
+        [
+          "vein.in",
+          {
+            "unit": "mmHg",
+            "method": "linear",
+            "harmonics": 1,
+            "text": "",
+            "repeat": false,
+            "constant": 6.4
+          }
+        ],
+        [
+          "vein.out",
+          {
+            "unit": "mmHg",
+            "method": "linear",
+            "harmonics": 1,
+            "text": "",
+            "repeat": false,
+            "constant": 6.4
+          }
+        ]
+      ]
+    },
+    {
+      "id": "VenaTree",
+      "duration": 0.8,
+      "steps": 400,
+      "maxDt": "",
+      "states": [
+        [
+          "vein.in",
+          {
+            "unit": "mmHg",
+            "method": "linear",
+            "harmonics": 1,
+            "text": "",
+            "repeat": false,
+            "constant": 6.4
+          }
+        ],
+        [
+          "vein.out",
+          {
+            "unit": "mmHg",
+            "method": "linear",
+            "harmonics": 1,
+            "text": "",
+            "repeat": false,
+            "constant": 6.4
+          }
+        ]
+      ]
+    }
+  ]
+}

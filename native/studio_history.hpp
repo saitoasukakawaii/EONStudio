@@ -8,12 +8,19 @@ namespace eon::cardio::coupling {
 namespace cq {
 using namespace eon::cardio1d::micro;
 using Weight=Y<double>;
+enum class Transfer { paired, admittance, impedance };
+inline Y<Complex> response(const Tree& tree,Complex s,Transfer kind){
+    if(kind==Transfer::paired)return tree.paired(s);
+    auto z=tree.impedance(s);
+    return {kind==Transfer::impedance?z:1./z,0.,0.};
+}
 inline double norm(Weight y){return std::max({std::abs(y.aa),std::abs(y.av),std::abs(y.vv)});}
 
 // Coefficients of Y((1-z)/(tau*(1+beta*z))). Real symmetry halves the
 // number of tree evaluations. Reuse the even samples when doubling the grid.
 inline std::vector<Weight> spectrum(const Tree& tree,double tau,double beta,
-                                    std::vector<Y<Complex>>& samples,std::size_t n){
+                                    std::vector<Y<Complex>>& samples,std::size_t n,
+                                    Transfer kind=Transfer::paired){
     if(!samples.empty()){
         if(samples.size()!=n/4+1)throw std::logic_error("CQ refinement order");
         samples.resize(n/2+1);
@@ -24,7 +31,7 @@ inline std::vector<Weight> spectrum(const Tree& tree,double tau,double beta,
     for(std::size_t j=refine?1:0;j<=n/2;j+=refine?2:1){
         const auto z=std::polar(1.,2*pi*j/n);
         const auto s=(1.-z)/(tau*(1.+beta*z));
-        samples[j]=tree.paired(s);
+        samples[j]=response(tree,s,kind);
     }
     std::vector<Weight> coefficients(n);
     std::vector<Complex> x(n);
@@ -62,17 +69,19 @@ inline std::vector<Weight> spectrum(const Tree& tree,double tau,double beta,
 // interpolated when the next step changes.
 struct Kernel {
     double tau,beta,floor,dc;
+    Transfer kind;
     std::vector<Weight> weights;
-    Kernel(const Tree& tree,double nominal){
+    Kernel(const Tree& tree,double nominal,Transfer form=Transfer::paired):kind(form){
         floor=nominal/16.;
         tau=std::max(floor,std::sqrt(.005*nominal));
         beta=1.-floor/tau;
-        dc=tree.paired(0.).aa.real();
+        dc=kind==Transfer::paired?tree.paired(0.).aa.real():1./tree.impedance(0.).real();
+        if(!positive(dc))throw std::invalid_argument("Invalid tree conductance");
         std::vector<Y<Complex>> samples;
         // Empirical tail check plus independent evaluations of the
         // zeroth CQ coefficient on the admissible range of step sizes.
         for(std::size_t n=256;n<=32768;n*=2){
-            auto w=spectrum(tree,tau,beta,samples,n);
+            auto w=spectrum(tree,tau,beta,samples,n,kind);
             double total=0,tail=0;
             for(auto y:w)total+=norm(y);
             if(!positive(total))throw std::invalid_argument("Invalid structured tree response");
@@ -82,7 +91,7 @@ struct Kernel {
             weights.assign(w.begin(),w.begin()+k);
             bool good=true;
             for(double d:{0.,1./nominal,2./nominal,4./nominal,8./nominal,16./nominal}){
-                const auto exact=tree.paired(d);
+                const auto exact=response(tree,d,kind);
                 const auto approx=evaluate((1.-tau*d)/(1.+beta*tau*d));
                 const auto err=norm({approx.aa-exact.aa.real(),approx.av-exact.av.real(),approx.vv-exact.vv.real()});
                 good=good&&err<5e-10*total;
@@ -105,13 +114,24 @@ class History {
     std::shared_ptr<const std::vector<Pair>> modes;
     Pair base;
 public:
-    History(const Tree& tree,Pair initial,double nominal):
-        kernel(std::make_shared<Kernel>(tree,nominal)),
+    History(const Tree& tree,Pair initial,double nominal,Transfer form=Transfer::paired):
+        kernel(std::make_shared<Kernel>(tree,nominal,form)),
         modes(std::make_shared<std::vector<Pair>>(kernel->weights.size())),base(initial){}
     std::size_t size()const{return kernel->weights.size();}
     std::size_t bytes()const{return sizeof(Kernel)+kernel->weights.capacity()*sizeof(Weight)+modes->capacity()*sizeof(Pair);}
     Weight admittance(double h)const{
-        return kernel->evaluate((h-kernel->tau)/(h+kernel->beta*kernel->tau));
+        auto y=kernel->evaluate((h-kernel->tau)/(h+kernel->beta*kernel->tau));
+        if(kernel->kind==Transfer::impedance)y.aa=1./y.aa;
+        return y;
+    }
+    // The rational basis depends on the step grid, not the geometry. A
+    // pressure-driven history with enough modes survives a radius change
+    // exactly. A larger basis or a flow-driven Z history needs causal replay.
+    bool inherit(const History& old){
+        if(kernel->kind==Transfer::impedance||old.kernel->kind!=kernel->kind||
+           kernel->tau!=old.kernel->tau||kernel->beta!=old.kernel->beta||old.size()<size())return false;
+        modes=old.modes;
+        return true;
     }
     Pair advance(double h,Pair p){
         const auto& k=*kernel;
@@ -120,6 +140,8 @@ public:
         Pair u{p.a-base.a,p.v-base.v};
         const double steady=k.dc*(base.a-base.v);
         Pair q{steady,-steady};
+        if(k.kind!=Transfer::paired)q.v=0.;
+        if(k.kind==Transfer::impedance){u={};q.a=0.;}
         const double inv=1./(h+k.beta*k.tau),a=(h-k.tau)*inv,b=k.tau*inv,c=k.beta*b;
         for(std::size_t j=0;j<size();++j){
             if(j){
@@ -130,6 +152,14 @@ public:
             const auto& w=k.weights[j];
             q.a+=w.aa*u.a+w.av*u.v;
             q.v+=w.av*u.a+w.vv*u.v;
+        }
+        if(k.kind==Transfer::impedance){
+            // First pass computed the pressure bias with zero new flow.
+            // Solve for q' and restore each mode's current contribution.
+            const double delta=(p.a-base.a-q.a)*admittance(h).aa;
+            double value=delta;
+            for(auto& mode:*next){mode.a+=value;value*=a;}
+            q.a=steady+delta;
         }
         modes=std::move(next);
         return q;

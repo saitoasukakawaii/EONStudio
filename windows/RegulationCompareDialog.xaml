@@ -1,0 +1,93 @@
+<Window x:Class="EONStudio.RegulationCompareDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+ Title="末梢调节对照   ·   EONStudio" Width="1160" Height="732" MinWidth="925" MinHeight="560"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI, Microsoft YaHei UI"
+ Background="#F4F7FB" Foreground="#152C48" FontSize="13">
+ <Window.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="NativeTheme.xaml"/></ResourceDictionary.MergedDictionaries>
+   <Style x:Key="Paper" TargetType="Border">
+    <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#DFE6F0"/>
+    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="14"/>
+   </Style>
+  </ResourceDictionary>
+ </Window.Resources>
+ <Border Padding="20,16" Background="#F4F7FB">
+ <DockPanel>
+  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,15">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+    <Button Content="导出逐拍 CSV" Style="{StaticResource Primary}" Click="SaveTable"/>
+    <Button Content="关闭" IsCancel="True" Margin="8,0,0,0"/>
+   </StackPanel>
+   <StackPanel>
+    <TextBlock Text="末梢调节对照" FontSize="22" FontWeight="SemiBold"/>
+    <TextBlock Name="Meta" Foreground="#506680" Margin="0,4,0,0"/>
+   </StackPanel>
+  </DockPanel>
+  <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+   <TextBlock Name="Balance" Foreground="#3B5575" FontSize="12" TextWrapping="Wrap"/>
+   <TextBlock Name="Source" Foreground="#657894" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+  </StackPanel>
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="405"/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Border Style="{StaticResource Paper}" Padding="12,14,12,8">
+    <DockPanel>
+     <StackPanel DockPanel.Dock="Top">
+      <TextBlock Text="末个完整心拍的均值" FontSize="16" FontWeight="SemiBold"/>
+      <TextBlock Text="选择一行查看波形。差值为开启减关闭。" Foreground="#506680" FontSize="12" Margin="0,4,0,12"/>
+     </StackPanel>
+     <TextBlock Name="Method" DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="#506680" FontSize="12" LineHeight="19" Margin="2,10,2,2"/>
+     <DataGrid Name="Signals" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+      CanUserResizeRows="False" CanUserSortColumns="False" SelectionMode="Single" SelectionUnit="FullRow"
+      BorderThickness="0" Background="White" Foreground="#193451" RowHeight="32" FontSize="12"
+      HeadersVisibility="Column" ColumnHeaderHeight="30" GridLinesVisibility="Horizontal"
+      HorizontalGridLinesBrush="#EDF1F7" SelectionChanged="SelectSignal">
+      <DataGrid.Resources>
+       <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#E3F2F2"/>
+       <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#00655E"/>
+       <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#D8F0EC"/>
+       <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#00655E"/>
+       <Style TargetType="DataGridColumnHeader">
+        <Setter Property="Background" Value="#F1F5FA"/><Setter Property="Foreground" Value="#425E7B"/>
+        <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="3"/>
+       </Style>
+       <Style TargetType="DataGridCell">
+        <Setter Property="Padding" Value="2"/><Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+       </Style>
+      </DataGrid.Resources>
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="通道与单位" Binding="{Binding Metric}" Width="*"/>
+       <DataGridTextColumn Header="关闭" Binding="{Binding Control,StringFormat=F3}" Width="64"/>
+       <DataGridTextColumn Header="开启" Binding="{Binding Active,StringFormat=F3}" Width="64"/>
+       <DataGridTextColumn Header="差值" Binding="{Binding Change}" Width="65"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="2" Style="{StaticResource Paper}">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="3,0,5,12">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+       <Rectangle Fill="#7B8CA8" Width="20" Height="3"/><TextBlock Text="关闭" Margin="6,0,18,0"/>
+       <Rectangle Fill="#008779" Width="20" Height="3"/><TextBlock Text="开启" Margin="6,0,0,0"/>
+      </StackPanel>
+      <TextBlock Name="Metric" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     </DockPanel>
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <TextBlock Name="LastTitle" Margin="3,0,0,0" Foreground="#365171"/>
+      <plot:WpfPlot Name="Last" Grid.Row="1" Margin="0,4,0,8"/>
+      <TextBlock Grid.Row="2" Text="逐拍均值" Margin="3,4,0,0" Foreground="#365171"/>
+      <plot:WpfPlot Name="Trend" Grid.Row="3" Margin="0,4,0,0"/>
+     </Grid>
+    </DockPanel>
+   </Border>
+  </Grid>
+ </DockPanel>
+ </Border>
+</Window>

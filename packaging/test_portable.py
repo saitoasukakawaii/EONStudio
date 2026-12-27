@@ -29,6 +29,23 @@ def test(archive, evidence):
         if forbidden or "webview2" in (root/"EONStudio.deps.json").read_text(encoding="utf-8-sig").lower():
             raise ValueError(f"Unexpected browser assets in Windows package: {forbidden}")
         env["LOCALAPPDATA"]=tmp
+        check_dir=Path(tmp)/"peripheral-outlets"
+        regulation=subprocess.run([str(root/"EONStudio.exe"),"--regulation-check",str(check_dir)],
+                                  env=env,cwd=tmp,timeout=300)
+        if regulation.returncode or not (check_dir/"passed.txt").is_file():
+            error=Path(tmp)/"smoke-error.txt"
+            raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else
+                               f"Packaged outlet check failed ({regulation.returncode})")
+        (evidence/"outlet-check.txt").write_bytes((check_dir/"checks.txt").read_bytes())
+        loop=Path(tmp)/"heart-tree"
+        result=subprocess.run([str(root/"EONStudio.exe"),"--closed-loop-check",str(loop)],
+                              env=env,cwd=tmp,timeout=900)
+        if result.returncode or not (loop/"passed.txt").is_file():
+            error=Path(tmp)/"smoke-error.txt"
+            raise RuntimeError(error.read_text(encoding="utf-8-sig") if error.exists() else
+                               f"Packaged heart–tree check failed ({result.returncode})")
+        (evidence/"closed-loop-check.txt").write_bytes((loop/"checks.txt").read_bytes())
+        (evidence/"paired-beats.csv").write_bytes((loop/"逐拍对照.csv").read_bytes())
         host = subprocess.run([str(root / "EONStudio.exe"), "--native-check", str(Path(tmp)/"native-check")],
                               env={**env,"EON_UNIFIED_ONLY":"1"}, cwd=tmp,timeout=360)
         if host.returncode:

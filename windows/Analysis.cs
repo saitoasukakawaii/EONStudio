@@ -16,6 +16,8 @@ internal static class Analysis
             "m³" => ("mL",1e6),
             "m²" => ("mm²",1e6),
             "m/s" => ("cm/s",100d),
+            "Pa·s/m³" => ("mmHg·s/mL",1.0/133.322387415e6),
+            "次" or "1" => (trace.Unit,1d),
             _ => throw new InvalidDataException("无法转换未知单位 "+trace.Unit)
         };
         var values=trace.Y.Select(y=>y*factor).ToArray();
@@ -114,7 +116,7 @@ internal sealed partial class Profiles
         if (fields.ReadLine()!="channel,domain,object,cell,x_m")
             throw new InvalidDataException("周期坐标表头无效");
         Dictionary<string,string[]> rows=[];
-        foreach (var trace in result.Traces)
+        foreach (var trace in result.Traces.Where(t=>!t.Elapsed))
         {
             token.ThrowIfCancellationRequested();
             var row=(fields.ReadLine()??"").Split(',');

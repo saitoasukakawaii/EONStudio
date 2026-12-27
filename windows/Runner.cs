@@ -30,15 +30,21 @@ internal record Tools(string Python, string Compiler, string Solver)
 
 internal static class Runner
 {
+    public static Task<Result?> Run(Tools tools,MixedPlan plan,string dir,bool compileOnly,
+        Action<bool,string> report,CancellationToken token)=>
+        Run(tools,plan.Model,dir,compileOnly,report,token,plan.Drivers,plan.Editor,plan.Regulation,plan.Monitor);
+
     public static async Task<Result?> Run(Tools tools, byte[] input, string dir, bool compileOnly,
-        Action<bool,string> report, CancellationToken token,JsonArray? drivers=null,byte[]? editor=null)
+        Action<bool,string> report, CancellationToken token,JsonArray? drivers=null,byte[]? editor=null,JsonArray? regulation=null,bool monitor=false)
     {
         var timer=Stopwatch.StartNew();
         Project.Check(input, true);
         var graph=JsonNode.Parse(input)!;
         var requested=graph["settings"];
-        var beds=graph["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString() is "BC_pairedTree" or "BC_pairedMultiWK")
-            .ToDictionary(n=>n!["id"]!.ToString(),n=>n!["type"]!.ToString()[3..]);
+        var beds=graph["nodes"]!.AsArray().Where(n=>n!["type"]!.ToString() is "BC_pairedTree" or "BC_pairedMultiWK" or TerminalBoundary.Kind)
+            .ToDictionary(n=>n!["id"]!.ToString(),n=>n!["type"]!.ToString()==TerminalBoundary.Kind?
+                n["params"]!["kind"]!.ToString():n["type"]!.ToString()[3..]);
+        bool needsFeedback=regulation is {Count:>0}||beds.Values.Any(kind=>!kind.StartsWith("paired",StringComparison.Ordinal));
         Directory.CreateDirectory(dir);
         RunArchive.Begin(dir);
         await File.WriteAllBytesAsync(Path.Combine(dir,"input.eon"),input,token);
@@ -112,7 +118,7 @@ internal static class Runner
             var solver=tools.Solver;
             if(editor!=null)await File.WriteAllBytesAsync(Path.Combine(dir,"editor.eon"),editor,token);
             bool variable=requested?["adaptive"]!=null||requested?["study_substeps"]!=null;
-            if(variable||beds.Count!=0||drivers is {Count:>0}){
+            if(variable||beds.Count!=0||drivers is {Count:>0}||needsFeedback){
                 if(tools.Solver==bundled.Solver){
                     var dedicated=Path.Combine(RuntimeFiles.Root,"native","eon-driven.exe");
                     if(File.Exists(dedicated)){
@@ -121,6 +127,8 @@ internal static class Runner
                         solver=dedicated;
                     }
                 }
+                if(needsFeedback&&await Execute(solver,"--studio-regulation-version")!="STUDIO_REGULATION_1")
+                    throw new InvalidDataException("此内核不支持耦合末梢调节与单端负载，请切换到当前随包版本");
                 if(variable&&await Execute(solver,"--studio-variable-version")!="STUDIO_VARIABLE_1")
                     throw new InvalidDataException("求解器不支持自适应时间步或指定子步，请使用当前随包版本");
                 if(beds.Count!=0&&await Execute(solver,"--studio-bed-version")!="STUDIO_BEDS_1")
@@ -137,11 +145,25 @@ internal static class Runner
                 throw new InvalidDataException("编译后的边界数量不匹配");
             foreach(var domain in manifest["domains"]!.AsArray().Where(d=>d!["dimension"]!.ToString()=="bed")){
                 var cfg=domain!["config"]!;
-                if(!beds.Remove(cfg["name"]!.ToString(),out var type)||type!=cfg["type"]!.ToString()||domain["ports"]!.AsArray().Count!=2)
-                    throw new InvalidDataException("成对负载的名称、类型或端口不匹配");
+                if(!beds.Remove(cfg["name"]!.ToString(),out var type)||type!=cfg["type"]!.ToString()||
+                   domain["ports"]!.AsArray().Count!=(type.StartsWith("paired",StringComparison.Ordinal)?2:1))
+                    throw new InvalidDataException("末梢负载的名称、类型或端口不匹配");
             }
-            if(beds.Count!=0)throw new InvalidDataException("编译后的网络丢失了动静脉负载");
+            if(beds.Count!=0)throw new InvalidDataException("编译后的网络丢失了末梢负载");
+            MixedRegulation.Attach(dir,manifest,regulation,monitor);
             var settings=manifest["settings"]!;
+            if(monitor)await Announce("关闭调节，仅记录出口逐拍压力与净流量。按相同计算时长运行。");
+            else if(regulation is {Count:>0}){
+                var period=60/settings["hr"]!.GetValue<double>();
+                var duration=MixedRegulation.Duration(settings,period);
+                foreach(var row in regulation){
+                    var options=OutletRegulation.Read(row!.AsObject(),"parameters");
+                    uint n=options.Interval(period);
+                    await Announce($"{row["label"]}   τ = {options.Tau:G6} s，T = {period:G6} s，每 {n} 拍检查阻抗"+
+                        (duration<=n*period*(1+8*OutletRegulation.Epsilon)?"，本次时长不足以看到更新后的波形":""));
+                }
+                if(settings["periodic"]!=null)await Announce("慢调节已开启，按最大拍数计算。周期误差仅反映相邻拍的波形差异。");
+            }
             if (compileOnly) return null;
             if (!File.Exists(tools.Solver)) throw new FileNotFoundException("请在工具设置中指定 eon-multiscale.exe");
             if (settings["coupling"] is JsonObject { Count: > 0 } &&

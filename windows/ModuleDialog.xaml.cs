@@ -69,7 +69,7 @@ public partial class ModuleDialog : Window
         Heading.Text=Current.Title+"     ·     "+Current.Module;
         Hint.Text=Current.Help;
         bool network=Current.Id is "heart" or "periodic";
-        FactorBox.Visibility=Current.Id is "fit" or "paths" or "micro" or "liang-reflection" or "branch" or "heart-loss" or "wave" or "lesion" or "wave-beat" or "wave-track" ? Visibility.Collapsed : Visibility.Visible;
+        FactorBox.Visibility=Current.Id is "fit" or "paths" or "micro" or "liang-reflection" or "liang-hold" or "liang-fig5" or "branch" or "heart-loss" or "wave" or "lesion" or "wave-beat" or "wave-track" ? Visibility.Collapsed : Visibility.Visible;
         FitBox.Visibility=Current.Id=="fit" ? Visibility.Visible : Visibility.Collapsed;
         LabelText.Text=network ? "末端总阻力倍率  (1–1.5)" : "指令峰值  (50–180 mmHg)";
         Factor.Text=network ? "1" : Current.Id.StartsWith("liang-",StringComparison.Ordinal) ? (Current.Id=="liang-tree"?"180":"160") : "150";
