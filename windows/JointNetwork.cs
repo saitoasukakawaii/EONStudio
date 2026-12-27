@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text.Json.Nodes;
+#if !STUDIO_PORTABLE
 using System.Windows;
+#endif
 
 namespace EONStudio;
 

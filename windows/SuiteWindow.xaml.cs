@@ -13,7 +13,8 @@ namespace EONStudio;
 internal partial class SuiteWindow:Window
 {
     internal SuiteModule Module {get;}
-    SuiteResult? result;
+    SuiteResult? result,series;
+    int frameTicket,shownTime,shownDomain;
     CancellationTokenSource? running,rendering;
     bool setting,closed;
     string source="",lastFolder="";
@@ -24,7 +25,7 @@ internal partial class SuiteWindow:Window
     string InputFilter=>Module.Key switch{
         "image"=>"三维标量影像|*.npz;*.nii;*.nii.gz;*.mha;*.nrrd",
         "mesh"=>"EONMesh 配方或 Gmsh 网格|*.json;*.msh",
-        _=>"EONSim 算例、网格或结果|*.yaml;*.yml;*.json;*.msh;*.vtu"
+        _=>"EONSim 算例、网格或结果|*.eoncase;*.yaml;*.yml;*.json;*.msh;*.vtu;*.pvtu;*.pvd"
     };
     static Visibility VisibleIf(bool show)=>show?Visibility.Visible:Visibility.Collapsed;
     internal SuiteWindow(SuiteModule module,string? path=null)
@@ -43,7 +44,7 @@ internal partial class SuiteWindow:Window
                 "管道配方支持流体或共形流固双域。生成后显示流体域，固体域可单独打开 solid.msh。网格坐标单位为 m。"),
             _=>("M2 6C9 1 15 12 22 5 M2 12C9 7 15 18 22 11 M2 18C9 13 15 24 22 17",
                 "#2563EB","三维有限元与场分析","运行旋转通道示例，或载入 EONSim 算例。打开已有 VTU 文件可直接查看压力、速度及其他节点场。",
-                "当前使用单进程。网格路径相对于输入算例。计算副本和结果写入新目录，源文件保持不变。")
+                "可导入共形双域清单并按时间联读流固快照。多进程需与求解器匹配的 MPI。源文件保持不变。")
         };
         ModuleIconPath.Data=EmptyIcon.Data=Geometry.Parse(icon);
         IconTile.Background=EmptyIcon.Stroke=(Brush)new BrushConverter().ConvertFromString(color)!;
@@ -65,7 +66,7 @@ internal partial class SuiteWindow:Window
         Closing+=(_,e)=>{if(running!=null){running.Cancel();e.Cancel=true;Status.Text="正在取消，任务结束后可关闭";}};
         Closed+=(_,_)=>{closed=true;StopScene();};
         Scene.LostMouseCapture+=(_,_)=>{if(grabbed!=null){grabbed=null;Draw();}};
-        foreach(var field in new[]{Editor,Sigma,High,Low,Seed,SolverFile})
+        foreach(var field in new[]{Editor,Sigma,High,Low,Seed,SolverFile,Ranks})
             field.TextChanged+=(_,_)=>{if(!setting&&result!=null)ClearView("输入已修改，请重新计算");};
         Select(path??Sample());
         _=DetectAdapters();
@@ -76,6 +77,14 @@ internal partial class SuiteWindow:Window
     void InspectMesh(object sender,RoutedEventArgs e)=>new MeshWindow{Owner=this}.Show();
     void Demo(object sender,RoutedEventArgs e)=>Select(Sample());
     void WallExample(object sender,RoutedEventArgs e)=>Select(SuiteRunner.Asset("tube-fsi.json"));
+
+    void OpenAnatomy(object sender,RoutedEventArgs e)
+    {
+        var dialog=new OpenFileDialog{Filter="EON 解剖模型|*.eoncase"};
+        if(dialog.ShowDialog(this)!=true)return;
+        if(Module.Key=="sim")Select(dialog.FileName);
+        else SuiteModule.Open("sim",dialog.FileName);
+    }
 
     void SelectInput(object sender,RoutedEventArgs e)
     {
@@ -101,7 +110,8 @@ internal partial class SuiteWindow:Window
     {
         try{
             bool msh=file.EndsWith(".msh",StringComparison.OrdinalIgnoreCase);
-            bool post=IsMesh&&msh||file.EndsWith(".vtu",StringComparison.OrdinalIgnoreCase);
+            bool manifest=file.EndsWith(".eoncase",StringComparison.OrdinalIgnoreCase);
+            bool post=IsMesh&&msh||Path.GetExtension(file).ToLowerInvariant() is ".vtu" or ".pvtu" or ".pvd";
             string config="";
             if(!IsVolume&&!post){
                 if(msh)config=FlowTemplate(Path.GetFileName(file));
@@ -113,7 +123,9 @@ internal partial class SuiteWindow:Window
             ClearView(post?"可直接读取场或网格":"输入已就绪。按 F5 运行");
             source=file;SourceName.Text=file.Length==0?"合成狭窄管  ·  96 × 96 × 81":Path.GetFileName(file);
             SourceName.ToolTip=file.Length==0?null:file;
-            Hint.Text=IsVolume?"输出分割掩膜与截面积曲线，保留输入的物理间距。":
+            ConfigLabel.Text=manifest?"解剖模型 · 已绑定输入":IsMesh?"网格配方 · JSON":"求解算例 · YAML";
+            Editor.IsReadOnly=manifest;
+            Hint.Text=manifest?"直接使用双域、材料和入口数据，启动前核对清单与文件校验值。":IsVolume?"输出分割掩膜与截面积曲线，保留输入的物理间距。":
                 post?"只读取现有数据，不重新求解。":IsMesh?"修改 stations、网格尺寸和周向分区数。":
                 msh?"模板假定 X 轴管道，入口 1、出口 2、壁面 3。请核对标签和载荷方向。":"请检查网格相对路径、物理参数与边界标签。";
             Config.Visibility=VisibleIf(!post&&!IsVolume);
@@ -143,7 +155,8 @@ solver:
 
     void ClearView(string status)
     {
-        StopScene();result=null;
+        StopScene();result=series=null;++frameTicket;
+        Timeline.Visibility=Visibility.Collapsed;FrameTime.ItemsSource=null;
         ViewTitle.Text=IsVolume?"影像后处理":IsMesh?"网格后处理":"场后处理";
         StartHere.Visibility=Visibility.Visible;
         Visual.Visibility=Handoff.Visibility=Visibility.Collapsed;
@@ -173,7 +186,9 @@ solver:
         ClearView("正在准备计算环境…");
         try{
             var folder=Path.Combine(Root.Text,DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]);
-            var request=new{module=Module.Key,source,text=Editor.Text,solver=SolverFile.Text,
+            if(!int.TryParse(Ranks.Text,out int ranks)||ranks is <1 or >64)
+                throw new InvalidDataException("请输入 1 至 64 之间的 MPI 进程数");
+            var request=new{module=Module.Key,source,text=Editor.Text,solver=SolverFile.Text,ranks,
                 low=BoundarySignal.Number(Low.Text),high=BoundarySignal.Number(High.Text),
                 sigma=BoundarySignal.Number(Sigma.Text),seed=Seed.Text};
             var watch=Stopwatch.StartNew();
@@ -207,13 +222,40 @@ solver:
         catch(Exception ex){Failure(ex);}
         finally{running=null;Busy(false);}
     }
-    void Present(SuiteResult data)
+    async void ChangeFrame(object sender,SelectionChangedEventArgs e)
+    {
+        int index=FrameTime.SelectedIndex,domain=FrameDomain.SelectedIndex;
+        if(setting||series is not { } sourceSeries||index<0||domain<0)return;
+        int ticket=++frameTicket;
+        try{
+            var loaded=await Task.Run(()=>sourceSeries.Frame(index,domain==1));
+            if(ticket!=frameTicket||sourceSeries!=series||closed)return;
+            StopScene();++fieldTicket;
+            shownTime=index;shownDomain=domain;
+            Present(loaded,true);
+        }catch(Exception ex){
+            if(ticket!=frameTicket||sourceSeries!=series||closed)return;
+            setting=true;FrameTime.SelectedIndex=shownTime;FrameDomain.SelectedIndex=shownDomain;setting=false;
+            Failure(ex);
+        }
+    }
+    void Present(SuiteResult data,bool frame=false)
     {
         result=data;
-        lastFolder=data.Folder;
-        Logs.Text=string.Join("\n",new[]{"solver.log","run.log"}.Select(data.PathOf)
+        setting=true;
+        if(!frame){
+            series=data.Times.Length>0?data:null;
+            Timeline.Visibility=VisibleIf(series!=null);
+            FrameTime.ItemsSource=data.Times.Select(t=>t.ToString("G7",CultureInfo.InvariantCulture)+" s").ToArray();
+            FrameTime.SelectedIndex=shownTime=data.Times.Length-1;
+            FrameDomain.SelectedIndex=shownDomain=0;
+        }
+        var job=series??data;
+        lastFolder=job.Folder;
+        Metrics.Children.Clear();
+        Logs.Text=string.Join("\n",new[]{"solver.log","run.log"}.Select(job.PathOf)
             .Where(p=>File.Exists(p)&&new FileInfo(p).Length<2_000_000).Select(File.ReadAllText)).Trim();
-        if(Logs.Text=="")Logs.Text="计算结果已保存至 "+data.Folder;
+        if(Logs.Text=="")Logs.Text="计算结果已保存至 "+job.Folder;
         setting=true;
         Fields.ItemsSource=data.Fields;Fields.SelectedIndex=0;
         Plane.SelectedIndex=0;
@@ -231,7 +273,7 @@ solver:
         }
         Actions.IsEnabled=DirectoryButton.IsEnabled=true;
         StartHere.Visibility=Visibility.Collapsed;Visual.Visibility=Visibility.Visible;
-        setting=false;ResetScene();PrepareScene();
+        setting=false;if(!frame)ResetScene();PrepareScene();
     }
     string HandoffFile()=>result!.PathOf(IsVolume?"tube.json":"mesh/fluid.msh");
     void Transfer(object sender,RoutedEventArgs e)

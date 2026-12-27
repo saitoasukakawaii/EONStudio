@@ -1,0 +1,56 @@
+using System.IO;
+using System.Text.Json.Nodes;
+#if !STUDIO_PORTABLE
+using System.Windows;
+#endif
+
+namespace EONStudio;
+
+internal static partial class ZeroModels
+{
+    internal static Graph Import(JsonObject config){
+        int Count(string k,int fallback)=>config[k]?.GetValue<int>()??fallback;
+        var graph=new Graph{
+            Settings=new JsonObject{["hr"]=config["hr"]!.DeepClone(),["integrator"]=config["integrator"]?.DeepClone()??"backward_euler"},
+            Zero=new(Count("steps_per_cycle",800),Count("min_cycles",2),Count("max_cycles",80),
+                config["tol"]==null?1e-5:TreeModel.Value(config["tol"]))};
+        foreach(var key in new[]{"cycle_norm","stable_cycles","leaflet_contact"})if(config[key]!=null)
+            graph.Settings[key]=config[key]!.DeepClone();
+        var modules=config["modules"]!.AsArray();
+        var map=new Dictionary<string,Block>();
+        var links=new List<(Block branch,string from,string to)>();
+        Block Add(string name,string kind,JsonObject data){
+            int index=map.Count;
+            int row=index/5,col=row%2==0?index%5:4-index%5;
+            var block=new Block(name,kind,new Point(45+235*col,55+row*147),data);
+            graph.Nodes.Add(block);map.Add(name,block);return block;
+        }
+        foreach(var item in modules){
+            var m=item!.DeepClone().AsObject();var name=m["name"]?.ToString()??"Protocol";
+            var type=m["type"]!.ToString();
+            string kind=Kind(type=="Chamber"?type+"/"+m["activation"]:type);
+            string? from=m["from"]?.ToString(),to=m["to"]?.ToString();
+            foreach(string k in new[]{"type","name","from","to"})m.Remove(k);
+            if(m.Any(p=>p.Key.StartsWith("studio",StringComparison.Ordinal)))throw new InvalidDataException("此 YAML 含独立波形，请在画布使用时变边界工程导入");
+            if(type=="Pressure"&&m.Count==1)kind="Pressure";
+            if(type=="C"&&m.All(x=>Project.Catalog["C"]!["fields"]?[x.Key]!=null))kind="C";
+            var block=Add(name,kind,m);
+            if(from!=null&&to!=null)links.Add((block,from,to));
+        }
+        Block Node(string name){
+            if(map.TryGetValue(name,out var b)&&b.Right==null&&!Special(b.Kind))return b;
+            string net="net_"+name;
+            if(map.TryGetValue(net,out var existing)){
+                if(existing.Kind!="Z_Net")throw new InvalidDataException("隐式节点名称冲突 "+net);
+                return existing;
+            }
+            return Add(net,"Z_Net",new());
+        }
+        foreach(var (branch,from,to) in links){
+            graph.Edges.Add(new(Node(from).Output,branch.Left));
+            graph.Edges.Add(new(branch.Right!,Node(to).Left));
+        }
+        graph.Export(true);
+        return graph;
+    }
+}

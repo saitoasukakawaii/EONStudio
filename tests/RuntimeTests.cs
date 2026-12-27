@@ -13,7 +13,9 @@ internal static class RuntimeTests
         var custom=new Tools("custom.exe","compiler.py","solver.exe");
         File.WriteAllText(config,JsonSerializer.Serialize(custom));
         if (Tools.Load(config)!=custom) throw new Exception("External override ignored");
-        var names=new[]{"python/python.exe","native/multiscale_graph.py","native/eon-multiscale.exe","native/dependency.dll"};
+        var names=OperatingSystem.IsMacOS()
+            ? new[]{"python/bin/python3","native/multiscale_graph.py","native/eon-multiscale","native/dependency.dylib"}
+            : new[]{"python/python.exe","native/multiscale_graph.py","native/eon-multiscale.exe","native/dependency.dll"};
         Dictionary<string,string> files=[];
         foreach (var name in names)
         {

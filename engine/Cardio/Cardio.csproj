@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseAppHost>false</UseAppHost>
+    <DefineConstants>$(DefineConstants);STUDIO_PORTABLE</DefineConstants>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <!-- The editor has no WPF dependency. Use one implementation of the domain rules. -->
+  <ItemGroup>
+    <Compile Include="../../windows/AI/*.cs" />
+    <Compile Include="../../windows/Mesh/EonMesh.cs;../../windows/Mesh/MeshAudit.cs" />
+    <Compile Include="../../windows/Project.cs;../../windows/ProjectIO.cs;../../windows/ModuleIcon.cs;../../windows/ParameterUnits.cs;../../windows/ZeroModels.Metadata.cs;../../windows/ZeroModels.Import.cs;../../windows/BoundarySignal.cs;../../windows/BoundaryPorts.cs;../../windows/TreeModel.cs;../../windows/TreeRun.cs;../../windows/JointNetwork.cs;../../windows/MixedDrivers.cs;../../windows/ZeroSolver.cs;../../windows/Runner.cs;../../windows/RuntimeFiles.cs;../../windows/ModuleEquations.cs;../../windows/CanvasExamples.cs;../../windows/CanvasStudy.cs;../../windows/Refinement.cs;../../windows/DesktopWorker.cs;../../windows/Inspection.cs;../../windows/Waves.cs;../../windows/Analysis.cs;../../windows/NetworkAnalysis.cs;../../windows/Results.cs;../../windows/ResultPackage.cs;../../windows/PeriodicAudit.cs;../../windows/VariableStep.cs;../../windows/RunArchive.cs;../../windows/RunArchive.Receipts.cs;../../windows/RunArchive.Local.cs" />
+    <EmbeddedResource Include="../../windows/DesktopWorker.py" LogicalName="DesktopWorker.py" />
+  </ItemGroup>
+</Project>

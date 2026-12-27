@@ -18,7 +18,7 @@
     <Content Include="$(StudioPreviewRuntime)\engine\**\*" Link="engine\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="SuiteWorker.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../engine/SuiteWorker.py" Link="SuiteWorker.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NativeDir)\eon_view.dll" Condition="Exists('$(NativeDir)\eon_view.dll')" Link="eon_view.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NativeDir)\Vulkan-Headers.LICENSE.txt" Condition="Exists('$(NativeDir)\Vulkan-Headers.LICENSE.txt')" Link="ThirdParty\Vulkan-Headers\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="DesktopWorker.py" LogicalName="DesktopWorker.py" />

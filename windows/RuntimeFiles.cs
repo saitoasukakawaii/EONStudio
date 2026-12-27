@@ -8,8 +8,10 @@ internal static class RuntimeFiles
 {
     public static string Root => Project.Asset("engine");
     public static Tools Bundled => FromRoot(Root);
-    public static Tools FromRoot(string root) => new(Path.Combine(root,"python","python.exe"),
-        Path.Combine(root,"native","multiscale_graph.py"),Path.Combine(root,"native","eon-multiscale.exe"));
+    internal static string NativeName(string name) => OperatingSystem.IsMacOS() ? name : name+".exe";
+    static string PythonPath => OperatingSystem.IsMacOS() ? "python/bin/python3" : "python/python.exe";
+    public static Tools FromRoot(string root) => new(Path.GetFullPath(PythonPath,root),
+        Path.Combine(root,"native","multiscale_graph.py"),Path.Combine(root,"native",NativeName("eon-multiscale")));
 
     // Keep read handles open only for this study. Windows prevents replacement or
     // writes to the verified engine files for the lifetime of these handles.
@@ -45,7 +47,7 @@ internal static class RuntimeFiles
         if(batch!=null)batch.Handles.Add(File.OpenRead(manifest));
         var files=JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllBytes(manifest))
             ?? throw new InvalidDataException("随包工具清单为空");
-        foreach (var name in new[]{"python/python.exe","native/multiscale_graph.py","native/eon-multiscale.exe"})
+        foreach (var name in new[]{PythonPath,"native/multiscale_graph.py","native/"+NativeName("eon-multiscale")})
             if (!files.ContainsKey(name)) throw new InvalidDataException("随包工具清单缺项 "+name);
         foreach (var (relative,digest) in files)
         {

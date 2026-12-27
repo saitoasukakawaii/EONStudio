@@ -59,7 +59,7 @@ def image_job(req):
         raise ValueError("阈值区间内没有体素，请调整上下限")
     write_volume(vol.with_data(mask.astype(np.uint8),"mask"),"mask.npz")
     write_volume(vol.with_data(mask.astype(np.uint8),"mask"),"mask.mha")
-    # WPF reads z-major slices. Retain physical geometry separately for round-trips.
+    # The desktop clients read z-major slices. Retain physical geometry separately for round-trips.
     small=data.ravel()[::max(1,data.size//500000)]
     lo,hi=map(float,np.percentile(small,[.1,99.9]))
     if hi<=lo:
@@ -106,9 +106,14 @@ def shell(cells,kind):
     return np.concatenate(result)
 
 
-def field_job(path,mesh_only=False):
+def field_job(path,mesh_only=False,directory=Path(".")):
     import meshio
-    model=meshio.read(path)
+    if Path(path).suffix.lower()==".pvtu" or directory!=Path("."):
+        from eonmesh.paired_series import read_field
+        model=read_field(path)
+    else:
+        model=meshio.read(path)
+    directory.mkdir(parents=True,exist_ok=True)
     xyz=np.ascontiguousarray(model.points,dtype="<f8")
     if xyz.shape[1]!=3 or not 3<=len(xyz)<=2_000_000 or not np.isfinite(xyz).all():
         raise ValueError("需要有效的三维节点坐标，最多 200 万个节点")
@@ -151,10 +156,10 @@ def field_job(path,mesh_only=False):
             for i in range(4):
                 np.add.at(sums,t[:,i],quality)
                 np.add.at(weights,t[:,i],1.)
-    xyz.tofile("xyz.bin")
-    np.concatenate(outer).astype("<i4").tofile("outer.bin")
+    xyz.tofile(directory/"xyz.bin")
+    np.concatenate(outer).astype("<i4").tofile(directory/"outer.bin")
     if cut:
-        np.concatenate(cut).astype("<i4").tofile("cut.bin")
+        np.concatenate(cut).astype("<i4").tofile(directory/"cut.bin")
     fields={}
     metrics=[["节点",f"{len(xyz):,}"],["单元",f"{total:,}"]]
     if volume>0:
@@ -167,7 +172,7 @@ def field_job(path,mesh_only=False):
         values=values.reshape(len(xyz),-1)
         if not np.isfinite(values).all():
             raise ValueError("场数据包含非有限值 "+name)
-        label={"pressure":"压力 (Pa)","velocity":"速度 (m/s)","displacement":"位移 (m)"}.get(name,name)
+        label={"pressure":"压力 (Pa)","velocity":"速度 (m/s)","displacement":"位移 (m)","mesh_displacement":"网格位移 (m)"}.get(name,name)
         if values.shape[1]==1:
             fields[label]=values[:,0]
         else:
@@ -179,8 +184,10 @@ def field_job(path,mesh_only=False):
     if not fields:
         fields={"X (m)":xyz[:,0],"Y (m)":xyz[:,1],"Z (m)":xyz[:,2]}
     for i,values in enumerate(fields.values()):
-        values.astype("<f8").tofile(f"field{i}.bin")
-    return dict(count=len(xyz),fields=list(fields),metrics=metrics,cut=bool(cut))
+        values.astype("<f8").tofile(directory/f"field{i}.bin")
+    return dict(count=len(xyz),fields=list(fields),metrics=metrics,cut=bool(cut),
+                bounds=[xyz.min(axis=0).tolist(), xyz.max(axis=0).tolist()],
+                ranges={name:[float(values.min()),float(values.max())] for name,values in fields.items()})
 
 
 def mesh_job(req):
@@ -216,39 +223,185 @@ def linux(path):
     return "/mnt/"+resolved.drive[0].lower()+resolved.as_posix()[2:]
 
 
+def paired_job(path,*,after=None):
+    from eonmesh.paired_series import paired_fluid_solid
+    frames=paired_fluid_solid(path)
+    if after is not None:
+        frames=[frame for frame in frames if frame[0]>after+1.e-12]
+        if not frames:
+            raise ValueError("给定时间之后没有配对快照")
+    if len(frames)>10000:
+        raise ValueError("单次打开最多 10000 对流固快照")
+    limits={"fluid":{},"solid":{}}
+    lower=np.full(3,np.inf)
+    upper=-lower
+    for i,(t,fluid,solid) in enumerate(frames):
+        for key,filename in (("fluid",fluid),("solid",solid)):
+            directory=Path("frames")/f"{i}-{key}"
+            view=field_job(filename,directory=directory)
+            view.update(version=1,module="sim",output=filename.name,time_s=t)
+            lower=np.minimum(lower,view["bounds"][0])
+            upper=np.maximum(upper,view["bounds"][1])
+            for name,(lo,hi) in view["ranges"].items():
+                a,b=limits[key].get(name,(lo,hi))
+                limits[key][name]=[min(a,lo),max(b,hi)]
+            view["metrics"].append(["物理时间",f"{t:.7g} s"])
+            save(directory/"result.eonview",view)
+            if i==len(frames)-1 and key=="fluid":
+                final=view
+                for file in directory.glob("*.bin"):
+                    shutil.copyfile(file,file.name)
+    final["times"]=[f[0] for f in frames]
+    final["domainRanges"]=limits
+    final["bounds"]=[lower.tolist(),upper.tolist()]
+    final["metrics"].append(["配对快照",str(len(frames))])
+    return final
+
+
 def sim_job(req):
     import yaml
+    import hashlib
+    def sha256(path):
+        checksum=hashlib.sha256()
+        with path.open("rb") as stream:
+            for block in iter(lambda:stream.read(1<<20),b""):
+                checksum.update(block)
+        return checksum.hexdigest()
     source=Path(req["source"])
-    if source.suffix.lower()==".vtu":
+    if source.suffix.lower() in (".vtu",".pvtu"):
         return field_job(source)
-    cfg=yaml.safe_load(req["text"])
+    if source.suffix.lower()==".pvd":
+        view=paired_job(source)
+        stem=source.stem.removesuffix("_solid")
+        for key in ("sections","vascular","tissue"):
+            sidecar=source.with_name(f"{stem}_{key}.csv")
+            if sidecar.is_file() and not sidecar.is_symlink() and sidecar.stat().st_size<=64*(1<<20):
+                shutil.copyfile(sidecar,f"solution_{key}.csv")
+        return view
+    ranks=req.get("ranks",1)
+    if type(ranks) is not int or not 1<=ranks<=64:
+        raise ValueError("MPI 进程数须为 1 至 64 的整数")
+    manifest=None
+    if source.suffix.lower()==".eoncase":
+        from eonmesh.anatomical_case import verify_manifest
+        source,manifest=verify_manifest(source)
+        cfg=yaml.safe_load(source.read_text(encoding="utf8"))
+        save("input.eoncase.json",manifest)
+        for name in ("dissection.json","registration.json","equilibrium.json"):
+            if name in manifest["files"]:
+                shutil.copyfile(source.parent/name,name)
+                if sha256(Path(name))!=manifest["files"][name]:
+                    raise ValueError("病例附加文件校验失败")
+    else:
+        cfg=yaml.safe_load(req["text"])
     if not isinstance(cfg,dict) or not isinstance(cfg.get("mesh"),str):
         raise ValueError("算例必须包含 mesh 文件名")
+    copied={}
     def stage(location,name):
         p=(source.parent/location).resolve(strict=True)
-        if not p.is_file() or p.suffix.lower()!=".msh":
-            raise ValueError("算例网格必须为 .msh 文件")
+        if not p.is_file() or (name.endswith(".msh") and p.suffix.lower()!=".msh"):
+            raise ValueError("请核对网格和边界数据文件")
         shutil.copyfile(p,name)
+        copied[name]=sha256(Path(name))
+        if manifest and copied[name]!=manifest["files"][location]:
+            raise ValueError("交接文件在复制时发生了变化")
         return name
     cfg["mesh"]=stage(cfg["mesh"],"fluid.msh")
     domains=cfg.get("fsi",{}).get("domains",{})
     if "solid_mesh" in domains:
         domains["solid_mesh"]=stage(domains["solid_mesh"],"solid.msh")
+    for name in ("fsi","fluid"):
+        physics=cfg.get(name,{})
+        for key in ("wall_reference_file","initial_field_file"):
+            if key in physics:
+                physics[key]=stage(physics[key],key+".dat")
+        for index,item in enumerate([physics.get("inlet",{})]+physics.get("boundaries",[])):
+            flow=item.get("flow_rate",{})
+            if "nodal_file" in flow:
+                flow["nodal_file"]=stage(flow["nodal_file"],f"inlet-{index}.dat")
+    metrics=cfg.get("vascular_metrics",{})
+    if "map_file" in metrics:
+        metrics["map_file"]=stage(metrics["map_file"],"vascular.map")
     cfg["output"]="solution.vtu"
     save("model.yaml",cfg)  # JSON is a YAML subset, including numeric exponents.
     solver=Path(req["solver"]).resolve(strict=True)
-    if solver.suffix.lower()==".exe":
-        cmd=[str(solver),"-case","model.yaml"]
-    else:
+    prefix=[]
+    binary=str(solver)
+    if os.name=="nt" and solver.suffix.lower()!=".exe":
         wsl=Path(os.environ["SYSTEMROOT"])/"System32"/"wsl.exe"
-        cmd=[str(wsl),"--cd",linux(Path.cwd()),"--exec","/usr/bin/env","OMP_NUM_THREADS=1",
-             "OPENBLAS_NUM_THREADS=1",linux(solver),"-case","model.yaml"]
+        prefix=[str(wsl),"--cd",linux(Path.cwd()),"--exec","/usr/bin/env","OMP_NUM_THREADS=1","OPENBLAS_NUM_THREADS=1"]
+        binary=linux(solver)
+    launcher=["mpiexec","-n",str(ranks)]
+    if ranks>1 and not prefix:
+        mpi=shutil.which("mpiexec")
+        if not mpi:
+            raise ValueError("找不到与求解器匹配的 mpiexec")
+        launcher[0]=mpi
+    cmd=[binary,"-case","model.yaml"]
+    save("execution.json",dict(schema="eonstudio.anatomical-run.v1",ranks=ranks,
+         solver_sha256=sha256(solver),case_sha256=sha256(Path("model.yaml")),inputs=copied,
+         source_case_sha256=sha256(source) if source.is_file() else None))
     with open("solver.log","wb") as log:
-        proc=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL)
+        def execute(command):
+            import signal
+            stopping=False
+            def cancel(*_):
+                # A SIGTERM may interrupt Popen.wait while its lock is held.
+                # Only update the flag here. Reap from normal control flow.
+                nonlocal stopping
+                stopping=True
+            previous=signal.signal(signal.SIGTERM,cancel)
+            isolated=os.name=="posix"
+            try:
+                if stopping:
+                    raise SystemExit(130)
+                with subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,
+                                      stdin=subprocess.DEVNULL,start_new_session=isolated) as job:
+                    while not stopping:
+                        try:
+                            job.wait(timeout=.12)
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
+                    if stopping:
+                        if job.poll() is None:
+                            try:
+                                if isolated: os.killpg(job.pid,signal.SIGTERM)
+                                else: job.terminate()
+                            except ProcessLookupError:
+                                pass
+                            try:
+                                job.wait(timeout=3)
+                            except subprocess.TimeoutExpired:
+                                try:
+                                    if isolated: os.killpg(job.pid,signal.SIGKILL)
+                                    else: job.kill()
+                                except ProcessLookupError:
+                                    pass
+                                job.wait()
+                        raise SystemExit(130)
+                    return job
+            finally:
+                signal.signal(signal.SIGTERM,previous)
+        if ranks>1:
+            proc=execute(prefix+cmd+["-prepare","partition","-parts",str(ranks)])
+            if not proc.returncode:
+                proc=execute(prefix+launcher+cmd+["-partition","partition"])
+        else:
+            proc=execute(prefix+cmd)
     raw=Path("solver.log").read_bytes()
     output=raw.decode("utf-16-le" if b"\0" in raw[:80] else "utf8",errors="replace")
     if proc.returncode or "status=failed" in output:
         raise ValueError("EONSim 运行失败，请检查求解器和运行库。\n"+output[-1700:])
+    if Path("solution.pvd").is_file() and Path("solution_solid.pvd").is_file():
+        return paired_job(Path("solution.pvd"))
+    if ranks>1:
+        parallel=Path("solution.pvtu")
+        if not parallel.is_file():
+            raise ValueError("缺少 MPI 汇总文件，不能用单个分区替代完整结果")
+        result=field_job(parallel)
+        result["output"]=parallel.name
+        return result
     import re
     files=sorted((p for p in Path().glob("solution*.vtu") if "boundary" not in p.stem and "solid" not in p.stem),
                  key=lambda p:tuple(map(int,re.findall(r"[0-9]+",p.stem))))

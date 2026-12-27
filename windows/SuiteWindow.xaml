@@ -53,6 +53,8 @@
        <TextBlock x:Name="Hint" Style="{StaticResource Note}" Margin="0,5,0,0"/>
       </StackPanel>
      </Border>
+     <Button Content="打开解剖模型  ·  共形流固双域" Click="OpenAnatomy" Style="{StaticResource Outline}" Margin="1,10,1,0"
+             ToolTip="打开 MedImage 或 Mesh 生成的 .eoncase 清单，直接进入三维求解"/>
      <StackPanel x:Name="Imaging" Visibility="Collapsed">
       <Button Content="打开 DICOM 序列目录" Click="Dicom" Style="{StaticResource Outline}" Margin="1,10,1,0"/>
       <TextBlock Text="分割参数" Style="{StaticResource HeadingStyle}" Margin="0,20,0,6"/>
@@ -72,6 +74,10 @@
       <TextBox x:Name="Editor" FontFamily="Cascadia Mono, Consolas" FontSize="12" AcceptsReturn="True" Height="262" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
      </StackPanel>
      <StackPanel x:Name="Solver" Visibility="Collapsed">
+      <DockPanel Margin="0,8,0,8">
+       <TextBlock Text="MPI 进程数" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
+       <TextBox x:Name="Ranks" Width="58" HorizontalAlignment="Right" Text="1" ToolTip="每次任务使用 1 至 64 个本机进程"/>
+      </DockPanel>
       <TextBlock Text="EONSim 可执行文件" Style="{StaticResource Caption}"/>
       <DockPanel>
        <Button DockPanel.Dock="Right" Content="选择" Click="SelectSolver" Style="{StaticResource Outline}"/>
@@ -113,6 +119,12 @@
         <ComboBox x:Name="Adapter" DockPanel.Dock="Right" Width="211" Margin="6,0,0,0"
                   VerticalAlignment="Top" SelectionChanged="ChangeAdapter" AutomationProperties.Name="图形渲染器"/>
        <WrapPanel>
+        <StackPanel x:Name="Timeline" Orientation="Horizontal" Visibility="Collapsed">
+         <ComboBox x:Name="FrameTime" Width="132" Margin="0,0,6,0" SelectionChanged="ChangeFrame" AutomationProperties.Name="流固快照时间"/>
+         <ComboBox x:Name="FrameDomain" Width="89" Margin="0,0,8,0" SelectionChanged="ChangeFrame" AutomationProperties.Name="物理域">
+          <ComboBoxItem Content="流体域"/><ComboBoxItem Content="管壁域"/>
+         </ComboBox>
+        </StackPanel>
         <ComboBox x:Name="Fields" MinWidth="156" MaxWidth="245" SelectionChanged="ChangeField" Margin="0,0,8,0"/>
         <ComboBox x:Name="Plane" Width="108" SelectionChanged="ChangeAxis" Margin="0,0,8,0">
          <ComboBoxItem Content="XY 平面"/><ComboBoxItem Content="XZ 平面"/><ComboBoxItem Content="YZ 平面"/>
