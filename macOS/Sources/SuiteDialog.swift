@@ -8,7 +8,7 @@ struct SuiteDialog:View {
     @State private var warning:String?
     var title:String{
         switch panel{
-        case .log:"运行日志";case .audit:"四面体网格检查";case .history:"历史结果";case .editor:model.editable ? "编辑计算输入":"解剖模型清单"
+        case .log:model.logTitle;case .audit:"四面体网格检查";case .history:"历史结果";case .editor:model.editable ? "编辑计算输入":"解剖模型清单"
         }
     }
     var body:some View {
@@ -35,7 +35,10 @@ struct SuiteDialog:View {
                 switch panel{
                 case .log:
                     Button("复制日志"){StudioFiles.copy(model.logs)}
-                    Button("刷新"){if let folder=model.folder{model.logs=SuiteService.tail(folder)}}
+                    Button("刷新",action:model.refreshLog)
+                    if let root=model.logFolder{
+                        Button("显示任务目录"){NSWorkspace.shared.open(root)}.help(root.path)
+                    }
                 case .audit:
                     Button("导出 JSON…"){
                         do {try StudioFiles.write(try model.audit.data(pretty:true),name:model.audit["report"]["fileName"].text+".audit.json")}

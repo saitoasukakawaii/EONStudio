@@ -13,6 +13,29 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 export CLANG_MODULE_CACHE_PATH=${CLANG_MODULE_CACHE_PATH:-"$work/clang-cache"}
 
+# Prefer a matching versioned installation when the default .app is from a
+# previous release. Tests may also opt into the runtime explicitly.
+version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - macOS/Info.plist)
+if [[ "$action" == run && -z ${EON_STUDIO_DEV_APP:-} ]]; then
+    current="$PWD/../build/mac/EONStudio.app/Contents/Info.plist"
+    versioned="$PWD/../build/mac-${version%.*}/EONStudio.app"
+    if [[ -f "$versioned/Contents/Info.plist" && "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$current" 2>/dev/null || true)" != "$version" ]]; then
+        EON_STUDIO_DEV_APP="$versioned"
+    fi
+fi
+if [[ -n ${EON_STUDIO_DEV_APP:-} ]]; then
+    EON_STUDIO_DEV_APP=$(cd "$EON_STUDIO_DEV_APP" && pwd -P)
+    info="$EON_STUDIO_DEV_APP/Contents/Info.plist"
+    if [[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$info")" != org.eonstudio.mac ||
+          "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$info")" != "$version" ]]; then
+        echo "请指定与客户端版本 $version 一致的 EONStudio.app" >&2
+        exit 1
+    fi
+    /usr/bin/codesign --verify --strict --deep "$EON_STUDIO_DEV_APP"
+    export EON_STUDIO_DEV_APP
+    echo "Using EON Studio $version resources from $EON_STUDIO_DEV_APP"
+fi
+
 # A Command Line Tools update can leave a 5.x private interface alongside
 # the Swift 6.x manifest library. Import just the current public declaration.
 swiftc=$(xcrun --find swiftc)

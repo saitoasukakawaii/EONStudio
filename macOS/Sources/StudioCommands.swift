@@ -16,7 +16,7 @@ import SwiftUI
     private var current:SuiteStore? {
         switch area {case "image":image;case "mesh":mesh;case "sim":simulation;default:nil}
     }
-    private var suiteReady:Bool {current?.running==false && current?.panel==nil}
+    private var suiteReady:Bool {current?.running==false && current?.presentingDialog==false}
     private var canStop:Bool {area=="viewer" ? viewer.isRunning:area=="cardio" ? cardio.running:current?.running==true}
     private var editing:Bool {area=="cardio" && !cardio.running && cardio.panel==nil}
     private func functionKey(_ n:Int)->KeyEquivalent {KeyEquivalent(Character(UnicodeScalar(0xF703+n)!))}
@@ -33,7 +33,7 @@ import SwiftUI
                 else if let current{current.choose()}
                 else if area=="viewer"{viewer.pick()}
                 else {session.choose()}
-            }.keyboardShortcut("o")
+            }.keyboardShortcut("o").disabled(current != nil && !suiteReady || (area=="cardio" && !editing))
             Button("选择工作区并打开…"){session.choose()}.keyboardShortcut("o",modifiers:[.command,.shift])
             Menu("最近的心血管工程"){
                 ForEach(cardio.recent,id:\.self){path in
@@ -54,12 +54,19 @@ import SwiftUI
                 Button("导入结果包…"){cardio.importPackage()}.disabled(!editing)
                 Button("导出结果包…"){cardio.exportPackage()}.disabled(!editing || !cardio.hasOutput)
             }else if let current{
-                Button("另存配置…"){current.saveInput()}.keyboardShortcut("s").disabled(!current.editable || !suiteReady)
+                if current.module == .image {
+                    Button("保存截面复核…"){current.saveReview()}.keyboardShortcut("s").disabled(current.running || !current.hasReview || current.panel != nil || current.catalog != nil)
+                }else{
+                    Button("另存配置…"){current.saveInput()}.keyboardShortcut("s").disabled(!current.editable || !suiteReady)
+                }
                 Button("保存图像…"){current.savePicture()}.keyboardShortcut("s",modifiers:[.command,.shift]).disabled(!suiteReady || current.result==nil)
                 Button("导出 CSV…"){current.exportCSV()}.disabled(!suiteReady || current.result==nil)
             }
         }
         CommandMenu("工作区"){
+            Button("查找操作…"){if let area {session.beginSearch(in:area)}}
+                .keyboardShortcut("k").disabled(!StudioWindows.ids.contains(area ?? "") || current?.presentingDialog==true || (area=="cardio" && cardio.panel != nil))
+            Divider()
             Button("EON Studio"){openWindow(id:"main")}.keyboardShortcut("0",modifiers:[.command,.option])
             Divider()
             Button("EONCardio · 血流建模"){openWindow(id:"cardio")}.keyboardShortcut("1")
@@ -72,7 +79,7 @@ import SwiftUI
             Button("编译检查"){cardio.solve(check:true)}
                 .keyboardShortcut(functionKey(4),modifiers:[]).disabled(!editing || cardio.nodes.isEmpty)
             Button("运行当前输入"){
-                if editing{cardio.solve()}else if let current,current.panel==nil{current.run()}
+                if editing{cardio.solve()}else if let current,current.panel==nil,!current.reviewOpen{current.run()}
             }.keyboardShortcut(functionKey(5),modifiers:[]).disabled(!(editing && !cardio.nodes.isEmpty) && !suiteReady)
             Button("停止任务"){
                 if area=="cardio"{cardio.stop()}else if area=="viewer"{viewer.cancel()}else{current?.stop()}

@@ -1,22 +1,74 @@
 import SwiftUI
 import Metal
 
+enum ImageExample:String,CaseIterable,Identifiable,Sendable {
+    case straight="合成狭窄管",branch="Y 形分叉",dual="双腔与侧支",blind="假腔盲端"
+    var id:Self {self}
+}
+
 struct SuiteInput:Equatable,Sendable{
     var source:URL?
     var text=""
     var low="180",high="900",sigma="0.22",seed=""
+    var example:ImageExample = .straight
+    var dicom:DicomChoice?
+    var referenceMesh=false
+    var dual=false,loops=false
+    var falseSeed=""
     var ranks=1
     var solver:URL
     var ext:String {source?.pathExtension.lowercased() ?? ""}
     var post:Bool {["vtu","pvtu","pvd"].contains(ext)}
-    var title:String {source?.lastPathComponent ?? "合成狭窄管"}
+    var title:String {referenceMesh ? "血管参考网格":dicom?.series.title ?? source?.lastPathComponent ?? example.rawValue}
+    func seedIssue(in geometry:ImageGeometry?=nil)->String?{
+        let text=seed.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let first=ImageSeed.coordinates(text),text.isEmpty || !first.isEmpty,dual || first.count<=1 else{
+            return dual ? "请核对真腔坐标，每个种子需输入 x,y,z。":"请用 x,y,z 输入一组 LPS 毫米坐标，或留空。"
+        }
+        let second=dual ? ImageSeed.coordinates(falseSeed):[]
+        guard let second else{return "请核对假腔种子坐标，每个种子需输入 x,y,z。"}
+        if dual && (first.isEmpty || second.isEmpty) {return "请分别选取真腔和假腔种子。"}
+        if first.count>256 || second.count>256 {return "每个管腔最多支持 256 个种子。"}
+        let occupied=Set(first)
+        if let i=second.firstIndex(where:occupied.contains) {
+            return "假腔第 \(i+1) 个种子与真腔种子重合，请重新选点。"
+        }
+        guard let geometry else{return nil}
+        var voxels=Set<[Int]>()
+        for (i,point) in first.enumerated(){
+            guard let v=geometry.voxel(point)else{return (dual ? "真腔":"")+"第 \(i+1) 个种子在影像范围外。"}
+            voxels.insert(v)
+        }
+        for (i,point) in second.enumerated(){
+            guard let v=geometry.voxel(point) else{return "假腔第 \(i+1) 个种子在影像范围外。"}
+            if voxels.contains(v){return "假腔第 \(i+1) 个种子和真腔种子在同一体素，请重新选点。"}
+        }
+        return nil
+    }
     func request(for module:SuiteModule)throws->SJ{
         var req:SJ=["module":.string(module.id),"source":.string(source?.path ?? "")]
         if module == .image {
             guard let l=Double(low),let h=Double(high),let s=Double(sigma),
                   l.isFinite,h.isFinite,s.isFinite,l<=h,s>=0 else {throw StudioFailure("请核对强度上下限和平滑尺度")}
             req["low"] = .number(l);req["high"] = .number(h);req["sigma"] = .number(s)
+            if let issue=seedIssue(){throw StudioFailure(issue)}
             req["seed"] = .string(seed.trimmingCharacters(in:.whitespacesAndNewlines))
+            if source==nil {
+                if example == .branch {req["bifurcation"]=true}
+                if example == .dual || example == .blind {req["loop_example"]=true;req["blind_example"] = .bool(example == .blind)}
+            }
+            if let dicom,source != nil {
+                let limit=dual ? 2_000_000:128_000_000
+                guard dicom.crop.count<=limit else{
+                    throw StudioFailure(dual ? "双腔分割最多处理 200 万个体素。请点击「序列与裁剪」缩小范围。":"请点击「序列与裁剪」将范围缩小到 1.28 亿体素以内。")
+                }
+                req["seriesKey"] = .string(dicom.series.id)
+                req["crop"] = dicom.crop.box
+            }
+            req["loops"] = .bool(loops || dual)
+            if dual {
+                req["dual"]=true;req["false_seed"] = .string(falseSeed)
+            }
         }else{
             guard source != nil else{throw StudioFailure("请选择文件或载入示例")}
             if text.utf8.count>2<<20 {throw StudioFailure("配置文件超过 2 MiB")}
@@ -62,11 +114,23 @@ enum SuitePanel:String,Identifiable {
     @Published var axis=2
     @Published var slice=0
     @Published var marking=false
+    @Published var markFalse=false
+    @Published var focusSeed:ImageSeed?
+    @Published var catalog:DicomCatalog?
+    @Published var reviewOpen=false
+    @Published var vascular=VascularDraft()
     @Published var playing=false
     @Published var loadingFrame=false
     @Published var sidebar=true
     @Published var reset=0
     @Published var logs=""
+    @Published var failedJob:URL?
+    @Published private(set) var alternateInput:SuiteInput?
+    var logFolder:URL? {failedJob ?? folder}
+    var logTitle:String {failedJob != nil && !running ? "未完成任务的日志":"运行日志"}
+    func refreshLog(){
+        logs=logFolder.map(SuiteService.tail) ?? ""
+    }
     @Published var previewCurve:PlotSpec?
     @Published var showCurve=false
     var recent:[URL]=[]
@@ -74,7 +138,7 @@ enum SuitePanel:String,Identifiable {
     private var frameJob:Task<Void,Never>?
     private var player:Task<Void,Never>?
     private var key=UUID()
-    private var initialized=false
+    var initialized=false
     private var rootKey:String{"EONStudio.output."+module.id}
     init(_ module:SuiteModule,service:SuiteService=SuiteService(),usePreferences:Bool=true){
         self.module=module;self.service=service
@@ -91,7 +155,11 @@ enum SuitePanel:String,Identifiable {
         input.solver=path.isEmpty ? service.solver:URL(fileURLWithPath:(path as NSString).expandingTildeInPath)
     }
     var running:Bool {busy != nil}
-    var dirty:Bool {editable && input.text != initial}
+    var presentingDialog:Bool {panel != nil || catalog != nil || reviewOpen}
+    var canStartReview:Bool {
+        module == .image && !running && !presentingDialog && (hasReview || (result?.volume != nil && !stale))
+    }
+    var dirty:Bool {vascular.dirty || (editable && input.text != initial)}
     var viewingHistory:Bool {result != nil && snapshot==nil}
     var stale:Bool {result != nil && snapshot != nil && input != snapshot}
     var editable:Bool {
@@ -99,7 +167,21 @@ enum SuitePanel:String,Identifiable {
     }
     var outputTitle:String {
         if let result,snapshot==nil{return result.root.lastPathComponent}
-        return input.title
+        return snapshot?.title ?? input.title
+    }
+    /// Bring the input back in sync without rerunning the segmentation or losing the edited seeds.
+    func restoreImageSettings() {
+        guard module == .image,ready,let snapshot,snapshot.source==input.source else{return}
+        if stale {
+            alternateInput=input
+            input=snapshot
+            status="已还原到图中分割参数，可撤回还原"
+        }else if let edited=alternateInput {
+            alternateInput=nil
+            input=edited
+            status="已恢复编辑中的参数，按 F5 重新分割"
+        }else{return}
+        marking=false;markFalse=false;focusSeed=nil
     }
     var fields:[String] {result?.volume?.labels ?? mesh?.metadata.fields ?? []}
     var paired:Bool {result?.dataset?.isPaired==true}
@@ -108,13 +190,18 @@ enum SuitePanel:String,Identifiable {
     var fieldIndex:Int {fields.firstIndex(of:field) ?? 0}
     var ready:Bool {result != nil && !loadingFrame && !running}
     var axisCount:Int {result?.volume?.shape[axis] ?? 1}
+    var reviewOnly:Bool {hasReview && result==nil}
     var sourcePreview:Bool {input.post || (module == .mesh && input.ext=="msh")}
     var alternateMesh:URL? {
         guard module == .mesh,let job=result?.root else{return nil}
         return try? job.checked("mesh/solid.msh",maxBytes:1<<30)
     }
+    var generatedMesh:URL?{
+        guard module == .mesh,let root=result?.root else{return nil}
+        return try? root.checked("mesh/fluid.msh",maxBytes:1<<30)
+    }
     var auditSource:URL?{
-        if let url=result?.transfer,module == .mesh {return url}
+        if let url=generatedMesh {return url}
         return input.ext=="msh" ? input.source:nil
     }
     func loadSampleIfNeeded(){
@@ -127,24 +214,47 @@ enum SuitePanel:String,Identifiable {
         if running {return false}
         if !dirty {return true}
         let alert=NSAlert()
-        alert.messageText="要保留当前配置吗？"
-        alert.informativeText="编辑后的配方或求解输入尚未另存。"
-        alert.addButton(withTitle:"取消");alert.addButton(withTitle:"放弃修改")
-        return alert.runModal() == .alertSecondButtonReturn
+        alert.messageText=vascular.dirty ? "保留血管复核修改吗？":"要保留当前配置吗？"
+        alert.informativeText=vascular.dirty ? "未保存的中心、轮廓和端口设置会被替换。复核文件中包含原始灰度与分割，请妥善保存。":"编辑后的配方或求解输入尚未另存。"
+        alert.addButton(withTitle:"另存并继续")
+        alert.addButton(withTitle:"取消").keyEquivalent="\u{1b}"
+        alert.addButton(withTitle:"不保存").hasDestructiveAction=true
+        switch alert.runModal(){
+        case .alertFirstButtonReturn:if vascular.dirty {saveReview()}else{saveInput()};return !dirty
+        case .alertThirdButtonReturn:return true
+        default:return false
+        }
     }
     func sample(wall:Bool=false){
         if let url=service.sample(module,wall:wall) {select(url)}
-        else if confirmReplace(){
-            initialized=true;clear();input=SuiteInput(solver:input.solver);initial=""
-            status="合成狭窄管 · 96 × 96 × 81 体素"
+        else{
+            setImageExample(.straight)
         }
+    }
+    func setImageExample(_ sample:ImageExample) {
+        guard module == .image,!running,confirmReplace() else{return}
+        initialized=true;clear();input=SuiteInput(solver:input.solver);initial=""
+        input.example=sample
+        if sample == .dual || sample == .blind {
+            input.dual=true;input.loops=true
+            input.seed="0,0,39.2";input.falseSeed="12.6,0,39.2"
+        }
+        status=sample.rawValue+" · 合成示例，按 F5 分割"
     }
     func choose(directory:Bool=false){
         if let url=StudioFiles.pick(module.formats+["eonview"],directory:directory){select(url)}
     }
     func select(_ url:URL){
+        guard !running,!reviewOpen,catalog==nil else{return}
         let file=StudioFiles.resolvedInput(url)
+        if module == .image,(try? file.resourceValues(forKeys:[.isDirectoryKey]).isDirectory)==true{
+            scanSeries(file);return
+        }
         if file.pathExtension.lowercased()=="eonview"{reopen(file);return}
+        if file.pathExtension.lowercased()=="eoncta"{
+            guard module == .image else{error="请在影像工作区打开复核文件。";return}
+            openReview(file);return
+        }
         guard confirmReplace() else{return}
         do{
             let ext=file.pathExtension.lowercased()
@@ -155,13 +265,17 @@ enum SuitePanel:String,Identifiable {
             next.ranks=input.ranks
             if module == .sim && ext=="msh"{next.text=SuiteService.template(mesh:file.lastPathComponent)}
             else if module != .image && ext != "msh" && !next.post {next.text=try StudioFiles.read(file,limit:2<<20)}
+            if module == .mesh,let recipe=try? SJ(json:next.text){
+                next.referenceMesh=recipe["geometry"]["type"].text=="tet_mesh" && recipe["geometry"]["path"].text=="lumen.npz"
+            }
             clear();initialized=true;input=next;initial=next.text
             status=sourcePreview ? "已选择数据文件，点击读取结果即可查看。":"已载入 "+file.lastPathComponent
         }catch{self.error=error.localizedDescription}
     }
     func clear(){
         pause();frameJob?.cancel();key=UUID();loadingFrame=false
-        result=nil;snapshot=nil;folder=nil;mesh=nil
+        result=nil;snapshot=nil;folder=nil;mesh=nil;alternateInput=nil
+        markFalse=false;focusSeed=nil;catalog=nil;reviewOpen=false;vascular=VascularDraft();failedJob=nil
         field="";error=nil;logs="";panel=nil;renderNote="";previewCurve=nil;marking=false;showCurve=false
         overlay=module != .sim;axis=2;frame=0;solid=false;cut=false;locked=false
         restore()
@@ -174,33 +288,45 @@ enum SuitePanel:String,Identifiable {
     func settled()async{while let task=job {await task.value};if let frameJob {await frameJob.value}}
     func perform(_ message:String,work:@escaping @MainActor ()async throws->Void){
         guard !running else{return}
-        pause();busy=message;start=Date();error=nil
+        pause();busy=message;start=Date();error=nil;failedJob=nil
         job=Task{
             defer{busy=nil;job=nil;start=nil}
             do{try Task.checkCancellation();try await work()}
             catch{
                 if Task.isCancelled {status="已停止任务，已写入的文件保留在输出目录"}
                 else {status="操作未完成";self.error=error.localizedDescription}
-                if let folder {logs=SuiteService.tail(folder)}
+                refreshLog()
             }
         }
     }
+    var seedWarning:String?{
+        guard module == .image,!reviewOnly else{return nil}
+        let same=snapshot?.source==input.source && snapshot?.example==input.example && snapshot?.dicom==input.dicom
+        return input.seedIssue(in:same ? result?.volume?.geometry:nil)
+    }
     func run(){
-        guard !running else{return}
+        if reviewOnly {startReview();return}
+        guard catalog==nil,!reviewOpen,!running else{return}
+        if let seedWarning {sidebar=true;error=seedWarning;return}
+        guard !vascular.dirty || confirmReplace() else{return}
         let label=sourcePreview ? "读取已有结果":module.heading
         perform(label){[self] in
             let request=try input.request(for:module)
             let settings=input
             let dest=try service.create(jobRoot)
-            clear();folder=dest;status=label
+            // Keep the last display and its snapshot until the next run has succeeded.
+            if result==nil {folder=dest}
+            status=label;failedJob=dest
             try await service.run(request,in:dest)
             try Task.checkCancellation()
             try await display(dest.child("result.eonview"))
             snapshot=settings
+            if let volume=result?.volume,volume.dual {setPlane(1)}
+            failedJob=nil
         }
     }
     func reopen(_ file:URL){
-        guard !running else{return}
+        guard !running,!vascular.dirty || confirmReplace() else{return}
         perform("检查结果目录"){[self] in
             try await display(file)
             initialized=true;panel=nil
@@ -286,15 +412,37 @@ enum SuitePanel:String,Identifiable {
         }catch{self.error=error.localizedDescription}
     }
     func setPlane(_ i:Int){
-        if result?.volume?.shape.indices.contains(i)==true {axis=i;slice=axisCount/2;reset+=1}
+        guard let volume=result?.volume,volume.shape.indices.contains(i) else{return}
+        let active=focusSeed.flatMap{seed in seedMarkers.contains(seed) ? seed:nil}
+        axis=i;slice=active?.voxel[i] ?? axisCount/2;reset+=1
     }
-    func chooseSeed(x:Double,y:Double){
+    var seedMarkers:[ImageSeed] {
+        guard let volume=result?.volume,!viewingHistory else{return []}
+        let first=volume.seeds(input.seed,secondary:false) ?? []
+        let second=input.dual ? volume.seeds(input.falseSeed,secondary:true) ?? []:[]
+        return first+second
+    }
+    func locateSeed(secondary:Bool) {
+        let group=seedMarkers.filter{$0.secondary==secondary}
+        guard !group.isEmpty else{error="请核对种子格式与位置，使用本次影像的 LPS 毫米坐标。";return}
+        let index=focusSeed.flatMap{group.firstIndex(of:$0)}.map{($0+1)%group.count} ?? 0
+        let seed=group[index]
+        focusSeed=seed;slice=seed.voxel[axis];marking=false;markFalse=false
+        let label=input.dual ? (secondary ? "假腔":"真腔"):""
+        status="已定位\(label)种子 \(index+1) / \(group.count) · 切换平面保留位置"
+    }
+    func chooseSeed(x:Double,y:Double,append:Bool=false){
         guard !viewingHistory else {error="历史影像与当前输入没有关联，请先运行当前输入再选点";return}
         guard let values=result?.volume?.point(axis:axis,index:slice,x:x,y:y)else{
             error="此结果缺少完整 LPS 坐标信息";return
         }
-        input.seed=values.map{studioFormat($0,10)}.joined(separator:",")
-        marking=false;status="已选种子 · 重新计算以进行六邻域生长"
+        let point=values.map{studioFormat($0,10)}.joined(separator:",")
+        let previous=markFalse ? input.falseSeed:input.seed
+        let updated=append && input.dual && !previous.isEmpty ? previous+";"+point:point
+        if markFalse && input.dual {input.falseSeed=updated}else{input.seed=updated}
+        focusSeed=result?.volume?.seeds(point,secondary:markFalse && input.dual)?.first
+        status=input.dual ? (markFalse ? "已选假腔种子 · 按 F5 重新分割":"已选真腔种子 · 按 F5 重新分割"):"已选种子 · 按 F5 重新分割"
+        marking=false;markFalse=false
     }
     func nodeField()throws->NodeField{
         guard let mesh,let dataset=result?.dataset else{throw StudioFailure("请先载入节点场")}

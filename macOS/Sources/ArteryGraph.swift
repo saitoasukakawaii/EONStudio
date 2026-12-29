@@ -17,6 +17,7 @@ struct ArteryGraph:Equatable {
     var conditions:[String:SJ]
     var positions:[String:CGPoint]=[:]
     let external:[String:String]
+    let connections:[String:SJ]
     var selected:String
     var trial:SJ
     init(node:SJ,block:SJ){
@@ -24,6 +25,7 @@ struct ArteryGraph:Equatable {
         branches=parameters["config"]["network"].items
         trial=parameters["trial"]
         conditions=Dictionary(trial["states"].items.map{($0[0].text,$0[1])},uniquingKeysWith:{first,_ in first})
+        connections=Dictionary(block["ports"].items.filter{!$0["key"].isNull}.map{($0["key"].text,$0)},uniquingKeysWith:{first,_ in first})
         external=Dictionary(block["ports"].items.compactMap { p -> (String,String)? in
             guard !p["key"].isNull,!p["origin"].isNull,p["origin"].text != "树内设置" else{return nil}
             return (p["key"].text,p["origin"].text)
@@ -167,6 +169,51 @@ struct ArteryGraph:Equatable {
             branches.insert(v,at:i+j)
         }
         rearrange()
+    }
+    func linkedValues(_ key:String)->SJ {
+        guard let owner=connections[key]?["linkedOwner"].text,!owner.isEmpty else{return .null}
+        let value=conditions[key]?["linkedRcr"] ?? .null
+        return value["owner"].text==owner ? value:["owner":.string(owner)]
+    }
+    func regulated(_ key:String)->Bool {
+        if external[key] != nil {
+            let link=linkedValues(key)
+            return link.isNull ? connections[key]?["regulated"].flag==true:link["regulation"]["enabled"].flag
+        }
+        return conditions[key]?["load"]["params"]["regulation"]["enabled"].flag==true
+    }
+    /// Apply as one undoable edit. A signal cannot silently replace an active controller.
+    mutating func copyBoundary(from source:VesselEnd,to targets:Set<String>,adjustable:Set<String>,
+                               overwrite:Bool=false,convolutionOnly:Bool=false)throws {
+        guard external[source.id]==nil,let data=conditions[source.id],!targets.isEmpty else{
+            throw StudioFailure("请选择未外接的端口。")
+        }
+        let valid=Set(ends.filter{$0.inlet==source.inlet && $0.id != source.id && external[$0.id]==nil}.map(\.id))
+        guard targets.isSubset(of:valid) else{throw StudioFailure("请重新检查目标端口和外部连接。")}
+        var next=conditions
+        for key in targets.sorted() {
+            guard var current=conditions[key] else{throw StudioFailure("未找到 \(key) 的边界。")}
+            if convolutionOnly {
+                guard data["load"]["kind"].text=="singleTree",current["load"]["kind"].text=="singleTree" else{
+                    throw StudioFailure("只有单端小血管树之间可以同步卷积设置。")
+                }
+                for field in ["convolution","tailTolerance"] {
+                    current["load"]["params"][field]=data["load"]["params"][field]
+                }
+                next[key]=current
+            }else{
+                var result=data.with("linkedRcr",current["linkedRcr"])
+                if !overwrite {
+                    if adjustable.contains(data["load"]["kind"].text) {
+                        result["load"]["params"]["regulation"]=current["load"]["params"]["regulation"]
+                    }else if regulated(key) {
+                        throw StudioFailure("\(key) 仍在调节。请取消选择，或明确允许覆盖调节设置。")
+                    }
+                }
+                next[key]=result
+            }
+        }
+        conditions=next
     }
     func snapshot() throws ->SJ {
         let ports=ends

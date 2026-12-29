@@ -43,6 +43,8 @@ struct StudioWindows {
     var suites:[SuiteStore]{[image,mesh,sim]}
     var launch:((String)->Void)?
     @Published var alert:String?
+    @Published var searchArea:String?
+    var chosenAction:StudioAction?
     var preset:String?
     init(cardio:CardioStore=CardioStore(),service:SuiteService=SuiteService()){
         self.cardio=cardio;image=SuiteStore(.image,service:service)
@@ -59,28 +61,40 @@ struct StudioWindows {
     func handoff(_ url:URL,_ area:SuiteModule){
         let target=model(area)
         guard !target.running else{message(target.module.title+" 仍在计算，请等待完成后再传入数据");return}
+        guard target.panel==nil,target.catalog==nil,!target.reviewOpen else{message("请先完成 "+area.title+" 当前操作。");return}
         target.select(url)
         if target.input.source==url || target.error != nil {show(area.id)}
+        if area == .mesh,target.input.source==url,target.input.referenceMesh,!target.dirty,target.error==nil {
+            target.run()
+        }
     }
     private(set) var opening:Task<Void,Never>?
     func useCardio(_ next:@escaping @MainActor (CardioStore)->Void){
         guard opening==nil else{message("正在载入心血管工程，请稍后再打开其他工程");return}
+        guard cardio.panel==nil else{show("cardio");cardio.failure="请先应用或关闭当前面板，再切换任务。";return}
         let startup=cardio.library["modules"].isNull
         if cardio.running && !startup {message("心血管工作区仍有任务正在运行");return}
+        if startup{cardio.explicitOpenPending=true}
         show("cardio")
         if startup {
             cardio.start()
             opening=Task{[weak self] in
                 guard let self else{return}
                 await cardio.settled()
-                opening=nil
-                if !Task.isCancelled && !cardio.library["modules"].isNull {next(cardio)}
+                opening=nil;cardio.explicitOpenPending=false
+                guard !Task.isCancelled,!cardio.library["modules"].isNull else{return}
+                guard cardio.panel==nil else{message("请先完成心血管工作区当前操作，再打开工程。");return}
+                next(cardio)
             }
         }else{next(cardio)}
     }
+    func imageExample(_ example:ImageExample){
+        guard !image.running,!image.reviewOpen,image.catalog==nil,image.panel==nil else{message("请先完成当前影像任务。");return}
+        image.setImageExample(example);show("image")
+    }
     func message(_ text:String){alert=text;show("main")}
     func choose(){
-        if let url=StudioFiles.pick(["eon","eoncase","eonview","msh","vtu","pvtu","pvd","yaml","yml","json","npz","nii","gz","mha","nrrd","zip"]){open(url)}
+        if let url=StudioFiles.pick(["eon","eoncase","eoncta","eonview","msh","vtu","pvtu","pvd","yaml","yml","json","npz","nii","gz","mha","nrrd","zip"]){open(url)}
     }
     static func route(_ url:URL)throws->String {
         let file=StudioFiles.resolvedInput(url)
@@ -97,6 +111,7 @@ struct StudioWindows {
         case "json","yaml","yml":
             let config=try StudioFiles.read(file,limit:2<<20)
             if let raw=try? SJ(data:Data(config.utf8)){
+                if raw["format"].text=="eonstudio-cta" && file.lastPathComponent=="tree1d.json" {return "ctaTree"}
                 if !raw["geometry"].isNull {return "mesh"}
                 if !raw["mesh"].isNull {return "sim"}
                 if CardioStore.isWorkspace(raw) {return "project"}
@@ -113,7 +128,9 @@ struct StudioWindows {
         let file=StudioFiles.resolvedInput(url)
         do{
             let area=try Self.route(file)
-            if area=="cardio" || area=="project"{
+            if area=="ctaTree" {
+                useCardio{$0.importVascular(file.deletingLastPathComponent())}
+            }else if area=="cardio" || area=="project"{
                 useCardio{store in
                     if file.pathExtension.lowercased()=="zip"{store.importPackage(file)}
                     else{store.open(file,projectJSON:area=="project")}
@@ -121,6 +138,7 @@ struct StudioWindows {
             }else if let kind=SuiteModule(rawValue:area){
                 let store=model(kind)
                 guard !store.running else{message(kind.title+" 仍在计算");return}
+                guard !store.reviewOpen,store.catalog==nil,store.panel==nil else{message("请先完成 "+kind.title+" 的当前操作。");return}
                 store.select(file)
                 show(area)
             }

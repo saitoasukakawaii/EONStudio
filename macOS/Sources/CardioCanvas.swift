@@ -284,7 +284,7 @@ struct CardioCanvas:NSViewRepresentable {
         switch model.selected["type"].text {
         case "Network1D":return .tree
         case "BC_flow","BC_pressure","BC_velocity":return .boundary
-        case "BC_pairedTree","BC_pairedMultiWK":return .load
+        case "BC_pairedTree","BC_pairedMultiWK","BC_terminal":return .load
         default:return .equation
         }
     }

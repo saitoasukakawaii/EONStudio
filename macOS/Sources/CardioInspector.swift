@@ -184,7 +184,14 @@ private struct NodeInspector:View {
             ForEach(block["ports"].items.indices,id:\.self){i in
                 let port=block["ports"][i]
                 VStack(alignment:.leading,spacing:4) {
-                    Text(port["hint"].text).font(.callout.weight(.medium))
+                    Button{model.editPort(port)}label:{
+                        HStack(spacing:4) {
+                            Text(port["hint"].text).font(.callout.weight(.medium))
+                            Spacer()
+                            if port["regulated"].flag {Label("调节",systemImage:"waveform.path.ecg").font(.caption2).foregroundStyle(.teal)}
+                            Image(systemName:"chevron.right").font(.caption2)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(changed).help("定位端口或编辑外接负载")
                     Text(port["origin"].text+" · "+port["caption"].text).font(.caption).foregroundStyle(.secondary)
                     if !port["issue"].isNull {Text(port["issue"].text).font(.caption).foregroundStyle(.orange)}
                 }
@@ -192,8 +199,13 @@ private struct NodeInspector:View {
         } else if ["BC_flow","BC_pressure","BC_velocity","Pressure"].contains(kind) {
             Text(signalLabel)
             Button("编辑边界信号…"){model.panel = .boundary}.disabled(changed)
-        } else if kind.hasPrefix("BC_paired") {
-            Button("配置负载…"){model.panel = .load}.disabled(changed)
+        } else if kind.hasPrefix("BC_paired") || kind=="BC_terminal" {
+            let values=kind=="BC_terminal" ? draft["params"]:draft
+            let active=values["regulation"]["enabled"].flag
+            Label(active ? "已启用末梢调节":"固定负载",systemImage:active ? "waveform.path.ecg":"equal.circle")
+                .foregroundStyle(active ? Color.teal:Color.secondary)
+            if active {Text(CirculationClock(model).summary).font(.caption).foregroundStyle(.secondary)}
+            Button("编辑负载与调节…"){model.panel = .load}.disabled(changed)
         } else {
             StudioSectionTitle("物理参数")
             if draft.keys.isEmpty {Text("此节点没有独立参数").foregroundStyle(.secondary)}

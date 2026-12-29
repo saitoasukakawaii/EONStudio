@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import simd
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -25,6 +26,55 @@ struct PixelImage:Sendable {
     }
 }
 
+/// One physical transform for displayed slices, seed picking and candidate review.
+/// Direction columns are voxel axes expressed in LPS millimetres.
+struct ImageGeometry:Sendable {
+    let shape:[Int]
+    private let origin:SIMD3<Double>
+    private let inverse:simd_double3x3
+    init?(_ shape:[Int],_ spacing:[Double],_ offset:[Double],_ direction:[[Double]]){
+        guard shape.count==3,shape.allSatisfy({$0>0}),offset.count==3,spacing.count==3,
+              spacing.allSatisfy({$0.isFinite && $0>0}),direction.count==3,
+              direction.allSatisfy({$0.count==3 && $0.allSatisfy(\.isFinite)}) else{return nil}
+        let rotation=simd_double3x3(rows:direction.map{SIMD3<Double>($0)})
+        guard abs(rotation.determinant)>1e-8 else{return nil}
+        self.shape=shape
+        origin=SIMD3(offset)
+        inverse=(rotation*simd_double3x3(diagonal:SIMD3(spacing))).inverse
+    }
+    func location(_ lps:[Double])->[Double]?{
+        guard lps.count==3 else{return nil}
+        let index=inverse*(SIMD3<Double>(lps)-origin)
+        let coordinates=[index.x,index.y,index.z]
+        return coordinates.indices.allSatisfy{coordinates[$0] >= -0.5 && coordinates[$0]<Double(shape[$0])-0.5} ? coordinates:nil
+    }
+    func voxel(_ point:[Double])->[Int]?{
+        location(point)?.map{Int(floor($0+0.5))}
+    }
+}
+
+struct ImageSeed:Equatable {
+    let voxel:[Int]
+    let secondary:Bool
+    func position(in stack:VolumeStack,axis:Int,index:Int)->CGPoint?{
+        guard voxel.indices.contains(axis),voxel[axis]==index else{return nil}
+        let (x,y)=VolumeStack.axes(axis)
+        return CGPoint(x:(Double(voxel[x])+0.5)/Double(stack.shape[x]),y:(Double(voxel[y])+0.5)/Double(stack.shape[y]))
+    }
+    static func coordinates(_ source:String)->[[Double]]?{
+        let tokens=source.replacingOccurrences(of:"；",with:";").split(separator:";")
+        var result=[[Double]]()
+        for group in tokens {
+            if group.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{continue}
+            let entries=group.replacingOccurrences(of:"，",with:",").split(separator:",",omittingEmptySubsequences:false)
+            let numbers=entries.compactMap{Double($0.trimmingCharacters(in:.whitespacesAndNewlines))}
+            guard entries.count==3,numbers.count==3,numbers.allSatisfy(\.isFinite) else{return nil}
+            result.append(numbers)
+        }
+        return result
+    }
+}
+
 struct VolumeStack:Sendable {
     let root:URL
     let shape:[Int],spacing:[Double],origin:[Double],direction:[[Double]]
@@ -32,10 +82,11 @@ struct VolumeStack:Sendable {
     let gray,mask:Data
     let labels:[String],z:[Double],profile:[[Double]]
     let handoff:Bool
+    let dual:Bool
     static let planeNames=["YZ","XZ","XY"]
     static func axes(_ axis:Int)->(Int,Int){(axis==0 ? 1:0,axis==2 ? 1:2)}
     init(root:URL,metadata:SJ)throws{
-        self.root=root
+        self.root=root;dual=metadata["dual"].flag
         let info=metadata["spatial"]
         let dims=metadata["shape"].items.map(\.int)
         let steps=metadata["spacing"].numbers
@@ -71,7 +122,7 @@ struct VolumeStack:Sendable {
         guard zip(positions,positions.dropFirst()).allSatisfy({$0<$1})else{throw StudioFailure("截面距离没有递增")}
         z=positions
         profile=try [column("area_mm2"),column("equivalent_radius_mm")]
-        handoff=metadata["handoff"].flag && (try? root.checked("tube.json")) != nil
+        handoff = !dual && metadata["handoff"].flag && (try? root.checked("tube.json")) != nil
     }
     func planeSize(_ axis:Int)->CGSize{
         let (col,row)=Self.axes(axis)
@@ -92,7 +143,9 @@ struct VolumeStack:Sendable {
                         var dest=y*width*4
                         for _ in 0..<width{
                             let v=values[src]
-                            if overlay && select[src] != 0 {
+                            if overlay && dual && select[src]==2 {
+                                pixels[dest]=156+v/3;pixels[dest+1]=64+v/3;pixels[dest+2]=v/5
+                            }else if overlay && select[src] != 0 {
                                 pixels[dest]=v/3;pixels[dest+1]=110+v/2;pixels[dest+2]=100+v/2
                             }else{pixels[dest]=v;pixels[dest+1]=v;pixels[dest+2]=v}
                             pixels[dest+3]=255;dest+=4;src+=stride[col]
@@ -102,6 +155,12 @@ struct VolumeStack:Sendable {
             }
         }
         return PixelImage(width:width,height:height,bytes:bytes)
+    }
+    var geometry:ImageGeometry? {ImageGeometry(shape,spacing,origin,direction)}
+    func seeds(_ text:String,secondary:Bool)->[ImageSeed]?{
+        guard let points=ImageSeed.coordinates(text),let geometry else{return nil}
+        let results=points.compactMap{geometry.voxel($0)}.map{ImageSeed(voxel:$0,secondary:secondary)}
+        return results.count==points.count ? results:nil
     }
     func point(axis:Int,index:Int,x:Double,y:Double)->[Double]?{
         guard origin.count==3,direction.count==3,shape.indices.contains(axis),index>=0,index<shape[axis],

@@ -30,6 +30,9 @@ def image_job(req):
         from eonmedimage.vascular.cta import phantom
         vol=phantom()
         write_volume(vol,"phantom.npz")
+    elif req.get("seriesKey"):
+        from eonmedimage.vascular.series import read_crop
+        vol=read_crop(req["source"],req["seriesKey"],req.get("crop"),dual=bool(req.get("dual")))
     elif req["source"] and Path(req["source"]).is_dir():
         from eonmedimage.io.dicom import list_series, read_series
         series=list_series(req["source"])
@@ -196,6 +199,9 @@ def field_job(path,mesh_only=False,directory=Path("."),*,cta=False):
     if cta:
         triangles=model.get_cells_type("triangle")
         tags=model.get_cell_data("gmsh:physical","triangle")
+        # Keep the display classes separate from the actual Gmsh physical tags.
+        values,counts=np.unique(tags,return_counts=True)
+        boundaries={str(int(tag)):int(n) for tag,n in zip(values,counts)}
         partition=np.ones(len(xyz))
         partition[triangles[tags==1]]=0
         partition[triangles[(tags==2)|(tags>=100)]]=2
@@ -240,6 +246,7 @@ def field_job(path,mesh_only=False,directory=Path("."),*,cta=False):
     for i,values in enumerate(fields.values()):
         values.astype("<f8").tofile(directory/f"field{i}.bin")
     return dict(count=len(xyz),fields=list(fields),metrics=metrics,cut=bool(cut),
+                **({"boundaryFaces":boundaries} if cta else {}),
                 bounds=[xyz.min(axis=0).tolist(), xyz.max(axis=0).tolist()],
                 ranges={name:[float(values.min()),float(values.max())] for name,values in fields.items()})
 
@@ -267,10 +274,12 @@ def vascular_job(req):
                     loops=req.get("loops",False),anatomy=anatomy)
     elif req["module"]=="move_center":
         from eonmedimage.vascular.cta_network import recenter
-        recenter(folder,Path.cwd(),req["section"],req["point"])
+        checked={"expected":req["studyDigest"]} if req.get("studyDigest") else {}
+        recenter(folder,Path.cwd(),req["section"],req["point"],**checked)
     else:
-        cta.export(folder,Path.cwd(),inlet=req["inlet"],edits=req["edits"],
-                   step=req["step"],require_mesh=req["mesh"],approved=req.get("approved",[]),blind=req.get("blind",[]))
+        checked={"expected":req["studyDigest"]} if req.get("studyDigest") else {}
+        cta.export(folder,Path.cwd(),inlet=req["inlet"],edits=req["edits"],step=req["step"],require_mesh=req["mesh"],
+                   approved=req.get("approved",[]),blind=req.get("blind",[]),**checked)
 
 
 def axial_job(req):
@@ -414,6 +423,17 @@ def mesh_job(req):
         if info.exists() and info.stat().st_size>4000000:
             raise ValueError("血管网络记录过大")
         meta=json.loads(info.read_bytes()) if info.exists() else {}
+        receipt=path.with_name("cta-manifest.json")
+        if receipt.is_file():
+            if receipt.stat().st_size>4000000:
+                raise ValueError("重建记录过大")
+            manifest=json.loads(receipt.read_bytes())
+            if (manifest.get("format")!="eonstudio-cta-model" or manifest.get("version")!=1 or not info.is_file()
+                    or hashlib.sha256(info.read_bytes()).hexdigest()!=manifest["files"].get("tree1d.json")
+                    or manifest["files"].get("lumen.npz")!=meta.get("mesh_sha256")):
+                raise ValueError("模型目录内的端口记录与网格不一致，请重新导出。")
+        if "mesh_sha256" in meta and hashlib.sha256(Path("lumen.npz").read_bytes()).hexdigest()!=meta["mesh_sha256"]:
+            raise ValueError("参考网格校验失败，请从同一套截面记录重新生成。")
         if "mesh_labels_sha256" in meta and not ids.is_file():
             raise ValueError("缺少 lumen-labels.bin，请保留完整导出目录")
         if ids.exists():
@@ -428,6 +448,17 @@ def mesh_job(req):
         save("quality.json",report)
         result=field_job("mesh/fluid.msh",True,cta=True)
         result.update(output="CTA · fluid.msh",handoff=False)
+        if meta.get("mesh_method")=="section_sweep_cartesian_tet4":
+            faces=result["boundaryFaces"]
+            ports=meta["ports"]
+            tags={str(p["tag"]) for p in ports if not p.get("closed")}
+            if (set(faces)!=tags|{"3"} or len(tags)!=sum(not p.get("closed") for p in ports)
+                    or "1" not in tags or "2" not in tags or "3" in tags
+                    or any(p["tag"]!=3 if p.get("closed") else faces[str(p["tag"])]!=p["triangles"] for p in ports)
+                    or result["count"]!=meta["vertices"]):
+                raise ValueError("实际四面体网格端口与模型记录不一致，不能沿用这些边界标签。")
+            result["vascularMesh"]=dict(ports=ports,step=meta["mesh_step_mm"],regularized=meta["regularized_voxels"],
+                                        inlet=meta["inlet"],segments=len(meta["segments"]),faces=faces,units="m")
         return result
     if geom["type"]!="tube" or "algorithm" in geom:
         raise ValueError("当前随包生成器支持 tube 配方，其他几何请导入已生成的 MSH")
@@ -650,11 +681,23 @@ def sim_job(req):
 def run():
     req=json.loads(Path("request.json").read_text(encoding="utf-8-sig"))
     mode=req["module"]
+    if mode in ("dicom_index","dicom_preview"):
+        from eonmedimage.vascular import series
+        if mode=="dicom_index":
+            save("series.json",series.catalog(req["source"]))
+        else:
+            save("preview.json",series.preview(req["source"],req["seriesKey"],Path.cwd()))
+        return
     if mode in ("overview","aorta","aorta_fsi","correct"):
         aorta_job(req)
         return
     if mode in ("axial","axial_fsi"):
         axial_job(req)
+        return
+    if mode=="branch_cpr":
+        from eonmedimage.vascular import studio_cpr
+        studio_cpr.reformat(Path(req["source"]), Path.cwd(), digest=req["studyDigest"],
+                            branch=req["branch"], projection=req["projection"], thickness=req["thickness"])
         return
     if mode in ("sections","reconstruct","move_center"):
         vascular_job(req)

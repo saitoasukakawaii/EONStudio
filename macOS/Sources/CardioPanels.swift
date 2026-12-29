@@ -15,6 +15,7 @@ struct CardioPanelHost:View {
     }
     @ViewBuilder private var panel:some View {
         switch item {
+        case .regulation:RegulationComparisonPanel(model:model)
         case .recovery:RecoveryPanel(model:model)
         case .solver:SolverEditor(model:model)
         case .tools:CardioTools(model:model)
@@ -39,43 +40,54 @@ struct ProjectPicker:View {
     var locate:Bool
     @State private var text=""
     @State private var group="全部"
-    private var visible:[SJ] {
-        let all=locate ? model.blocks:model.library["examples"].items
-        return all.filter{ row in
-            return CardioStore.matches(row,text) && (group=="全部" || row["group"].text==group)
-        }
+    @State private var selected:String?
+    private var all:[SJ] {locate ? model.blocks:model.library["examples"].items}
+    private var groups:[String] {
+        var result=["全部"]
+        for row in all where !result.contains(row["group"].text){result.append(row["group"].text)}
+        return result
+    }
+    private func pick(_ key:String) {
+        if locate {model.locate(key)}else{model.example(key)}
     }
     var body:some View {
-        CardioDialog(model:model,title:locate ? "定位模块":"算例库",subtitle:locate ? "按名称或类型搜索当前工程":"选择算例后可以直接修改模块、边界与求解参数。",width:695,height:564) {
-            VStack(spacing:12){
-                TextField(locate ? "搜索名称、标识、类型或树端口":"搜索算例",text:$text).textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        guard visible.count==1,let first=visible.first else{return}
-                        if locate {model.locate(first["id"].text)}else{model.example(first["key"].text)}
-                    }
+        let rows=all.filter{row in
+            CardioStore.matches(row,text) && (group=="全部" || row["group"].text==group)
+        }
+        let field=locate ? "id":"key"
+        let lookup=Dictionary(rows.map{($0[field].text,$0)},uniquingKeysWith:{a,_ in a})
+        return CardioDialog(model:model,title:locate ? "定位模块":"算例库",
+                            subtitle:locate ? "查找模块或树端口。支持用空格组合关键词。":"输入多个关键词筛选，例如「1D 调节」或「Willis33 右」。",
+                            width:695,height:564) {
+            VStack(spacing:10){
                 if !locate {
                     Picker("分类",selection:$group){
-                        ForEach(["全部","0D","0D 示例库","1D","0D–1D"],id:\.self){Text($0).tag($0)}
+                        ForEach(groups,id:\.self){Text($0).tag($0)}
                     }.labelsHidden().pickerStyle(.segmented)
                 }
-                let rows=visible
-                List(rows.indices,id:\.self){ i in
-                    let row=rows[i]
-                    Button {
-                        if locate {model.locate(row["id"].text)}
-                        else {model.example(row["key"].text)}
-                    } label:{
-                        HStack(spacing:12){
-                            Text(row[locate ? "id":"group"].text).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                .frame(width:108,alignment:.leading)
-                            Text(row["title"].text).lineLimit(2)
-                            Spacer()
-                            Text(row[locate ? "kind":"key"].text).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                            Image(systemName:"chevron.right").font(.caption)
-                        }.padding(.vertical,6).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }.listStyle(.bordered(alternatesRowBackgrounds:true))
-            }.padding(16)
+                StudioSearchList(prompt:locate ? "搜索名称、标识、类型或端口":"搜索名称、编号或分组",query:$text,
+                                 selection:$selected,ids:rows.map{$0[field].text},activate:pick){key,active in
+                    let row=lookup[key] ?? .null
+                    HStack(spacing:9) {
+                        Text(row[locate ? "id":"group"].text).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .frame(width:89,alignment:.leading).lineLimit(1).truncationMode(.middle)
+                        Text(row["title"].text).lineLimit(2).fontWeight(active ? .semibold:.regular)
+                        Spacer()
+                        Text(row[locate ? "kind":"key"].text).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                        Image(systemName:active ? "return":"chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if let selected,let values=lookup[selected]?["meanMlS"].items,values.count==6 {
+                    Text("表 2 参考均值 · 右/左 ACA、MCA、PCA（mL/s）  "+values.map(\.text).joined(separator:"  "))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                HStack{
+                    Text("\(rows.count) 项").monospacedDigit()
+                    if rows.isEmpty && group != "全部" {Button("查看全部分组"){group="全部"}}
+                    Spacer()
+                    Text("↑ ↓ 选择   ↩ "+(locate ? "定位":"打开"))
+                }.font(.callout).foregroundStyle(.secondary)
+            }.padding(15)
         }
     }
 }

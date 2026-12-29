@@ -91,7 +91,17 @@ struct PlotDrawing {
                 let p=position(series.x[index],series.y[index])
                 return p.x.isFinite && p.y.isFinite ? p:nil
             }
-            if series.width>0 {marks.append(.path(points,series.color,series.width*ratio,series.dash.map{$0*ratio}))}
+            if series.width>0 {
+                var path=points
+                if series.hold && points.count>1 {
+                    path=[points[0]]
+                    for index in 1..<points.count {
+                        path.append(CGPoint(x:points[index].x,y:points[index-1].y))
+                        path.append(points[index])
+                    }
+                }
+                marks.append(.path(path,series.color,series.width*ratio,series.dash.map{$0*ratio}))
+            }
             if series.marker>0 {marks.append(.dots(points,series.marker*ratio,series.color))}
         }
         for note in spec.notes {

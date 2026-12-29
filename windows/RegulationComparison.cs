@@ -137,8 +137,25 @@ internal sealed record RegulationComparison(double Period,int Count,bool Periodi
             updates,Path.GetFileName(offDir),Path.GetFileName(onDir));
     }
 
+    internal static async Task<RegulationComparison> RunControl(Tools tools,string original,string target,
+                                                               Action<bool,string> report,CancellationToken token){
+        // Always recover the verified editor snapshot. The user may have
+        // changed the live canvas after the displayed result was produced.
+        var run=RunArchive.Describe(original);
+        var on=RunArchive.Replay(run,token);
+        var offPlan=MixedDrivers.MatchedControl(RunArchive.Snapshot(run));
+        var off=await Runner.Run(tools,offPlan,target,false,report,token).ConfigureAwait(false)
+            ??throw new InvalidDataException("缺少关闭调节的运行结果");
+        token.ThrowIfCancellationRequested();
+        return RegulationComparison.Create(target,off,original,on,token);
+    }
+
     internal void Export(string path){
         using var writer=new StreamWriter(path,false,new UTF8Encoding(true));
+        WriteCsv(writer);
+    }
+
+    internal void WriteCsv(TextWriter writer){
         writer.WriteLine("cycle,time_s,channel,unit,control_mean,regulated_mean,change,method,control_net_ml,regulated_net_ml,control_l_min,regulated_l_min");
         for(int i=0;i<Count;i++)foreach(var row in Rows){
             var off=row.Off.Means[i];var on=row.On.Means[i];

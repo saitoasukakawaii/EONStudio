@@ -8,6 +8,9 @@ root=contents/'Resources/Cardio'
 files=[p for p in app.rglob("*") if p.is_file()]
 assert (contents/'Resources/PORTING.md').read_bytes()==(Path(__file__).resolve().parents[1]/'PORTING.md').read_bytes()
 info=plistlib.loads((contents/'Info.plist').read_bytes())
+types={d['UTTypeIdentifier']:d['UTTypeTagSpecification']['public.filename-extension'] for d in info['UTExportedTypeDeclarations']}
+assert types['org.eonstudio.cta-review']==['eoncta']
+assert any('org.eonstudio.cta-review' in d.get('LSItemContentTypes',[]) for d in info['CFBundleDocumentTypes'])
 def version(s):
     return tuple(int(i) for i in (s+'.0.0').split('.')[:3])
 floor=version(info['LSMinimumSystemVersion'])
@@ -24,6 +27,13 @@ for key in ('engine','modules','solver'):
     else:
         index=json.loads((data/'files.json').read_bytes())
     assert index
+    if key=='modules':
+        for name in ('cta','cta_mesh','cta_network','series','studio_cpr'):
+            relative='lib/eonmedimage/vascular/'+name+'.py'
+            assert relative in index,relative
+            assert (data/relative).read_bytes()==(Path(__file__).resolve().parents[1]/'vascular'/(name+'.py')).read_bytes()
+        assert {'lib/eonmedimage/vascular/cpr.py','lib/eonmedimage/slab.py'}<=index.keys()
+        print('PASS eoncta registration, five vascular adapters and pinned CPR modules')
     for name,value in index.items():verify((data/name).resolve(),value)
     print('PASS',key,len(index),'verified files')
 manifest=json.loads((root/'modules/sources.json').read_bytes())

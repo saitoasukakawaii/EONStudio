@@ -7,6 +7,8 @@ enum SignalUnits:String,CaseIterable {
     func conversion(_ unit:String) -> (label:String,factor:Double) {
         switch (self,unit) {
         case (.medical,"Pa"): ("mmHg",1/133.322387415)
+        case (.medical,"Pa·s/m³"): ("mmHg·s/mL",1/133.322387415e6)
+        case (.cgs,"Pa·s/m³"): ("dyn·s/cm⁵",1e-5)
         case (.medical,"m³/s"): ("mL/s",1e6)
         case (.medical,"m³"): ("mL",1e6)
         case (.medical,"m²"): ("mm²",1e6)
@@ -112,6 +114,8 @@ struct StudioProgress:View {
         if (try? url.resourceValues(forKeys:[.isDirectoryKey]).isDirectory)==true {
             let receipt=url.child("result.eonview")
             if FileManager.default.fileExists(atPath:receipt.path){return receipt}
+            if FileManager.default.fileExists(atPath:url.child("cta-manifest.json").path),
+               let network=try? url.checked("tree1d.json",maxBytes:4_000_000){return network}
         }
         return url
     }

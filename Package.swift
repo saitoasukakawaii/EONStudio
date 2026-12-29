@@ -23,7 +23,8 @@ let package = Package(
                 "macOS/Icon.swift", "macOS/Info.plist", "macOS/build.sh", "macOS/swift-package.sh",
                 "engine/Cardio", "macOS/build-cardio.sh", "macOS/build-suite.sh", "macOS/assemble-engine.sh",
                 "macOS/stage-cardio.py", "macOS/stage-suite.py", "macOS/stage-solver.py",
-                "macOS/prepare-cardio.py", "macOS/prepare-suite.py", "macOS/README.md", "macOS/verify-port.sh"
+                "macOS/vascular", "macOS/prepare-cardio.py", "macOS/prepare-suite.py", "macOS/README.md",
+                "macOS/USABILITY.md", "macOS/package.sh", "macOS/verify-port.sh"
             ] + generated,
             sources: ["macOS/Sources"],
             resources: [.copy("engine/SuiteWorker.py"), .copy("macOS/launch.py"), .copy("macOS/PORTING.md")]

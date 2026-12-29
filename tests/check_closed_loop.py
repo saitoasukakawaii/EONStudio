@@ -112,7 +112,8 @@ class Runs:
         path = self.base/name
         path.mkdir()
         put(path/"input.eon", graph)
-        command([sys.executable, "-I", self.compiler, "input.eon", "--out", "manifest.json"], path)
+        # A child interpreter does not inherit -B. Keep the signed app read-only.
+        command([sys.executable, "-I", "-B", self.compiler, "input.eon", "--out", "manifest.json"], path)
         doc = bind(get(path/"manifest.json"), rules or {}, monitor)
         if mutate:
             mutate(doc)

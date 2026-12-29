@@ -21,8 +21,18 @@ struct Configuration: Sendable {
         #endif
     }
 
+    #if SWIFT_PACKAGE
+    // Debug against one complete installation instead of mixing a staged engine,
+    // frameworks and example data from different builds. Release apps ignore this.
+    static var developmentApp:URL? {
+        guard let path=ProcessInfo.processInfo.environment["EON_STUDIO_DEV_APP"],!path.isEmpty else{return nil}
+        return URL(fileURLWithPath:(path as NSString).expandingTildeInPath).standardizedFileURL
+    }
+    #endif
+
     static var exampleResources: URL? {
         #if SWIFT_PACKAGE
+        if let app=developmentApp{return app.child("Contents/Resources")}
         guard !defaultWorkspace.isEmpty else { return nil }
         return URL(fileURLWithPath: defaultWorkspace).child("build/mac/EONStudio.app/Contents/Resources")
         #else

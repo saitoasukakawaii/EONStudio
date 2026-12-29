@@ -69,6 +69,7 @@ static partial class Program
             case "assistantApply": return AssistantApply(r);
             case "example": return Workspace(Example(r.Str("example")));
             case "open": return Workspace(Graph.Load(r.Str("path")));
+            case "ctaTree": return Workspace(CtaCardio.CtaGraph(r.Str("folder")));
             case "import":{
                 var path=r.Str("path");
                 if(new FileInfo(path).Length>1048576)throw new InvalidDataException("0D 配置超过 1 MiB");
@@ -83,6 +84,17 @@ static partial class Program
             case "edit": return Workspace(Edit(Model(r),r));
             case "signal": return Signal(r);
             case "validate": case "run": return await Solve(Model(r),r,token);
+            case "regulationControl":{
+                var tools=r["tools"]?.Deserialize<Tools>(Json)??RuntimeFiles.Bundled;
+                var folder=NewFolder(r,"runs");
+                Progress("正在核对原任务快照并计算关闭调节的对照组");
+                var study=await RegulationComparison.RunControl(tools,r.Str("folder"),folder,
+                    (err,msg)=>Progress(msg,err),token);
+                token.ThrowIfCancellationRequested();
+                using var table=new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+                study.WriteCsv(table);
+                return new {study,folder,csv=table.ToString()};
+            }
             case "history": return new {runs=RunArchive.List(Path.Combine(Root(r),"runs"),token)};
             case "package":{
                 ResultPackage.Write(r.Str("folder"),r.Str("path"),token);
@@ -150,10 +162,12 @@ static partial class Program
         var full=selected!=null || result.Traces.Sum(t=>(long)t.Y.Length)<=300000;
         var traces=result.Traces.Select((t,i)=>{
             bool include=selected?.Contains(t.Name)??(full || i<4);
-            return new {t.Name,t.Caption,t.Unit,count=t.Y.Length,low=t.Y.Min(),high=t.Y.Max(),mean=t.Y.Average(),
+            return new {t.Name,t.Caption,t.Unit,t.Hold,t.Elapsed,count=t.Y.Length,low=t.Y.Min(),high=t.Y.Max(),mean=t.Y.Average(),
                 x=include?t.X:null,y=include?t.Y:null};
         });
         return new {result.Status,result.Periodic,result.Audit,result.ZeroCycle,result.Steps,folder,traces,
+            canCompareRegulation=result.Traces.Any(t=>t.Name.EndsWith("_beat_q",StringComparison.Ordinal))&&
+                result.Traces.Any(t=>t.Name.EndsWith("_updates",StringComparison.Ordinal)),
             profiles=File.Exists(Path.Combine(folder,"output",result.Periodic?"periodic_labels.csv":"fields.csv"))};
     }
 }

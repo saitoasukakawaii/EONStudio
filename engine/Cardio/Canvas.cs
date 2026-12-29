@@ -13,13 +13,22 @@ static partial class Program
         ["heartRegulated"]="四腔心脏与末梢调节",["heartControl"]="四腔心脏与固定末梢负载",
         ["heartSlow"]="慢调节 480 拍 · 自动间隔",["heartEvery"]="慢调节 480 拍 · 每拍检查"
     };
+    static readonly Dictionary<string,string> Benchmarks = new(){
+        ["Matthys37-12"]="Matthys37 · 12 拍入口总阻力",
+        ["Willis33-2"]="Willis33 · 完整环 2 拍快速试算",
+        ["JCJ58-ref"]="JCJ58 · 原压力参考",
+        ["JCJ58-Emid"]="JCJ58 · 原压力参考与逐段等效壁刚度",
+        ["JCJ58-raw"]="JCJ58 · 零参考对照",
+        ["JCJ58-DC"]="JCJ58 · 零参考下匹配总阻力"
+    };
     static Graph Example(string key) => key switch{
         "empty"=>new Graph(),
         "default"=>ZeroSolver.Example(),
         "boundary"=>BoundaryPorts.Example(),
         "pulse" or "fork"=>Graph.Load(Project.Asset(key+".eon")),
         _ when Joints.ContainsKey(key)=>CanvasExamples.JointExample(key),
-        _ when key=="RegulatedOutlets"||TreeModel.Trees[key]!=null=>CanvasExamples.TreeSample(key),
+        _ when key.StartsWith("Willis33/",StringComparison.Ordinal)=>WillisModels.WillisTrial(key["Willis33/".Length..]),
+        _ when key=="RegulatedOutlets"||Benchmarks.ContainsKey(key)||TreeModel.Trees[key]!=null=>CanvasExamples.TreeSample(key),
         _ when key.StartsWith("zero/") && ZeroModels.Examples[key[5..]] is JsonObject example=>ZeroModels.Import(example),
         _=>throw new InvalidDataException("未找到示例工程 "+key)
     };
@@ -37,6 +46,9 @@ static partial class Program
         foreach(var (name,data) in TreeModel.Trees)
             Add(name,name=="ADAN77"?"ADAN77 与 RCR · n38":data!.Str("title"),"1D");
         foreach(var (name,title) in Joints)Add(name,title,name is "series" or "pairedTree" or "pairedMultiWK"?"1D":"0D–1D");
+        foreach(var (name,title) in Benchmarks)Add(name,title,"1D 对照");
+        foreach(var row in WillisModels.WillisCases.Value)
+            examples.Add(new {key="Willis33/"+row.Id,title="Willis33 · "+row.Title+" · 10 拍",group="Willis33",row.MeanMlS});
         Add("pulse","脉动输入","0D–1D");
         Add("fork","动脉分叉","0D–1D");
         var modules=Project.Kinds.Concat(TreeModel.Trees.Select(t=>t.Key)).Select(kind=>{
@@ -47,7 +59,9 @@ static partial class Program
         });
         var boundaries=new[]{"BC_flow","BC_pressure","BC_velocity"}.ToDictionary(k=>k,k=>BoundarySignal.Units(k));
         return new {modules,examples,boundaries,providers=AssistantList(),experiments=Experiments(),methods=BoundarySignal.Methods,loads=TreeModel.Loads,
-            adaptive=VariableStep.Defaults(),tools=RuntimeFiles.Bundled};
+            adaptive=VariableStep.Defaults(),tools=RuntimeFiles.Bundled,
+            regulation=new OutletRegulation().Encode(),
+            adjustable=TreeModel.Loads.Select(k=>k.Key).Where(OutletRegulation.Supports)};
     }
     static IEnumerable<Port> Contacts(Block b){
         if(b.NoHydraulicPorts)yield break;
@@ -68,8 +82,12 @@ static partial class Program
             var ports=Contacts(b).Select(p=>{
                 var t=terminals?.GetValueOrDefault(p.Name);
                 var boundary=t==null?null:TreeRun.Resolve(graph,b,t,states![t.Key]);
+                var peer=t==null?null:TreeRun.Peers(graph,b.Id,p.Name).SingleOrDefault();
+                var owner=peer==null?null:graph.Nodes.Single(n=>n.Id==peer.Id);
+                var linkedOwner=peer?.Name=="in"&&!p.Inlet&&owner?.Kind is "RCR" or "R"?owner.Id:null;
                 return new {p.Name,p.Hint,p.Inlet,side=p.Side.ToString(),p.Mirror,t?.Key,
-                    boundary?.Origin,boundary?.Caption,boundary?.Issue};
+                    boundary?.Origin,boundary?.Caption,boundary?.Issue,owner=owner?.Id,ownerKind=owner?.Kind,
+                    linkedOwner,regulated=OutletRegulation.Active(boundary?.RegulationValues)};
             }).ToArray();
             return new {b.Id,b.Kind,b.Icon.Title,b.Icon.Ink,b.TreeTitle,b.Width,b.Height,ports,units,
                 equations=ModuleEquations.For(b.Kind,b.Parameters)};

@@ -167,7 +167,7 @@ private struct StudioRoot:View {
         if id=="cardio" {
             CardioWorkbench(model:session.cardio)
         }else if let module=SuiteModule(rawValue:id) {
-            SuiteWorkbench(model:session.model(module),transfer:session.handoff,inspect3D:session.openViewer)
+            SuiteWorkbench(model:session.model(module),transfer:session.handoff,inspect3D:session.openViewer,openCardio:session.open)
         }else if id=="viewer"{
             StudioWindow(state:session.viewer).onDisappear{session.viewer.stop()}
         }else{
@@ -178,6 +178,9 @@ private struct StudioRoot:View {
         workspace
             .onAppear{delegate.install(session,open:openWindow)}
             .focusedSceneValue(\.studioWindow,id)
+            .sheet(isPresented:Binding(get:{session.searchArea==id},set:{shown in
+                if !shown && session.searchArea==id {session.searchArea=nil}
+            }),onDismiss:session.finishSearch){TaskSearch(session:session)}
     }
 }
 

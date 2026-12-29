@@ -45,7 +45,7 @@ struct SuiteViewport:View {
                 Spacer()
                 HStack{
                     if model.result?.volume != nil {
-                        Text(model.marking ? "单击切片选择 LPS 种子":"滚动切片   ·   双击查看沿程曲线")
+                        Text(model.marking ? (model.input.dual ? ((model.markFalse ? "点选假腔种子":"点选真腔种子")+" · 按住 ⌥ 点击追加"):"单击切片选择 LPS 种子"):"滚动切片   ·   双击查看沿程曲线")
                     }else{
                         Text("拖动旋转   ·   滚动缩放   ·   双击查看节点分布")
                         Spacer()
@@ -85,7 +85,8 @@ private struct RasterView:NSViewRepresentable {
     private var physical=CGSize.zero
     private var sliceMode=false
     private var current=""
-    private var marker:CGPoint?
+    private var markers=[ImageSeed]()
+    private var loaded=""
     private var scroll=0.0
     private var frameVolume:VolumeStack?
     private var frameMesh:Surface?
@@ -117,8 +118,10 @@ private struct RasterView:NSViewRepresentable {
         }else if let surface {
             id="\(surface.id)-\(camera)-\(overlay)-\(w)-\(h)"
         }else{return}
+        let visible=volume==nil ? []:model.seedMarkers.filter{$0.voxel[axis]==index}
+        if markers != visible {markers=visible;needsDisplay=true}
         guard current != id else{return}
-        task?.cancel();current=id;marker=nil
+        task?.cancel();current=id
         let worker=Task.detached(priority:.userInitiated){()throws->PixelImage in
             try Task.checkCancellation()
             if let volume {return try volume.slice(axis:axis,index:index,overlay:overlay)}
@@ -129,7 +132,7 @@ private struct RasterView:NSViewRepresentable {
             do {
                 let image=try await withTaskCancellationHandler{try await worker.value}onCancel:{worker.cancel()}
                 guard let self,!Task.isCancelled,id==current else{return}
-                rendered=try image.image();physical=volume?.planeSize(axis) ?? .zero;needsDisplay=true
+                rendered=try image.image();physical=volume?.planeSize(axis) ?? .zero;loaded=id;needsDisplay=true
             }catch{if !Task.isCancelled{self?.model?.error=error.localizedDescription}}
         }
     }
@@ -147,9 +150,13 @@ private struct RasterView:NSViewRepresentable {
         guard let rendered else{return}
         c.interpolationQuality=sliceMode ? .medium:.high
         c.draw(rendered,in:area)
-        if let marker {
+        guard let volume=frameVolume,let model,loaded==current else{return}
+        for seed in markers {
+            guard let marker=seed.position(in:volume,axis:model.axis,index:model.slice) else{continue}
             let p=CGPoint(x:area.minX+marker.x*area.width,y:area.maxY-marker.y*area.height)
-            c.setStrokeColor(NSColor.systemYellow.cgColor);c.setLineWidth(1.6)
+            c.setStrokeColor(NSColor.black.cgColor);c.setLineWidth(3.8)
+            c.strokeEllipse(in:CGRect(x:p.x-6,y:p.y-6,width:12,height:12))
+            c.setStrokeColor(seed.secondary ? NSColor.white.cgColor:NSColor.systemYellow.cgColor);c.setLineWidth(1.7)
             c.strokeEllipse(in:CGRect(x:p.x-6,y:p.y-6,width:12,height:12))
             c.move(to:CGPoint(x:p.x-10,y:p.y));c.addLine(to:CGPoint(x:p.x+10,y:p.y))
             c.move(to:CGPoint(x:p.x,y:p.y-10));c.addLine(to:CGPoint(x:p.x,y:p.y+10));c.strokePath()
@@ -159,10 +166,9 @@ private struct RasterView:NSViewRepresentable {
         guard let model else{return}
         if sliceMode && model.marking{
             let p=convert(event.locationInWindow,from:nil)
-            if !area.contains(p) {return}
+            if loaded != current || !area.contains(p) || model.running {return}
             let x=(p.x-area.minX)/area.width,y=(area.maxY-p.y)/area.height
-            marker=CGPoint(x:x,y:y);needsDisplay=true
-            model.chooseSeed(x:x,y:y)
+            model.chooseSeed(x:x,y:y,append:event.modifierFlags.contains(.option))
         }else if event.clickCount==2 {model.plot()}
     }
     override func mouseDragged(with event:NSEvent){if !sliceMode{model?.camera.rotate(event.deltaX,event.deltaY)}}

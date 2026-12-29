@@ -81,11 +81,72 @@ import SwiftUI
         precondition(recovered.hasOutput && recovered.failure==nil && recovered.pending.isEmpty && !recovered.stale)
         recovered.discardDraft()
         print("PASS pending rename, duplicate rejection, layout-only moves, exclusive recovery, save and solve with pending edits")
+        // Resolve dirty state explicitly. No panel or real user file is involved.
+        let switching=CardioStore(service:engine)
+        switching.start();await switching.settled()
+        switching.file=destination.child("切换前.eon")
+        var pending=switching.fields(for:"LV")
+        pending["id"]=switching.nodes[1]["id"]
+        switching.stageFields(pending,for:"LV")
+        var calls=0
+        let continuation={@MainActor in calls+=1;switching.example("RegulatedOutlets")}
+        precondition(!switching.confirmDiscard(choice:.cancel,afterSaving:continuation) && calls==0)
+        precondition(!switching.confirmDiscard(choice:.save,afterSaving:continuation))
+        await switching.settled()
+        precondition(calls==0 && switching.failure != nil && switching.dirty && switching.state==start)
+        switching.failure=nil
+        pending["id"]="LV_custom"
+        switching.stageFields(pending,for:"LV")
+        let written=switching.file!
+        precondition(!switching.confirmDiscard(choice:.save,afterSaving:continuation))
+        await switching.settled()
+        precondition(calls==1 && switching.failure==nil && !switching.dirty && switching.activePreset=="RegulatedOutlets")
+        let stored=try await engine.request("open",["path":.string(written.path)])
+        precondition(stored["state"]["canvas"]["nodes"][0]["id"]=="LV_custom")
+        print("PASS cancel, invalid pending edit, validated save before switching, exactly one continuation")
+        var dual=ArteryGraph(node:switching.nodes[0],block:switching.blocks[0])
+        let n3=dual.ends.first{$0.node==3}!,n4=dual.ends.first{$0.node==4}!
+        let supported=Set(switching.library["adjustable"].items.map(\.text))
+        let unchanged=dual,prior=dual.conditions[n4.id]!["load"]["params"]["regulation"]
+        try dual.copyBoundary(from:n3,to:[n4.id],adjustable:supported)
+        precondition(dual.conditions[n4.id]!["load"]["params"]["regulation"]==prior)
+        precondition(dual.conditions[n4.id]!["load"]["kind"]=="RCR")
+        try dual.copyBoundary(from:n3,to:[n4.id],adjustable:supported,overwrite:true)
+        precondition(dual.conditions[n4.id]!["load"]["params"]["regulation"]["tau"]==24)
+        dual=unchanged
+        dual.conditions[n3.id]?["load"] = .null
+        let saved=dual
+        do{try dual.copyBoundary(from:n3,to:[n4.id],adjustable:supported);preconditionFailure("Overwrote enabled controls")}catch{}
+        precondition(dual==saved)
+        dual=unchanged
+        dual.conditions[n3.id]?["load"]=unchanged.conditions[n4.id]!["load"]
+        dual.conditions[n3.id]?["load"]["params"]["convolution"]="impedance"
+        dual.conditions[n3.id]?["load"]["params"]["tailTolerance"]=0.0001
+        dual.conditions[n3.id]?["load"]["params"]["regulation"]["enabled"]=false
+        try dual.copyBoundary(from:n3,to:[n4.id],adjustable:supported,convolutionOnly:true)
+        precondition(dual.regulated(n4.id) && dual.conditions[n4.id]!["load"]["params"]["convolution"]=="impedance")
+        print("PASS target regulation preserved, explicit overwrite, incompatible signal rejected, convolution-only copy")
         let model=try await engine.request("example",["example":"ADAN77"])
         var graph=ArteryGraph(node:model["state"]["canvas"]["nodes"][0],block:model["blocks"][0])
         guard let locked=graph.external.first else {throw StudioFailure("ADAN77 requires the n38 connection")}
         precondition(locked.value.contains("RCR"))
         let initial=graph
+        var attached=graph.linkedValues(locked.key)
+        precondition(attached["owner"]=="RCR1")
+        attached["regulation"]=switching.library["regulation"].with("enabled",true)
+        graph.conditions[locked.key]?["linkedRcr"]=attached
+        let updated=try await engine.request("edit",["op":"tree","id":model["blocks"][0]["id"],"state":model["state"],"params":try graph.snapshot()])
+        switching.replace(updated,name:"联动")
+        let owner=switching.fields(for:"RCR1")
+        switching.stageFields(owner.with("id","OtherRCR"),for:"RCR1")
+        switching.applyFields();await switching.settled()
+        let outlet=switching.blocks[0]["ports"].items.first{$0["key"].text==locked.key}!
+        precondition(switching.failure==nil && outlet["linkedOwner"]=="OtherRCR" && outlet["regulated"].flag)
+        switching.undo()
+        precondition(switching.state==updated["state"])
+        switching.discardDraft()
+        print("PASS external RCR controller retains ownership across rename and undo")
+        graph=initial
         let terminal=graph.ends.first{$0.id==locked.key}!
         graph.selected=terminal.label
         if terminal.inlet {try graph.remove()} else {try graph.insert()}

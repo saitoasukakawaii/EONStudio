@@ -3,7 +3,7 @@ import json, sys, subprocess
 from pathlib import Path
 root=Path(sys.argv[1])
 root.mkdir()
-app=Path(sys.executable).resolve().parents[2]
+app=next(p for p in Path(sys.executable).resolve().parents if (p/"SuiteWorker.py").is_file())
 sys.path.insert(0,str(app/"modules/lib"))
 from eonmesh.bundle import check
 import numpy as np

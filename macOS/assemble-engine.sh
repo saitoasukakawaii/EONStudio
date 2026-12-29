@@ -42,5 +42,11 @@ clang -arch arm64 -dynamiclib -Wl,-install_name,@rpath/libEONWebP.dylib \
 cp "$webp/COPYING" runtime/libwebp-LICENSE.txt
 codesign --force --sign - libEONWebP.dylib
 echo '{"action":"catalog"}' | runtime/dotnet/dotnet runtime/Cardio.dll | "$py" -B -c \
-    'import json,sys; d=json.load(sys.stdin)["result"]; assert len(d["examples"])==47 and len(d["experiments"])==23'
+    'import json,sys
+d=json.load(sys.stdin)["result"]
+keys={item["key"] for item in d["examples"]}
+required={"default","fork","pulse","RegulatedOutlets","heartRegulated","heartControl","heartSlow","heartEvery","Willis33/complete","JCJ58-DC","Matthys37-12"}
+if not required<=keys or len(keys)!=len(d["examples"]) or len(keys)<69 or len(d["experiments"])<23:
+    sys.exit(f"Incomplete catalog ({len(keys)} unique examples). Missing: {sorted(required-keys)}")
+print(len(keys),"examples,",len(d["experiments"]),"experiments")'
 echo "Local runtime assembled with .NET $runtime"

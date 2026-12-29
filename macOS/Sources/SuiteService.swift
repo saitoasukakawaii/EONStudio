@@ -10,7 +10,7 @@ enum SuiteModule:String,Identifiable,CaseIterable,Sendable {
     var tint:String{switch self{case .image:"#008D80";case .mesh:"#7452CF";case .sim:"#2571CD"}}
     var formats:[String]{
         switch self {
-        case .image:["npz","nii","gz","mha","nrrd"]
+        case .image:["npz","nii","gz","mha","nrrd","eoncta"]
         case .mesh:["json","msh"]
         case .sim:["eoncase","yaml","yml","json","msh","vtu","pvtu","pvd"]
         }
@@ -86,6 +86,14 @@ struct SuiteService:Sendable {
     }
     func run(_ request:SJ,in folder:URL)async throws {
         let fs=FileManager.default
+        let artifact=switch request["module"].text {
+        case "dicom_index":"series.json"
+        case "dicom_preview":"preview.json"
+        case "sections","move_center":"study.json"
+        case "reconstruct":"tree1d.json"
+        case "branch_cpr":"strip.json"
+        default:"result.eonview"
+        }
         let solve=request["module"].text=="sim" && !["vtu","pvtu","pvd"].contains(URL(fileURLWithPath:request["source"].text).pathExtension.lowercased())
         let selected=solve ? URL(fileURLWithPath:request["solver"].text):nil
         if let selected,!fs.isExecutableFile(atPath:selected.path){throw StudioFailure("请指定可执行的 EONSim 求解器")}
@@ -107,7 +115,7 @@ struct SuiteService:Sendable {
         try await withTaskCancellationHandler{
             child.waitUntilExit()
             try Task.checkCancellation()
-            guard child.terminationStatus==0 && fs.fileExists(atPath:folder.child("result.eonview").path) else {
+            guard child.terminationStatus==0 && fs.fileExists(atPath:folder.child(artifact).path) else {
                 let detail=Configuration.message(folder).trimmingCharacters(in:.whitespacesAndNewlines)
                 if detail=="seed outside threshold mask"{throw StudioFailure("种子不在阈值范围内，请重选种子或调整上下限")}
                 throw StudioFailure(detail.isEmpty ? "计算未完成 · \(child.terminationStatus)":detail)

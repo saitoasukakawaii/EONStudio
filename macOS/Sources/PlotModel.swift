@@ -12,6 +12,8 @@ struct PlotLine:Identifiable,Equatable,Sendable {
     var marker:Double=0
     var style="solid"
     var visible=true
+    var hold=false
+    var elapsed=false
     init(_ name:String,_ x:[Double],_ y:[Double],unit:String="",index:Int=0) {
         id=UUID();self.name=name;self.channel=name;self.unit=unit
         let count=min(x.count,y.count)
@@ -148,6 +150,9 @@ struct PlotSpec:Equatable,Sendable {
 }
 
 extension CardioStore {
+    var phaseAxis:Bool {
+        output["periodic"].flag && output["traces"].items.first(where:{$0["name"].text==channelNames.first})?["elapsed"].flag != true
+    }
     func series()->[PlotLine] {
         let records=output["traces"].items
         var all=[PlotLine]()
@@ -156,6 +161,7 @@ extension CardioStore {
             let caption=trace["caption"].text.isEmpty ? trace["name"].text:trace["caption"].text
             var curve=PlotLine(caption,trace["x"].numbers,trace["y"].numbers.map{$0*units.factor},unit:units.label,index:all.count)
             curve.channel=trace["name"].text
+            curve.hold=trace["hold"].flag;curve.elapsed=trace["elapsed"].flag
             if let history {
                 curve.name+=" · "+String(history.prefix(19))
                 curve.channel+=" @ "+history
@@ -182,16 +188,16 @@ extension CardioStore {
             let traces=output["traces"].items
             let first=traces.first{$0["name"].text==selected.first}
             let next=traces.first{$0["name"].text==name}
-            if let first,let next,first["unit"] != next["unit"] || first["count"] != next["count"] {
-                failure="请叠加单位与采样数相同的通道";return
+            if let first,let next,first["unit"] != next["unit"] || first["elapsed"].flag != next["elapsed"].flag {
+                failure="请选择单位相同且使用同一时间轴的通道";return
             }
             selected.append(name)
         }
         let resolved=selected
         func display(_ result:SJ){
             let traces=result["traces"].items.filter{resolved.contains($0["name"].text)}
-            guard resolved.count==traces.count,traces.allSatisfy({!$0["x"].isNull && $0["x"]==traces.first?["x"] && $0["unit"]==traces.first?["unit"]}) else{
-                failure="请叠加单位与采样时刻都相同的通道";return
+            guard resolved.count==traces.count,traces.allSatisfy({!$0["x"].isNull && $0["elapsed"].flag==traces.first?["elapsed"].flag && $0["unit"]==traces.first?["unit"]}) else{
+                failure="请叠加单位与时间轴相同的通道";return
             }
             if resolved.first != channelNames.first || !add {comparisons=[]}
             if result["folder"] != output["folder"] {return}

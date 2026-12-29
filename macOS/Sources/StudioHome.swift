@@ -9,7 +9,7 @@ struct StudioHome:View {
         ZStack{
             Color(nsColor:.windowBackgroundColor)
             LinearGradient(colors:[Color.accentColor.opacity(0.075),.clear,.clear],startPoint:.topLeading,endPoint:.bottomTrailing)
-            VStack(alignment:.leading,spacing:22) {
+            VStack(alignment:.leading,spacing:17) {
                 HStack(spacing:14){
                     Image(nsImage:icon ?? NSApplication.shared.applicationIconImage).resizable().scaledToFit().frame(width:68,height:68)
                     VStack(alignment:.leading,spacing:2) {
@@ -17,17 +17,32 @@ struct StudioHome:View {
                         Text("心血管建模与三维仿真").font(.title3).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button{session.beginSearch(in:"main")}label:{
+                        HStack(spacing:9){
+                            Label("查找操作",systemImage:"magnifyingglass")
+                            Text("⌘K").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }.controlSize(.large).help("搜索工作区、算例、工具和最近工程")
                     Button(action:session.choose){Label("打开文件…",systemImage:"folder")}.controlSize(.large)
                 }
                 Grid(horizontalSpacing:16,verticalSpacing:16) {
                     GridRow{
                         tile("cardio","EONCardio","血流建模","连接 0D 回路、1D 血管树和耦合模型，分析波形、反射与参数敏感性。","#1F71D6","waveform.path.ecg")
-                        tile("image","EONMedImage","医学影像","分割三维影像，浏览正交切片，测量截面并生成等效管道。","#008B80","square.3.layers.3d")
+                        tile("image","EONMedImage","医学影像","分割影像，复核分支与双腔截面，生成 1D 血管树或四面体网格。","#008B80","square.3.layers.3d")
                     }
                     GridRow{
                         tile("mesh","EONMesh","网格生成与检查","生成流体或共形流固网格，检查四面体质量、体积与材料界面。","#7855C9","cube.transparent")
                         tile("sim","EONSim","三维有限元求解","运行本机算例，查看压力、速度、位移和随时间变化的流固场。","#136FA8","water.waves")
                     }
+                }
+                HStack(spacing:12) {
+                    Text("快速开始").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                    Button{session.useCardio{$0.example("RegulatedOutlets")}}label:{Label("双出口调节",systemImage:"arrow.triangle.branch")}
+                    Button{session.useCardio{$0.example("heartRegulated")}}label:{Label("四腔心脏闭环",systemImage:"heart.text.square")}
+                    Button{session.imageExample(.branch)}label:{Label("Y 形 CTA",systemImage:"square.3.layers.3d")}
+                    Button{session.useCardio{$0.panel = .scenarios}}label:{Label("浏览算例",systemImage:"books.vertical")}
+                    Button{session.useCardio{$0.runs()}}label:{Label("计算历史",systemImage:"clock.arrow.circlepath")}
+                    Spacer()
                 }
                 HStack(spacing:16){
                     Button{openWindow(id:"viewer")}label:{Label("三维分析与回放",systemImage:"play.rectangle.on.rectangle")}
@@ -49,8 +64,8 @@ struct StudioHome:View {
                     Spacer()
                     Text("仅供研究使用").foregroundStyle(.secondary)
                 }.font(.callout)
-            }.padding(.horizontal,42).padding(.vertical,32).frame(maxWidth:1100)
-        }.frame(minWidth:839,minHeight:607)
+            }.padding(.horizontal,37).padding(.vertical,26).frame(maxWidth:1100)
+        }.frame(minWidth:839,minHeight:590)
             .dropDestination(for:URL.self){urls,_ in
                 guard let url=urls.first else{return false}
                 session.open(url);return true
@@ -105,7 +120,7 @@ private struct StudioTile:View {
                 Spacer(minLength:0)
                 Text(detail).font(.system(size:13)).lineSpacing(4).foregroundStyle(.secondary)
                     .fixedSize(horizontal:false,vertical:true).multilineTextAlignment(.leading)
-            }.padding(21).frame(maxWidth:.infinity,minHeight:149,maxHeight:197,alignment:.topLeading)
+            }.padding(18).frame(maxWidth:.infinity,minHeight:136,maxHeight:197,alignment:.topLeading)
                 .background(.background,in:RoundedRectangle(cornerRadius:17,style:.continuous))
                 .overlay(RoundedRectangle(cornerRadius:17,style:.continuous).stroke(hovered ? color.opacity(0.8):Color.primary.opacity(0.09),lineWidth:hovered ? 1.6:1))
                 .shadow(color:.black.opacity(hovered ? 0.07:0.025),radius:hovered ? 9:4,y:3)

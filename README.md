@@ -6,7 +6,7 @@
 
 [更新间隔对照](docs/validation/closed-loop-intervals.md)比较每 1、5、10、18、37 和 75 拍检查阻抗时的更新次数与压力、流量偏差。
 
-[macOS 原生工作台](macOS/README.md) · [Mac 与 Windows 功能对照](macOS/PORTING.md) · [Swift 包](Package.swift)。Mac 版提供 EONCardio、EONMedImage、EONMesh、EONSim 四个原生工作区与独立入口，保留弓部和夹层三维分析。
+[macOS 原生工作台](macOS/README.md) · [Mac 与 Windows 功能对照](macOS/PORTING.md) · [Swift 包](Package.swift)。Mac 0.11 提供 EONCardio、EONMedImage、EONMesh、EONSim 四个原生工作区与独立入口，保留弓部和夹层三维分析。按 ⌘K 查找 69 个心血管算例、调节对照或 CTA 分叉，在 Mac 端完成 DICOM 裁剪、沿程复核、1D 工程和参考网格导出。参见[操作便利性审查](macOS/USABILITY.md)。
 
 [完整 WPF 工作区与独立程序](docs/workspaces.zh-CN.md) · EONCardio 统一 0D 和 1D，EONMedImage 处理影像，EONMesh 生成和检查网格，EONSim 运行有限元算例及读取 VTU。
 
@@ -225,7 +225,7 @@ Windows 版开发记录包括[微循环与 FFT 性能复测](docs/solver-speed.z
 
 - 支持 .eon v2 的 Pressure、C、Chamber、R、RL、Valve、RCR、Junction、Vessel1D、TaperedVessel1D 和 Vein1D。校验器拒绝 Network1D 封装树、旧版文件和未知字段。纯 0D 网络请使用 EONCardio0D。
 - 可编辑基础标量和 periodic、coupling 嵌套设置。导入和保存时检查字段名、类型与取值范围。上游编译器负责物理接口规则与数值预算。
-- Windows 工作台使用 WPF 布局、Nodify 连线和 ScottPlot.WPF 绘图。C++17 通过 C ABI 和 P/Invoke 提供结构校验。macOS 工作台使用 AppKit、SwiftUI 和 Metal，目前聚焦三维血管研究流程。两端共用 engine/SuiteWorker.py。Linux 现有原生库验证，桌面客户端计划采用 Qt 6 Widgets。
+- Windows 工作台使用 WPF 布局、Nodify 连线和 ScottPlot.WPF 绘图。C++17 通过 C ABI 和 P/Invoke 提供结构校验。macOS 工作台使用 AppKit、SwiftUI、Swift Charts 和 Metal，提供集总和一维建模、影像与血管复核、网格检查、有限元和三维结果分析。两端共用 `engine/SuiteWorker.py` 和心血管工程核心。Linux 现有原生库验证，桌面客户端计划采用 Qt 6 Widgets。
 
 ## 构建与测试
 

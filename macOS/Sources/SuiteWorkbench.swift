@@ -6,6 +6,7 @@ struct SuiteWorkbench:View {
     @ObservedObject var model:SuiteStore
     var transfer:((URL,SuiteModule)->Void)?
     var inspect3D:((URL)->Void)?
+    var openCardio:((URL)->Void)?
     @Environment(\.openWindow) private var openWindow
     var module:SuiteModule{model.module}
     var tint:Color{Color(nsColor:NSColor(studio:module.tint))}
@@ -34,7 +35,7 @@ struct SuiteWorkbench:View {
                         Button(role:.destructive,action:model.stop){Label("取消计算",systemImage:"stop.fill")}.tint(.red)
                     }else{
                         Button(action:model.run){
-                            Label(model.sourcePreview ? "读取结果":"运行",systemImage:"play.fill")
+                            Label(model.reviewOnly ? "继续复核":(model.sourcePreview ? "读取结果":"运行"),systemImage:model.reviewOnly ? "pencil.and.outline":"play.fill")
                         }.buttonStyle(.borderedProminent).help("运行当前输入 · F5")
                     }
                 }
@@ -42,7 +43,13 @@ struct SuiteWorkbench:View {
             .onAppear{model.loadSampleIfNeeded()}
             .onDisappear{model.pause()}
             .sheet(item:$model.panel){p in SuiteDialog(model:model,panel:p)}
-            .alert("操作未完成",isPresented:Binding(get:{model.error != nil},set:{if !$0{model.error=nil}})){
+            .sheet(item:$model.catalog){catalog in
+                DicomBrowser(model:model,catalog:catalog)
+            }
+            .sheet(isPresented:$model.reviewOpen) {
+                VascularPanel(model:model,transfer:transfer,openCardio:openCardio)
+            }
+            .alert("操作未完成",isPresented:Binding(get:{model.error != nil && !model.reviewOpen && model.catalog==nil},set:{if !$0{model.error=nil}})){
                 Button("好"){model.error=nil}
             }message:{Text(model.error ?? "")}
             .dropDestination(for:URL.self){urls,_ in
@@ -55,14 +62,25 @@ struct SuiteWorkbench:View {
             if let result=model.result {
                 VStack(alignment:.leading,spacing:12){
                     header(result)
-                    if model.stale {StudioNotice(text:"输入已修改，以下显示上一次结果。请重新运行后再交接数据。",warning:true)}
+                    if model.stale {
+                        HStack {
+                            StudioNotice(text:model.hasReview ? "图像和复核均来自上次分割。重新分割后再交接新数据。":"输入已修改，图中为上一次结果。请重新运行后再交接数据。",warning:true)
+                            if module == .image {
+                                Spacer(minLength:0)
+                                Button("还原分割参数",action:model.restoreImageSettings)
+                                    .controlSize(.small).disabled(model.running).help("恢复图中结果对应的阈值、种子与分割选项，可撤回")
+                            }
+                        }
+                    }
                     metricRow
                     if let volume=result.volume {volumeBar(volume)}else {fieldBar}
                     SuiteViewport(model:model).frame(minHeight:178)
                     if model.paired {playback}
                     if model.showCurve {curve}
                     if !model.renderNote.isEmpty {Text(model.renderNote).font(.caption).foregroundStyle(.orange)}
-                    if let file=result.transfer {
+                    if let volume=result.volume {
+                        reviewBar(volume,result.transfer).disabled(model.running)
+                    }else if let file=result.transfer {
                         transferBar(file).disabled(model.stale || model.running)
                     }
                 }.padding(18)
@@ -70,13 +88,13 @@ struct SuiteWorkbench:View {
                 VStack(spacing:17) {
                     Image(systemName:module.symbol).font(.system(size:44,weight:.regular)).foregroundStyle(tint)
                         .frame(width:90,height:90).background(tint.opacity(0.095),in:RoundedRectangle(cornerRadius:23))
-                    Text(module.heading).font(.title2.bold())
-                    Text(module.hint).lineSpacing(4).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:398)
+                    Text(model.reviewOnly ? "继续复核血管截面":module.heading).font(.title2.bold())
+                    Text(model.reviewOnly ? model.input.title:module.hint).lineSpacing(4).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:398)
                     if let task=model.busy {StudioProgress(text:task,start:model.start,stop:model.stop)}
                     else{
                         HStack(spacing:11){
                             Button("打开结果…"){if let file=StudioFiles.pick(["eonview"]){model.reopen(file)}}
-                            Button(model.sourcePreview ? "读取数据":"运行当前输入",action:model.run).buttonStyle(.borderedProminent)
+                            Button(model.reviewOnly ? "继续复核…":(model.sourcePreview ? "读取数据":"运行当前输入"),action:model.run).buttonStyle(.borderedProminent)
                         }.controlSize(.large)
                     }
                     if module == .image {Text("仅供研究使用").font(.caption).foregroundStyle(.tertiary)}
@@ -88,13 +106,16 @@ struct SuiteWorkbench:View {
         HStack(spacing:10){
             if let message=model.busy {StudioProgress(text:message,start:model.start,stop:model.stop)}
             else{
-                Circle().fill(model.stale ? Color.orange:Color.green).frame(width:7,height:7)
+                Circle().fill(model.stale || model.failedJob != nil ? Color.orange:Color.green).frame(width:7,height:7)
                 Text(model.status).lineLimit(1).truncationMode(.middle).help(model.status)
             }
             Spacer()
-            if let folder=model.folder{
-                Button("运行日志"){
-                    model.logs=SuiteService.tail(folder);model.panel = .log
+            if model.alternateInput != nil && !model.stale && !model.running{
+                Button("撤回还原",action:model.restoreImageSettings).buttonStyle(.link)
+            }
+            if model.logFolder != nil{
+                Button(model.logTitle){
+                    model.refreshLog();model.panel = .log
                 }.buttonStyle(.link)
             }
         }.font(.callout).foregroundStyle(.secondary).padding(.horizontal,16).padding(.vertical,9).background(.bar)
@@ -116,10 +137,12 @@ struct SuiteWorkbench:View {
                 if module == .image{
                     Button("保存掩膜 MHA…"){model.saveArtifact("mask.mha")}
                     Button("保存掩膜 NPZ…"){model.saveArtifact("mask.npz")}
+                    if value.volume?.dual==true {Button("保存双腔标签 NPZ…"){model.saveArtifact("anatomy.npz")}}
+                    if model.hasReview {Button("保存截面复核…",action:model.saveReview)}
                     if value.transfer != nil {Button("保存等效直管配方…"){model.saveArtifact("tube.json")}}
                 }
                 if module == .mesh {
-                    if value.transfer != nil {
+                    if model.generatedMesh != nil {
                         Button("保存流体网格…"){model.saveArtifact("mesh/fluid.msh")}
                         Button("保存质量报告…"){model.saveArtifact("quality.json")}
                     }
@@ -214,16 +237,30 @@ struct SuiteWorkbench:View {
                 }catch{if !Task.isCancelled{model.error=error.localizedDescription}}
             }
     }
+    private func reviewBar(_ volume:VolumeStack,_ file:URL?)->some View{
+        HStack(spacing:10){
+            Text(volume.dual ? "青色为真腔，橙色为假腔。请核对标签与接触候选。":"核对掩膜后提取中心线、编辑截面并生成 1D 模型。")
+                .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            Spacer(minLength:0)
+            if let file {
+                Button("等效直管…"){transfer?(file,.mesh)}.disabled(model.stale)
+                    .help("交给 EONMesh 的等截面积直管只保留沿 Z 轴的面积变化，忽略弯曲和分叉。")
+            }
+            Button(action:model.startReview){
+                Label(model.hasReview ? (model.stale ? "复核上次分割…":"继续复核…"):"血管重建…",systemImage:"point.3.connected.trianglepath.dotted")
+            }.buttonStyle(.borderedProminent).disabled(model.stale && !model.hasReview)
+        }
+    }
     private func transferBar(_ file:URL)->some View{
         HStack(spacing:12){
-            Text(module == .image ? "传递沿体素 Z 轴生成的等截面积直管近似，忽略弯曲和分叉。":"仅传递流体域。直管模板沿 +X 施加 1 Pa 压差，请核对标签和边界。")
+            Text("仅传递流体域。直管模板沿 +X 施加 1 Pa 压差，请核对标签和边界。")
                 .font(.callout).foregroundStyle(.secondary).lineLimit(2)
             Spacer()
             if let wall=model.alternateMesh{
                 Button("查看管壁"){model.select(wall);if model.input.source==wall{model.run()}}
             }
-            Button(module == .image ? "传至 EONMesh":"传至 EONSim"){
-                transfer?(file,module == .image ? .mesh:.sim)
+            Button("传至 EONSim"){
+                transfer?(file,.sim)
             }.buttonStyle(.borderedProminent)
         }
     }

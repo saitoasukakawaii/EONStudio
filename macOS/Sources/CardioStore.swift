@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum CardioPanel:String, Identifiable {
-    case solver="求解设置", history="计算历史", tree="血管树", equation="模块方程", boundary="边界信号",
+    case regulation="调节对照",solver="求解设置", history="计算历史", tree="血管树", equation="模块方程", boundary="边界信号",
          load="末端负载", locate="定位模块", research="研究工具", study="参数研究", refinement="离散加密",
          profiles="沿程场", waves="波分析", assistant="助手", tools="工具路径", scenarios="算例库", recovery="恢复工程"
     var id:String { rawValue }
@@ -33,6 +33,7 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
     @Published var previewHeight:CGFloat=248
     @Published var measuring=false
     @Published var output:SJ = [:]
+    @Published var regulationStudy:SJ = .null
     @Published var comparisons:[SJ] = []
     @Published var channelNames:[String] = []
     @Published var scale:SignalUnits = .medical
@@ -50,9 +51,9 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
     }
     static func matches(_ row:SJ,_ text:String)->Bool {
         if text.isEmpty{return true}
-        let names=["key","title","kind","id","treeTitle"].map{row[$0].text}
+        let names=["key","title","kind","id","treeTitle","group"].map{row[$0].text}
         let ports=row["ports"].items.flatMap{p in ["key","hint","caption","origin"].map{p[$0].text}}
-        return (names+ports).joined(separator:" ").localizedCaseInsensitiveContains(text)
+        return StudioSearch.matches(text,in:names+ports)
     }
     @Published var file:URL?
     @Published var name = "左心室与体循环"
@@ -68,9 +69,20 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
     @Published var began:Date?
     @Published var draftStatus=""
     @Published var drafts:[URL]=[]
+    @Published var recoveryNotice=false
+    var explicitOpenPending=false
     @Published var pending:[String:SJ]=[:]
     var lease:DraftLease?
     var scheduledDraft:Task<Void,Never>?
+    var inspectedEnd:String?
+    func editPort(_ port:SJ) {
+        let owner=port["owner"].text,kind=port["ownerKind"].text
+        if (kind=="BC_terminal" || kind.hasPrefix("BC_paired")),nodes.contains(where:{$0["id"].text==owner}) {
+            selection=[owner];selectedLink=nil;panel = .load
+        } else {
+            inspectedEnd=port["key"].text; panel = .tree
+        }
+    }
     var assistantInsert=false
     var assistantSeed=""
     var assistantPaths=[String:String]()
@@ -175,24 +187,39 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
         self.name=name; file=url
         stored=unsaved ? .null : state
         undoStack=[]; redoStack=[]; selection=[]; selectedLink=nil
-        output=[:]; comparisons=[]; currentBaseline = .null; channelNames=[];preview=false;measuring=false
+        output=[:];regulationStudy = .null; comparisons=[]; currentBaseline = .null; channelNames=[];preview=false;measuring=false
         page = .canvas; panel=nil; fit(); revision += 1
         if let url { remember(url) }
         if unsaved {draftChanged()}
         record("已载入 \(name) · \(nodes.count) 个模块 · \(wires.count) 条连接")
     }
-    func confirmDiscard() -> Bool {
+    enum ProjectChoice {case save,cancel,discard}
+    func confirmDiscard(choice:ProjectChoice?=nil,afterSaving:@escaping @MainActor ()->Void) -> Bool {
         if running { return false }
         if !dirty { return true }
-        let alert=NSAlert()
-        alert.messageText="保留“\(title)”的修改吗？"
-        alert.informativeText="未保存的画布修改将在切换工程时丢失。"
-        alert.addButton(withTitle:"取消")
-        alert.addButton(withTitle:"放弃修改")
-        return alert.runModal() == .alertSecondButtonReturn
+        let decision:ProjectChoice
+        if let choice {decision=choice}
+        else{
+            let alert=NSAlert()
+            alert.messageText="切换前保存“\(file?.lastPathComponent ?? name)”吗？"
+            alert.informativeText=pending.isEmpty ? "不保存将丢失当前画布的修改。":"将先校验并应用 \(pending.count) 个模块的参数，再保存工程。"
+            alert.addButton(withTitle:"保存并继续")
+            alert.addButton(withTitle:"取消").keyEquivalent="\u{1b}"
+            alert.addButton(withTitle:"不保存").hasDestructiveAction=true
+            switch alert.runModal(){
+            case .alertFirstButtonReturn:decision = .save
+            case .alertThirdButtonReturn:decision = .discard
+            default:decision = .cancel
+            }
+        }
+        switch decision {
+        case .discard:return true
+        case .cancel:return false
+        case .save:save(then:afterSaving);return false
+        }
     }
     func example(_ key:String) {
-        guard confirmDiscard() else { return }
+        guard confirmDiscard(afterSaving:{self.example(key)}) else {return}
         let label=library["examples"].items.first { $0["key"].text==key }?["title"].text ?? "未命名工程"
         perform("example",["example":.string(key)],label:"正在载入算例") { model in
             self.activePreset=key; self.replace(model,name:label)
@@ -209,6 +236,15 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
         recent=Array(([url.path]+recent.filter{$0 != url.path}).prefix(12))
         persist()
     }
+    func importVascular(_ folder:URL) {
+        guard confirmDiscard(afterSaving:{self.importVascular(folder)}) else{return}
+        perform("ctaTree",["folder":.string(folder.path)],label:"检查几何单位与血管连接"){data in
+            self.activePreset=""
+            self.replace(data,name:"CTA 血管树",unsaved:true)
+            self.selection=["CTA_1"]
+            self.record("已载入几何副本 · 请复核示例壁厚、弹性和端口条件")
+        }
+    }
     func chooseOpen(importModel:Bool=false) {
         let dialog=NSOpenPanel()
         dialog.allowedContentTypes=(importModel ? ["yaml","yml","json"] : ["eon","yaml","yml","json"]).compactMap{UTType(filenameExtension:$0)}
@@ -219,7 +255,11 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
         ["eon-studio-workspace","eon-1d-workspace"].contains(raw["format"].text) || !raw["nodes"].isNull
     }
     func open(_ url:URL,importModel:Bool=false,projectJSON:Bool?=nil) {
-        guard confirmDiscard() else { return }
+        if !importModel,url.lastPathComponent=="tree1d.json",
+           let metadata=try? SJ(json:StudioFiles.read(url,limit:4_000_000)),metadata["format"].text=="eonstudio-cta"{
+            importVascular(url.deletingLastPathComponent());return
+        }
+        guard confirmDiscard(afterSaving:{self.open(url,importModel:importModel,projectJSON:projectJSON)}) else {return}
         let ext=url.pathExtension.lowercased()
         var model=importModel || ["yaml","yml","json"].contains(ext)
         if !importModel && model {
@@ -231,9 +271,9 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
             self.replace(next,name:url.deletingPathExtension().lastPathComponent,url:model ? nil:url,unsaved:model)
         }
     }
-    func save(asCopy:Bool=false) {
+    func save(asCopy:Bool=false,then:@escaping @MainActor ()->Void={}) {
         guard !running,!state.isNull else { return }
-        if !pending.isEmpty {applyFields{self.save(asCopy:asCopy)};return}
+        if !pending.isEmpty {applyFields{self.save(asCopy:asCopy,then:then)};return}
         var destination=file
         if destination==nil || asCopy {
             let dialog=NSSavePanel()
@@ -243,9 +283,13 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
             destination=dialog.url
         }
         guard let url=destination else {return}
-        perform("save",["state":state,"path":.string(url.path)],label:"正在保存") { _ in
-            self.file=url; self.stored=self.state; self.remember(url); self.discardDraft()
+        let snapshot=state
+        perform("save",["state":snapshot,"path":.string(url.path)],label:"正在保存") { _ in
+            self.file=url;self.stored=snapshot;self.remember(url)
+            guard !self.dirty else{self.record("已保存先前版本，仍有修改待确认");return}
+            self.discardDraft()
             self.record("已保存 \(url.lastPathComponent)")
+            then()
         }
     }
 
@@ -364,15 +408,29 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
         }
     }
     func show(_ result:SJ,baseline:SJ) {
-        output=result;currentBaseline=baseline;comparisons=[];preview=false;measuring=false
+        output=result;regulationStudy = .null;currentBaseline=baseline;comparisons=[];preview=false;measuring=false
         channelNames=Array(result["traces"].items.prefix(1).map{$0["name"].text})
         page = .results
+    }
+    func compareRegulation(recalculate:Bool=false) {
+        guard !running,output["canCompareRegulation"].flag else{return}
+        if !recalculate,!regulationStudy.isNull {panel = .regulation;return}
+        var input:SJ=["folder":output["folder"]]
+        input["tools"]=tools
+        perform("regulationControl",input,label:"计算关闭调节的对照组"){data in
+            guard data["study"]["activeId"].text==URL(fileURLWithPath:self.output["folder"].text).lastPathComponent else{
+                self.failure="当前结果已切换，请回到原任务查看对照。";return
+            }
+            self.regulationStudy=data
+            self.panel = .regulation
+            self.record("调节对照完成 · \(data["study"]["count"].int) 拍 · \(data["study"]["rows"].items.count) 个通道")
+        }
     }
     func runs() {
         perform("history",label:"读取计算历史") { data in self.history=data["runs"].items;self.panel = .history }
     }
     func replay(_ folder:String,restore:Bool=false,overlay:Bool=false) {
-        if restore && !confirmDiscard() {return}
+        if restore && !confirmDiscard(afterSaving:{self.replay(folder,restore:restore,overlay:overlay)}) {return}
         var request:SJ=["folder":.string(folder)]
         if overlay {
             guard let primary=channelNames.first else{failure="请先选择对比通道";return}
@@ -390,8 +448,8 @@ enum CardioPage:String,CaseIterable { case canvas="模型", results="曲线", ta
                 guard let primary=self.channelNames.first,
                       let main=self.output["traces"].items.first(where:{$0["name"].text==primary}),
                       let trace=data["output"]["traces"].items.first(where:{$0["name"].text==primary}),
-                      !trace["x"].isNull,trace["x"]==main["x"],trace["unit"]==main["unit"] else{
-                    self.failure="对比任务缺少同名、同单位、同采样时刻的通道";return
+                      !trace["x"].isNull,trace["elapsed"].flag==main["elapsed"].flag,trace["unit"]==main["unit"] else{
+                    self.failure="对比任务缺少同名、同单位、同一时间轴的通道";return
                 }
                 self.comparisons.append(["folder":.string(folder),"trace":trace])
                 self.page = .results
@@ -409,7 +467,7 @@ extension CardioStore {
         }
     }
     func importPackage(_ url:URL?=nil) {
-        guard let source=url ?? StudioFiles.pick(["zip"]),confirmDiscard() else {return}
+        guard let source=url ?? StudioFiles.pick(["zip"]),confirmDiscard(afterSaving:{self.importPackage(source)}) else {return}
         perform("unpack",["path":.string(source.path)],label:"检查结果包中的校验清单"){ data in
             self.replace(data["workspace"],name:source.deletingPathExtension().lastPathComponent,unsaved:true)
             self.show(data["output"],baseline:self.state)
@@ -451,6 +509,19 @@ extension CardioStore {
                     updated[i]["params"]["trial"]["id"] = .string(newID)
                 }
             }
+        }
+        // Renaming an external R/RCR must not detach its stored outlet control.
+        for i in updated.indices where updated[i]["type"].text=="Network1D" {
+            var states=updated[i]["params"]["trial"]["states"].items
+            var changed=false
+            for j in states.indices {
+                let old=states[j][1]["linkedRcr"]["owner"].text
+                if !old.isEmpty,edits[old] != nil,renamed(old) != old {
+                    states[j][1]["linkedRcr"]["owner"] = .string(renamed(old))
+                    changed=true
+                }
+            }
+            if changed {updated[i]["params"]["trial"]["states"] = .array(states)}
         }
         for i in edges.indices {
             for end in ["a","b"] {

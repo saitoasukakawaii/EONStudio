@@ -52,8 +52,12 @@ check assistant "${py[@]}" Tests/check_assistant.py "$runtime" "$host" "$out/ass
 check studies "${py[@]}" Tests/check_studies.py "$runtime" "$host" "$out/studies"
 check experiments "${py[@]}" Tests/check_research.py "$runtime" "$host" "$out/experiments"
 check segmentation "${py[@]}" Tests/check_suite_native.py "$runtime" "$out/imaging"
+check bifurcation "${py[@]}" ../tests/check_cta.py "$out/branch"
+check double-lumen "${py[@]}" ../tests/check_dissection.py "$out/dual"
+check series "${py[@]}" Tests/check_series.py "$runtime" "$out/branch" "$out/dual" "$out/selection"
+check vascular "${py[@]}" Tests/check_vascular.py "$runtime" "$out/branch" "$out/dual"
 check fem "${py[@]}" Tests/check_solver.py "$runtime" "$out/flow" 1 2
-base=(Sources/{Dataset,Worker,StudioJSON,StudioControls,CardioStore,CardioService,CardioRecovery}.swift)
+base=(Sources/{Dataset,Worker,StudioJSON,StudioControls,StudioSearch,CardioStore,CardioService,CardioRecovery}.swift)
 check compile-editor "${swift[@]}" "${base[@]}" Sources/ArteryGraph.swift Tests/Editor.swift -o "$out/bin/editor"
 check editor "${clean[@]}" "$out/bin/editor" "$out" "$runtime"
 check compile-graphics "${swift[@]}" "${base[@]}" Sources/{PlotModel,StudioMath,PlotRenderer,PlotExport}.swift Tests/Figures.swift -o "$out/bin/figures"

@@ -84,7 +84,12 @@ extension PlotDrawing {
     private static func encodeWebP(_ image:CGImage,library:URL?) throws -> Data {
         typealias Encode = @convention(c) (UnsafePointer<UInt8>,Int32,Int32,Int32,Float,UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>)->Int
         typealias Release = @convention(c) (UnsafeMutableRawPointer)->Void
+        #if SWIFT_PACKAGE
+        let url=library ?? Configuration.developmentApp?.child("Contents/Frameworks/libEONWebP.dylib")
+            ?? Bundle.main.privateFrameworksURL?.child("libEONWebP.dylib")
+        #else
         let url=library ?? Bundle.main.privateFrameworksURL?.child("libEONWebP.dylib")
+        #endif
         guard let url,let lib=dlopen(url.path,RTLD_LOCAL|RTLD_NOW) else {throw StudioFailure("缺少 WebP 编码器")}
         defer{dlclose(lib)}
         guard let fn=dlsym(lib,"WebPEncodeRGB"),let freeFn=dlsym(lib,"WebPFree"),

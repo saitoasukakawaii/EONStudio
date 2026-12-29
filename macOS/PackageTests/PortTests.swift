@@ -112,6 +112,21 @@ func lumenGeometryAndSTL(curve:Int)throws{
     #expect(volume.point(axis:1,index:0,x:0,y:0)==[10,20,30])
     #expect(volume.point(axis:0,index:0,x:1,y:1)==[7,20,34])
     #expect(volume.planeSize(0)==CGSize(width:6,height:8))
+    let seeds=try #require(volume.seeds("7,24,34；10，20，30",secondary:true))
+    #expect(seeds.map(\.voxel)==[[2,1,1],[0,0,0]])
+    #expect(seeds[0].position(in:volume,axis:2,index:0)==nil)
+    #expect(seeds[0].position(in:volume,axis:0,index:2)==CGPoint(x:0.75,y:0.75))
+    #expect(volume.seeds("7,24,36",secondary:true)==nil)
+    #expect(volume.seeds("7,24,NaN",secondary:false)==nil)
+    #expect(volume.seeds("7,,34",secondary:false)==nil)
+    #expect(ImageGeometry([2,2,2],[1,1,1],[0,0,0],[[1,0,0],[1,0,0],[0,0,1]])==nil)
+    for axis in 0..<3 {
+        for level in 0..<volume.shape[axis]{
+            let p=try #require(volume.point(axis:axis,index:level,x:0.25,y:0.62))
+            let voxel=try #require(volume.geometry?.voxel(p))
+            #expect(voxel[axis]==level)
+        }
+    }
     #expect(try volume.slice(axis:2,index:1,overlay:true).width==3)
     #expect(throws:StudioFailure.self){try volume.slice(axis:2,index:2,overlay:true)}
     #expect(throws:StudioFailure.self){try VolumeStack(root:root,metadata:metadata.with("shape",[100000,200000,2]))}
@@ -121,6 +136,10 @@ func lumenGeometryAndSTL(curve:Int)throws{
     let root=try fixtureDirectory()
     defer{try? FileManager.default.removeItem(at:root)}
     #expect(try StudioSession.route(root.child("arm.eon"))=="cardio")
+    #expect(try StudioSession.route(root.child("血管复核.eoncta"))=="image")
+    let tree=root.child("tree1d.json")
+    try Data(#"{"format":"eonstudio-cta"}"#.utf8).write(to:tree)
+    #expect(try StudioSession.route(tree)=="ctaTree")
     #expect(try StudioSession.route(root.child("volume.nii.gz"))=="image")
     #expect(try StudioSession.route(root.child("pair.eoncase"))=="sim")
     #expect(try StudioSession.route(root.child("fluid.msh"))=="mesh")
@@ -171,7 +190,9 @@ func lumenGeometryAndSTL(curve:Int)throws{
     #expect(guide.sections.count==5)
     #expect(guide.sections.flatMap(\.entries).compactMap(\.destination)==StudioWindows.ids)
     #expect(guide.items(0,query:" eonmesh.EXE ").flatMap(\.entries).compactMap(\.destination)==["mesh"])
-    #expect(guide.items(2,query:"").first?.entries.count==13)
+    #expect(guide.items(2,query:"").first?.entries.count==16)
+    #expect(guide.items(1,query:"eoncardio   自动  调节").flatMap(\.entries).contains{$0.name=="出口调节"})
+    #expect(!guide.items(1,query:"影像  裁剪 DICOM").isEmpty)
     #expect(!guide.items(0,query:"F5").isEmpty)
     #expect(guide.items(1,query:"unrecognized_search_text").isEmpty)
 }

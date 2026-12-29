@@ -59,7 +59,7 @@ struct CardioWorkbench:View {
         }
         .task {model.start()}
         .onDisappear {if model.dirty{model.persistDraft()}}
-        .sheet(item:$model.panel,onDismiss:{model.failure=nil}) { item in
+        .sheet(item:$model.panel,onDismiss:{model.failure=nil;model.inspectedEnd=nil}) { item in
             CardioPanelHost(model:model,item:item)
         }
         .alert("操作未完成",isPresented:Binding(get:{model.panel==nil && model.failure != nil},set:{if !$0 {model.failure=nil}})){
@@ -110,7 +110,7 @@ struct CardioWorkbench:View {
             Menu("算例"){
                 Button("浏览算例库…"){model.panel = .scenarios}
                 Divider()
-                ForEach(["0D","0D 示例库","1D","0D–1D"],id:\.self){group in
+                ForEach(["0D","0D 示例库","1D","1D 对照","Willis33","0D–1D"],id:\.self){group in
                     Menu(group){
                         let list=model.library["examples"].items.filter{$0["group"].text==group}
                         ForEach(list.indices,id:\.self){i in Button(list[i]["title"].text){model.example(list[i]["key"].text)}}
@@ -130,6 +130,7 @@ struct CardioWorkbench:View {
                 Button("波分析与反射…"){model.panel = .waves}
             }
             Menu("后处理"){
+                Button("调节对照…"){model.compareRegulation()}.disabled(!model.output["canCompareRegulation"].flag)
                 Button("导入结果包…"){model.importPackage()}
                 Button("导出结果包…"){model.exportPackage()}.disabled(!model.hasOutput)
                 Button("查看数据表"){model.page = .table}.disabled(!model.hasOutput)
@@ -180,6 +181,10 @@ struct CardioWorkbench:View {
                         Button("继续编辑 "+id){model.hideInspector=false;model.locate(id)}
                     }
                 }.menuStyle(.borderlessButton).fixedSize().disabled(model.running)
+            }
+            if model.recoveryNotice {
+                Button("可恢复 \(model.drafts.count) 份草稿…"){model.findDrafts()}
+                    .buttonStyle(.link).disabled(model.running).help("查看其他会话留下的自动备份")
             }
             if !model.draftStatus.isEmpty {Text(model.draftStatus).lineLimit(1)}
             Text(model.routeName)
@@ -239,7 +244,7 @@ private struct SignalPreview:View {
     private var height:CGFloat{min(maximum,max(196,model.previewHeight))}
     private func refresh(){
         let lines=model.series()
-        plot=PlotSpec(xTitle:model.output["periodic"].flag ? "周期相位 (s)":"时间 (s)",
+        plot=PlotSpec(xTitle:model.phaseAxis ? "周期相位 (s)":"时间 (s)",
                       yTitle:lines.first?.unit ?? "",lines:lines)
     }
     var body:some View {

@@ -7,8 +7,8 @@
  <key>CFBundleDisplayName</key><string>EON Studio</string>
  <key>CFBundleExecutable</key><string>EONStudio</string>
  <key>CFBundlePackageType</key><string>APPL</string>
- <key>CFBundleShortVersionString</key><string>0.10.0</string>
- <key>CFBundleVersion</key><string>4</string>
+ <key>CFBundleShortVersionString</key><string>0.11.0</string>
+ <key>CFBundleVersion</key><string>5</string>
  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
  <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>en</string></array>
  <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -22,6 +22,12 @@
    <key>CFBundleTypeRole</key><string>Editor</string>
    <key>LSHandlerRank</key><string>Owner</string>
    <key>LSItemContentTypes</key><array><string>org.eonstudio.project</string></array>
+  </dict>
+  <dict>
+   <key>CFBundleTypeName</key><string>EON 血管截面复核</string>
+   <key>CFBundleTypeRole</key><string>Editor</string>
+   <key>LSHandlerRank</key><string>Owner</string>
+   <key>LSItemContentTypes</key><array><string>org.eonstudio.cta-review</string></array>
   </dict>
   <dict>
    <key>CFBundleTypeRole</key><string>Viewer</string>
@@ -43,6 +49,12 @@
    <key>UTTypeDescription</key><string>EON 心血管工程</string>
    <key>UTTypeConformsTo</key><array><string>public.json</string></array>
    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>eon</string></array></dict>
+  </dict>
+  <dict>
+   <key>UTTypeIdentifier</key><string>org.eonstudio.cta-review</string>
+   <key>UTTypeDescription</key><string>EON 血管截面复核</string>
+   <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+   <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>eoncta</string></array></dict>
   </dict>
   <dict>
    <key>UTTypeIdentifier</key><string>org.eonstudio.anatomical-case</string>

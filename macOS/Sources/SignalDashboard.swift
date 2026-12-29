@@ -32,7 +32,7 @@ struct SignalDashboard:View {
     }
     private func rebuild(){
         let lines=model.series()
-        let axis=model.output["periodic"].flag ? "周期相位 (s)":"时间 (s)"
+        let axis=model.phaseAxis ? "周期相位 (s)":"时间 (s)"
         chart=PlotSpec(xTitle:axis,yTitle:lines.first?.unit ?? "",lines:lines)
         measured=0;a=0;b=max(0,(lines.first?.count ?? 1)-1);nextB=false
     }
@@ -78,7 +78,7 @@ struct SignalDashboard:View {
                                 .frame(minHeight:205).clipShape(RoundedRectangle(cornerRadius:10))
                                 .overlay(RoundedRectangle(cornerRadius:10).stroke(.separator))
                             if measure,let line=measuredLine,line.count>0 {
-                                MeasurementControls(spec:drawing,selection:$measured,a:$a,b:$b,periodic:model.output["periodic"].flag,failed:{model.failure=$0})
+                                MeasurementControls(spec:drawing,selection:$measured,a:$a,b:$b,periodic:model.phaseAxis,failed:{model.failure=$0})
                             }
                             else if let line=chart.lines.first {summary(line)}
                         }
@@ -98,6 +98,21 @@ struct SignalDashboard:View {
             StudioSectionTitle("结果通道","\(list.count)").padding(.top,14).padding(.horizontal,12)
             TextField("查找名称、物理量或单位",text:$search).focused($focused)
                 .textFieldStyle(.roundedBorder).padding(.horizontal,10)
+            if model.output["canCompareRegulation"].flag {
+                Button{model.compareRegulation()}label:{
+                    Label(model.regulationStudy.isNull ? "计算调节对照":"查看调节对照",systemImage:"chart.xyaxis.line")
+                        .frame(maxWidth:.infinity)
+                }.buttonStyle(.borderedProminent).disabled(model.running).padding(.horizontal,10)
+                    .help("按本次运行快照关闭反馈，另算一组并保留原画布与结果。")
+            }
+            if model.output["traces"].items.contains(where:{$0["name"].text.hasSuffix("_updates")}) {
+                HStack(spacing:6){
+                    Button("阻力"){search="_Rdc"}
+                    Button("半径"){search="_radius_ratio"}
+                    Button("更新"){search="_updates"}
+                    Button{search=""}label:{Image(systemName:"xmark.circle")}.help("清除筛选")
+                }.controlSize(.small).padding(.horizontal,10)
+            }
             ScrollView{
                 LazyVStack(spacing:3) {
                     ForEach(list.indices,id:\.self){i in
@@ -132,7 +147,7 @@ struct SignalDashboard:View {
             Button("独立绘图"){FigureController.show(drawing)}
             Button("导出 CSV…"){
                 do{
-                    let csv=PlotSpec.csv(chart.lines,axis:model.output["periodic"].flag ? "phase_s":"time_s")
+                    let csv=PlotSpec.csv(chart.lines,axis:model.phaseAxis ? "phase_s":"time_s")
                     try StudioFiles.write(Data(csv.utf8),name:"曲线.csv")
                 }catch{model.failure=error.localizedDescription}
             }

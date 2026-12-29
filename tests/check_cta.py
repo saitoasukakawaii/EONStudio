@@ -7,7 +7,7 @@ import sys
 
 root=Path(sys.argv[1]).resolve()
 root.mkdir()
-app=Path(sys.executable).resolve().parents[2]
+app=next(p for p in Path(sys.executable).resolve().parents if (p/"SuiteWorker.py").is_file())
 sys.path.insert(0,str(app/"modules/lib"))
 os.environ["EONMEDIMAGE_BACKEND"]="cpp"
 import numpy as np
@@ -57,7 +57,14 @@ seg=job("segment",module="image",source=str(source),low=180,high=900,sigma=.22,
         seed=",".join(str(v) for v in point))
 view=json.loads((seg/"result.eonview").read_bytes())
 np.testing.assert_allclose(view["spatial"]["direction"],orientation)
-assert (seg/"mask.bin").read_bytes().count(b"\x01")==20678
+mask=(seg/"mask.bin").read_bytes()
+if sys.platform=="darwin":
+    # The native Mac bridge ships its own deterministic bifurcation geometry.
+    # Compare every voxel, including z-major byte order, against the source phantom.
+    expected=((volume.data>=180)&(volume.data<=900)).T.astype("u1").tobytes()
+    assert mask==expected and mask.count(b"\x01")==20315
+else:
+    assert mask.count(b"\x01")==20678
 review=job("review",module="sections",source=str(seg),interval=3.,closing=0.,spur=2.)
 graph=json.loads((review/"study.json").read_bytes())
 assert len(graph["branches"])==3 and graph["stats"]["excluded"]==0

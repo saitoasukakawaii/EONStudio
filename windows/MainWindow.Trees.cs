@@ -12,7 +12,7 @@ public partial class MainWindow
     static Graph TreeSample(string type)
     {
         if(type.StartsWith("Willis33/",StringComparison.Ordinal))
-            return WillisTrial(type["Willis33/".Length..]);
+            return WillisModels.WillisTrial(type["Willis33/".Length..]);
         return CanvasExamples.TreeSample(type);
     }
     static Graph JointExample(string name)=>CanvasExamples.JointExample(name);

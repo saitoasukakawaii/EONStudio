@@ -28,6 +28,19 @@ struct ScalarField:View {
         self.placeholder=placeholder;self.allowEmpty=allowEmpty
         _draft=State(initialValue:value.wrappedValue.text)
     }
+    // A narrow inspector can hide the exponent. Formatting must never be written back as a user edit.
+    static func display(_ exact:String,focused:Bool,numeric:Bool)->String {
+        guard numeric,!focused,exact.count>13,let x=Double(exact),x.isFinite else{return exact}
+        return studioFormat(x,7)
+    }
+    private var input:Binding<String> {
+        Binding(get:{Self.display(draft,focused:focused,numeric:numeric)},set:{text in
+            draft=text
+            if allowEmpty && text.isEmpty {value = .null}
+            else if numeric,let x=Double(text),x.isFinite {value = .number(x)}
+            else {value = .string(text)}
+        })
+    }
     var valid:Bool { !numeric || (allowEmpty && draft.isEmpty) || Double(draft)?.isFinite == true }
     var body:some View {
         HStack(alignment:.center,spacing:6) {
@@ -36,17 +49,13 @@ struct ScalarField:View {
                 if let symbol,symbol != label {Text(symbol).font(.caption2.monospaced()).foregroundStyle(.secondary)}
             }
             Spacer(minLength:2)
-            TextField(placeholder,text:$draft).textFieldStyle(.roundedBorder)
+            TextField(placeholder,text:input).textFieldStyle(.roundedBorder)
                 .font(.system(.body,design:.monospaced)).multilineTextAlignment(.trailing)
                 .frame(minWidth:66,idealWidth:104,maxWidth:numeric ? 150:240)
                 .focused($focused).foregroundStyle(valid ? Color.primary:Color.red)
-                .accessibilityLabel(label)
-                .onChange(of:draft) { _,input in
-                    if allowEmpty && input.isEmpty {value = .null}
-                    else if numeric,let x=Double(input),x.isFinite {value = .number(x)}
-                    else {value = .string(input)}
-                }
+                .accessibilityLabel(label).accessibilityValue(draft+" "+units).help(draft)
                 .onChange(of:value){ _,input in if !focused {draft=input.text} }
+                .onChange(of:focused){_,editing in if !editing {draft=value.text} }
             if !units.isEmpty {Text(units).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)}
         }.help(symbol ?? label)
     }

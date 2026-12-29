@@ -12,6 +12,8 @@
   <ItemGroup>
     <Compile Include="../../windows/AI/*.cs" />
     <Compile Include="../../windows/OutletRegulation.cs;../../windows/MixedRegulation.cs;../../windows/RegulationHistory.cs;../../windows/LumpedHistory.cs;../../windows/RegulationComparison.cs;../../windows/RegulationExample.cs" />
+    <Compile Include="../../windows/WillisModels.cs;../../windows/CtaCardio.cs" />
+    <EmbeddedResource Include="../../windows/Willis33.json" LogicalName="Willis33.json" />
     <EmbeddedResource Include="../../examples/regulated-heart.eon" LogicalName="regulated-heart.eon" />
     <Compile Include="../../windows/Mesh/EonMesh.cs;../../windows/Mesh/MeshAudit.cs" />
     <Compile Include="../../windows/Project.cs;../../windows/ProjectIO.cs;../../windows/ModuleIcon.cs;../../windows/ParameterUnits.cs;../../windows/ZeroModels.Metadata.cs;../../windows/ZeroModels.Import.cs;../../windows/BoundarySignal.cs;../../windows/BoundaryPorts.cs;../../windows/TreeModel.cs;../../windows/TreeRun.cs;../../windows/JointNetwork.cs;../../windows/MixedDrivers.cs;../../windows/ZeroSolver.cs;../../windows/Runner.cs;../../windows/RuntimeFiles.cs;../../windows/ModuleEquations.cs;../../windows/CanvasExamples.cs;../../windows/CanvasStudy.cs;../../windows/Refinement.cs;../../windows/DesktopWorker.cs;../../windows/Inspection.cs;../../windows/Waves.cs;../../windows/Analysis.cs;../../windows/NetworkAnalysis.cs;../../windows/Results.cs;../../windows/ResultPackage.cs;../../windows/PeriodicAudit.cs;../../windows/VariableStep.cs;../../windows/RunArchive.cs;../../windows/RunArchive.Receipts.cs;../../windows/RunArchive.Local.cs" />

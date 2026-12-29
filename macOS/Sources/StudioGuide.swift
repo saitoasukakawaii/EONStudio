@@ -8,8 +8,8 @@ struct GuideIndex:Sendable {
         let detail:String
         let note:String
         let destination:String?
-        func matches(_ text:String)->Bool {
-            [name,detail,note].joined(separator:" ").localizedCaseInsensitiveContains(text)
+        func matches(_ text:String,in title:String)->Bool {
+            StudioSearch.matches(text,in:[title,name,detail,note])
         }
     }
     struct Section:Identifiable,Sendable {
@@ -63,9 +63,8 @@ struct GuideIndex:Sendable {
         let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
         if term.isEmpty{return sections.filter{$0.id==section}}
         return sections.compactMap{group in
-            if group.title.localizedCaseInsensitiveContains(term){return group}
             var found=group
-            found.entries=group.entries.filter{$0.matches(term)}
+            found.entries=group.entries.filter{$0.matches(term,in:group.title)}
             return found.entries.isEmpty ? nil:found
         }
     }

@@ -12,8 +12,12 @@ struct CardioService: Sendable {
         self.root = root ?? appSupport.child("EONStudio/Cardio")
         #if SWIFT_PACKAGE
         let development = URL(fileURLWithPath:Configuration.defaultWorkspace).child("build")
-        self.runtime = runtime ?? development.child("mac-port/runtime")
-        self.host = host ?? development.child("dotnet/dotnet")
+        let package=Configuration.developmentApp?.child("Contents/Resources/Cardio")
+        let selected=runtime ?? package ?? development.child("mac-port/runtime")
+        self.runtime = selected
+        let embedded=selected.child("dotnet/dotnet")
+        self.host = host ?? (package != nil || FileManager.default.isExecutableFile(atPath:embedded.path)
+                             ? embedded:development.child("dotnet/dotnet"))
         #else
         let embedded = runtime ?? (Configuration.workerResources ?? Bundle.main.bundleURL).child("Cardio")
         self.runtime = embedded

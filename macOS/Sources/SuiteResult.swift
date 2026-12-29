@@ -17,6 +17,11 @@ enum SuiteResult:Sendable {
     var root:URL {switch self {case .image(let v):v.root;case .surface(let s,_):s.root}}
     var volume:VolumeStack? {if case let .image(v)=self {return v};return nil}
     var dataset:Dataset? {if case let .surface(d,_)=self {return d};return nil}
+    var vascularMesh:SJ {
+        guard case let .surface(_,info)=self,info["module"].text=="mesh",!info["handoff"].flag,
+              info["vascularMesh"]["units"].text=="m" else{return .null}
+        return info["vascularMesh"]
+    }
     var metrics:[[String]] {
         switch self {case .image(let v):v.metrics;case .surface(let d,_):d.index.metrics}
     }

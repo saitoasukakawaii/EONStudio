@@ -74,10 +74,13 @@ final class DraftLease {
     }
     func findDrafts(automatic:Bool=false){
         drafts=DraftLease.available(in:recoveryFolder)
-        if !automatic || !drafts.isEmpty {panel = .recovery}
+        // An explicit project open during startup takes precedence over an
+        // automatic sheet. Available drafts stay on disk and in the status bar.
+        recoveryNotice=automatic && explicitOpenPending && !drafts.isEmpty
+        if !recoveryNotice && (!automatic || !drafts.isEmpty) {panel = .recovery}
     }
     func recover(_ file:URL){
-        guard confirmDiscard() else{return}
+        guard confirmDiscard(afterSaving:{self.recover(file)}) else{return}
         guard let saved=DraftLease.acquire(file,in:recoveryFolder)else{
             failure="副本不存在或正被其他窗口使用";return
         }
